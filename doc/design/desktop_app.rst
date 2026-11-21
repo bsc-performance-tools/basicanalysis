@@ -6,7 +6,7 @@ BasicAnalysis Desktop Application (Tauri)
          with the Useful Duration cfg); first prototype sent to Germán
          for design feedback (2026-11-19). See "Current state and next
          steps".
-:Date: 2026-11-19
+:Date: 2026-11-19 (updated 2026-11-21)
 :Branch: ``feature/desktop-app``
 :Related: ``assessment.rst`` (branch ``feature/assessment``),
           ``paraver_launcher.rst`` (branch ``feature/paraver-launcher``),
@@ -228,6 +228,51 @@ BasicAnalysis scripts are included in the application, with the same
 version as the application. Bundling a Python runtime is postponed, since
 it makes the installer much larger and must be done per OS.
 
+Cut and re-run on a part of the traces
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A first analysis often shows that the problem is in one part of the
+execution (a phase, an NVTX region, an interval where the Parallel
+Efficiency falls). The analyst then wants the model of that part only. The
+application supports this loop:
+
+1. **Find the part** in the application: an NVTX region, an interval of a
+   sampled timeline (for example the Parallel Efficiency every 250 µs), or
+   later a bin of a histogram.
+2. **Cut** the traces, in one of two ways:
+
+   * from the application: the user selects the region or the interval, and
+     the backend runs the Paraver cutter with paramedir and a cutter XML;
+   * in Paraver, as usual; the user gives the cut traces to the
+     application.
+
+3. **Re-run BasicAnalysis**: the backend starts it as an external process,
+   as it starts Paraver (no shell, fixed arguments), with the options of the
+   first run (``--workload``...). A log panel shows its progress.
+4. **Result**: the new ``results.json`` is added to the analysis project as
+   a new run, linked to the run it comes from (traces, region or interval,
+   cutter parameters), and both runs can be shown side by side.
+
+Where it runs: on the laptop for cut traces (Python and paramedir set in
+the settings, see `Python on the laptop`_), or on the cluster over SSH for
+traces too large to copy (Phase 7), bringing back only the results.
+
+Two points to take care of:
+
+* **Same part in every trace.** BasicAnalysis compares traces (batch
+  sizes, process counts), so the cut must take the same part (the same
+  iteration or phase) in every trace of the study. A time interval differs
+  between traces; an NVTX region does not. The option ``--region <NVTX
+  label>`` proposed in ``gpu_assessment_metrics.rst`` (branch
+  ``feature/gpu-assessment-metrics``) gives the same result without a
+  manual cut, and works the same from the command line and from the
+  application; it is the preferred way when the traces have NVTX ranges,
+  and the cut remains for the other cases.
+* **Valid cut traces.** The cut traces must keep the ``.pcf`` and ``.row``
+  files and the states at the cut boundaries. The Paraver cutter does
+  this; it must be validated with nsys2prv traces as well as Extrae
+  traces.
+
 
 The front end: React with dockable panels
 -----------------------------------------
@@ -398,7 +443,8 @@ next one.
    for communication losses; clustering of IPC × Instructions with the
    metrics of each cluster for computation losses; their result panels.
 6. **More views**: I/O and GPU hardware counter panels, comparison of runs
-   in a project, re-run BasicAnalysis on small traces.
+   in a project, cut and re-run BasicAnalysis on a part of the traces (see
+   `Cut and re-run on a part of the traces`_).
 7. **Cluster connection**: run BasicAnalysis, paramedir, Dimemas, and the
    Clustering tools on the cluster over SSH and copy the results back into
    the project.
