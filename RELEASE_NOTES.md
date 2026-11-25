@@ -21,6 +21,15 @@
 
 ### New Features
 
+- Application name in the report header. The header of the interactive
+  report shows the application, its programming models and the number of
+  traces on the right, so it stays visible in every view, also in split
+  views, without going back to Execution Overview. The name is given with
+  `--app-name NAME`, or taken from the words that all the trace file names
+  start with: `sod2d-hip-1node.prv` and `sod2d-hip-8node.prv` give
+  `sod2d-hip`, and `trace_16.prv` and `trace_128.prv` give `trace` (never a
+  partial word). With one trace, its file name is used. The browser title of
+  the report and the header of the printable report also show it.
 - Useful Duration timeline for nsys2prv traces in **Validate in Paraver**.
   The Extrae `useful_duration.cfg` uses the Running state, which nsys2prv
   traces do not have, so Paraver showed an empty timeline. Each nsys2prv

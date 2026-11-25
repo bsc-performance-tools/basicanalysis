@@ -352,6 +352,22 @@ The source used for trace-mode detection can be selected with:
 The default is ``pcf``.
 
 
+Application name
+================
+
+The header of the report shows the name of the application, its programming
+models, and the number of traces, so the application is visible in every
+view. By default, the name is made of the words that all the trace file names
+start with: ``sod2d-hip-1node.prv`` and ``sod2d-hip-8node.prv`` give
+``sod2d-hip``. With a single trace, its file name is used. When the trace
+names have no common words, or the common words are not meaningful (for
+example ``run``), give the name with:
+
+.. code-block:: text
+
+   --app-name NAME
+
+
 Trace ordering
 ==============
 

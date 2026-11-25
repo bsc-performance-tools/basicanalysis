@@ -744,7 +744,8 @@ def _build_workspace_html(comparison_html, model_reports):
 
 
 def build_comparison_report_html(metrics_result, report, report_model,
-                                 trace_list, trace_mode, model_reports):
+                                 trace_list, trace_mode, model_reports,
+                                 app_name=None):
     """Build the interactive comparison report and return it."""
     comparison_html = _build_comparison_view_html(
         metrics_result,
@@ -766,12 +767,15 @@ def build_comparison_report_html(metrics_result, report, report_model,
     return ip._build_interactive_report_document(
         workspace_html=_build_workspace_html(comparison_html, model_reports),
         printable_report_html=printable_html,
+        application_name=ip.report_application_name(trace_list, app_name),
+        application_details=ip.report_header_details(trace_list, trace_mode),
     )
 
 
 def plot_comparison_interactive_report(metrics_result, report,
                                        report_model, trace_list,
-                                       trace_mode, model_reports):
+                                       trace_mode, model_reports,
+                                       app_name=None):
     """Write the interactive comparison report."""
     output_html = os.path.join(
         os.getcwd(),
@@ -785,6 +789,7 @@ def plot_comparison_interactive_report(metrics_result, report,
         trace_list,
         trace_mode,
         model_reports,
+        app_name=app_name,
     )
 
     with open(output_html, "w") as output_file:

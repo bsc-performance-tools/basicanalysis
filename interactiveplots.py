@@ -8,6 +8,7 @@ import os
 import math
 import json
 import html
+import re
 
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -7694,6 +7695,102 @@ def _build_application_summary_panel(
     )
 
 
+_TRACE_NAME_SEPARATORS = re.compile(r"([-_.])")
+_TRACE_EXTENSIONS = (".prv.gz", ".prv")
+
+
+def report_application_name(trace_list, app_name=None):
+    """Name of the application shown in the report header.
+
+    The name given with --app-name, otherwise the words that all the trace
+    file names start with (``sod2d-hip-1node.prv`` and ``sod2d-hip-8node.prv``
+    give ``sod2d-hip``), otherwise None. With one trace, its file name.
+    """
+    if app_name and str(app_name).strip():
+        return str(app_name).strip()
+
+    names = []
+    for trace in trace_list or []:
+        name = os.path.basename(str(trace))
+        for extension in _TRACE_EXTENSIONS:
+            if name.endswith(extension):
+                name = name[:-len(extension)]
+                break
+        if name:
+            names.append(name)
+
+    if not names:
+        return None
+    if len(set(names)) == 1:
+        return names[0]
+
+    # Common leading words (with their separators), never a partial word:
+    # trace_16 and trace_128 give "trace", not "trace_1".
+    split_names = [_TRACE_NAME_SEPARATORS.split(name) for name in names]
+    common = []
+    for parts in zip(*split_names):
+        if len(set(parts)) != 1:
+            break
+        common.append(parts[0])
+    name = "".join(common).strip("-_. ")
+    return name or None
+
+
+def report_header_details(trace_list, trace_mode=None):
+    """Programming models and number of traces, for the report header."""
+    models = []
+    for trace in trace_list or []:
+        mode = (trace_mode or {}).get(trace)
+        if not mode:
+            continue
+        collection_mode, model = _split_trace_mode(mode)
+        if model == "Unknown":
+            continue
+        if collection_mode == "nsys2prv":
+            model = "{} (nsys2prv)".format(model)
+        if model not in models:
+            models.append(model)
+
+    count = len(trace_list or [])
+    details = list(models)
+    if count:
+        details.append("{} trace{}".format(count, "" if count == 1 else "s"))
+    return " · ".join(details)
+
+
+def _report_application_html(application_name, details):
+    """Application block on the right side of the report header."""
+    if not application_name and not details:
+        return ""
+    parts = ['<div class="report-application">']
+    if application_name:
+        parts.append(
+            '<div class="report-application-name" title="{0}">{0}</div>'.format(
+                html.escape(application_name)))
+    if details:
+        parts.append(
+            '<div class="report-application-details">{}</div>'.format(
+                html.escape(details)))
+    parts.append("</div>")
+    return "".join(parts)
+
+
+def _print_application_html(application_name, details):
+    """Application line under the title of the printable report."""
+    text = " · ".join(part for part in (application_name, details) if part)
+    if not text:
+        return ""
+    return '<p class="print-application">{}</p>'.format(html.escape(text))
+
+
+def _report_title(application_name, kind="Interactive Report"):
+    """Browser title of the report, with the application first."""
+    title = "BasicAnalysis {}".format(kind)
+    if application_name:
+        title = "{} · {}".format(application_name, title)
+    return html.escape(title)
+
+
 def _command_line_html():
     """Command line of the run that generated the report, as a reference."""
     from utils import command_line
@@ -7773,7 +7870,8 @@ def _build_primary_report_navigation(
 
 
 def _build_interactive_report_document(workspace_html,
-        printable_report_html=""):
+        printable_report_html="", application_name=None,
+        application_details=""):
     """Build the complete interactive HTML document."""
     document = """
         <!DOCTYPE html>
@@ -7784,7 +7882,7 @@ def _build_interactive_report_document(workspace_html,
             name="viewport"
             content="width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=5.0, user-scalable=yes"
         >
-        <title>BasicAnalysis Interactive Report</title>
+        <title>""" + _report_title(application_name) + """</title>
         <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
         <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>        
         <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
@@ -7903,6 +8001,32 @@ def _build_interactive_report_document(workspace_html,
             color: white;
             font-size: 22px;
             line-height: 1.2;
+        }
+
+        /* Application of the analyzed traces, visible in every view. */
+        .report-application {
+            min-width: 0;
+            max-width: 60%;
+            text-align: right;
+        }
+
+        .report-application-name {
+            overflow: hidden;
+            color: white;
+            font-size: 18px;
+            font-weight: 700;
+            line-height: 1.2;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+
+        .report-application-details {
+            overflow: hidden;
+            color: #a9c9ea;
+            font-size: 12px;
+            line-height: 1.3;
+            white-space: nowrap;
+            text-overflow: ellipsis;
         }
 
 
@@ -11043,6 +11167,22 @@ def _build_interactive_report_document(workspace_html,
                 --report-header-height: 64px;
             }
 
+            /* The header has a fixed height: keep the application on the
+            right, on one line. */
+            .report-header-content {
+                flex-direction: row;
+                align-items: center;
+                gap: 12px;
+            }
+
+            .report-application-name {
+                font-size: 15px;
+            }
+
+            .report-application-details {
+                display: none;
+            }
+
             html {
                 height: auto;
                 min-height: 100%;
@@ -13017,7 +13157,7 @@ def _build_interactive_report_document(workspace_html,
                     <div class="report-brand">BasicAnalysis</div>
                     <h1>Performance Report</h1>
                 </div>
-
+                """ + _report_application_html(application_name, application_details) + """
             </div>
         </header>
 
@@ -14388,6 +14528,9 @@ def build_basicanalysis_interactive_report_html(metrics_result,
 
     html_content = _build_interactive_report_document(
         workspace_html=workspace_html, printable_report_html=printable_report_body,
+        application_name=report_application_name(
+            trace_list, getattr(cmdl_args, "app_name", None)),
+        application_details=report_header_details(trace_list, trace_mode),
     )
 
     return html_content
@@ -15353,6 +15496,7 @@ def _build_basicanalysis_printable_report_html(
     body_html = """
         <header class="print-header">
             <h1>BasicAnalysis Performance Report</h1>
+            {print_application_html}
         </header>
 
          {report_guidance_html}
@@ -15411,6 +15555,10 @@ def _build_basicanalysis_printable_report_html(
         device_hwc_print_html=device_hwc_print_html,
         scaling_html=scaling_html,
         appendix_html=appendix_html,
+        print_application_html=_print_application_html(
+            report_application_name(
+                trace_list, getattr(cmdl_args, "app_name", None)),
+            report_header_details(trace_list, trace_mode)),
     )
 
     if not standalone:
@@ -15421,7 +15569,7 @@ def _build_basicanalysis_printable_report_html(
     <html>
     <head>
         <meta charset="utf-8">
-        <title>BasicAnalysis Performance Report</title>
+        <title>{report_title}</title>
 
         <style>
             @page {{
@@ -15463,6 +15611,13 @@ def _build_basicanalysis_printable_report_html(
             .print-header p {{
                 margin: 0;
                 color: #d8e7f5;
+            }}
+
+            .print-header .print-application {{
+                margin-top: 2px;
+                color: white;
+                font-size: 11pt;
+                font-weight: 600;
             }}
 
             .print-page-section {{
@@ -15872,7 +16027,11 @@ def _build_basicanalysis_printable_report_html(
     </body>
     </html>
     """.format(
-    body_html=body_html
+    body_html=body_html,
+    report_title=_report_title(
+        report_application_name(
+            trace_list, getattr(cmdl_args, "app_name", None)),
+        "Performance Report"),
     )
 
     return html_content

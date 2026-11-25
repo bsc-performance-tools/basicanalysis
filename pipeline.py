@@ -540,6 +540,7 @@ def generate_hybrid_plots(metrics_result, analysis_result, report,
                     trace_mode,
                     cmdl_args,
                 ),
+                app_name=getattr(cmdl_args, "app_name", None),
             )
         elif not error_import_interactiveplots:           
             interactiveplots.plot_basicanalysis_interactive_report(

@@ -81,6 +81,9 @@ def build_argument_parser():
     parser.add_argument('trace_list', nargs='*',
                         help='list of traces to process. Accepts wild cards and automatically filters for '
                              'valid traces')
+    parser.add_argument("--app-name", metavar="NAME", default=None,
+                        help='name of the application shown in the report header (default: the words '
+                             'that all the trace file names start with)')
     parser.add_argument("-m", "--metrics", choices=['simple', 'hybrid'], default='hybrid',
                         help='select the kind of efficiency metrics (single parallelism or hybrid, default: hybrid)')
     parser.add_argument("-v", "--version", action='version',
