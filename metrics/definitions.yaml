@@ -1821,7 +1821,8 @@ metrics:
     analysis_level: hardware_counters
     metric_type: compound_efficiency
     definition: >
-      Fraction of GPU-active time during which the SMs are issuing
+      Fraction of GPU-active time during which the Streaming
+      Multiprocessors (SMs), the compute units of NVIDIA GPUs, are issuing
       instructions. It combines how broadly work is distributed across the
       SMs (SM Coverage) with how effectively active SMs issue instructions
       (SM Issue Efficiency).
@@ -1872,7 +1873,8 @@ metrics:
     analysis_level: hardware_counters
     metric_type: efficiency
     definition: >
-      Fraction of the available SM capacity that is active while the GPU
+      Fraction of the available capacity of the Streaming Multiprocessors
+      (SMs), the compute units of NVIDIA GPUs, that is active while the GPU
       is active. An SM is considered active when it has at least one warp
       in flight.
     formula:
@@ -1914,8 +1916,9 @@ metrics:
     analysis_level: hardware_counters
     metric_type: efficiency
     definition: >
-      Fraction of active-SM activity during which the SM sub-partitions
-      issue instructions. SM activity is measured over SM cycles with at
+      Fraction of the activity of the active Streaming Multiprocessors
+      (SMs), the compute units of NVIDIA GPUs, during which the SM
+      sub-partitions issue instructions. SM activity is measured over SM cycles with at
       least one warp in flight.
     formula:
       text: SM_Issue_Eff = integral(SM_Issue) / integral(SMs_Active)
