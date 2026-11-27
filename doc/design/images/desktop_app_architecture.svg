@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="790" viewBox="0 0 1200 790" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#245887"/></marker><marker id="ahs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#245887"/></marker></defs>
+<rect width="1200" height="790" fill="#ffffff"/>
+<text x="600" y="36" font-size="18" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="middle">BasicAnalysis Desktop: architecture and technology choices</text>
+<rect x="20" y="60" width="290" height="640" rx="8" fill="#f6f7f9" stroke="#9aa5b4" stroke-width="1.4"/>
+<rect x="20" y="60" width="290" height="34" rx="8" fill="#5b6b80"/>
+<text x="165" y="82" font-size="14" font-weight="bold" font-style="normal" fill="#ffffff" text-anchor="middle">CLUSTER  (unchanged)</text>
+<rect x="32" y="108" width="266" height="62" rx="6" fill="#ffffff" stroke="#245887" stroke-width="1.2"/>
+<text x="42" y="127" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">Traces</text>
+<text x="42" y="144" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">.prv .pcf .row from Extrae or nsys2prv;</text>
+<text x="42" y="158.04" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">large, stay here</text>
+<line x1="165" y1="170" x2="165" y2="190" stroke="#245887" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="32" y="192" width="266" height="112" rx="6" fill="#ffffff" stroke="#245887" stroke-width="1.2"/>
+<text x="42" y="211" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">BasicAnalysis core (Python)</text>
+<text x="42" y="228" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">modelfactors.py + paramedir: metrics,</text>
+<text x="42" y="242.04" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">performance models, CSV and HTML report</text>
+<text x="42" y="258.08" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">Why: clusters have no GUI and users cannot</text>
+<text x="42" y="271.47" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">install software; scripts as today</text>
+<line x1="165" y1="304" x2="165" y2="330" stroke="#245887" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="32" y="332" width="266" height="250" rx="8" fill="#ffffff" stroke="#1f4e79" stroke-width="2"/>
+<text x="42" y="354" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">Results folder = the contract</text>
+<text x="42" y="376" font-size="11.5" font-weight="bold" font-style="normal" fill="#1d1d1d" text-anchor="start">results.json</text>
+<text x="42" y="391" font-size="10.6" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="start">every metric, trace and model; versioned</text>
+<text x="42" y="404.78" font-size="10.6" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="start">schema (new, Phase 1)</text>
+<text x="42" y="426.56" font-size="11.5" font-weight="bold" font-style="normal" fill="#1d1d1d" text-anchor="start">HTML report</text>
+<text x="42" y="441.56" font-size="10.6" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="start">static, single file: users without the app</text>
+<text x="42" y="455.34" font-size="10.6" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="start">get everything</text>
+<text x="42" y="477.12" font-size="11.5" font-weight="bold" font-style="normal" fill="#1d1d1d" text-anchor="start">CSV files</text>
+<text x="42" y="492.12" font-size="10.6" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="start">as today, for scripts and spreadsheets</text>
+<text x="42" y="513.9" font-size="11.5" font-weight="bold" font-style="normal" fill="#1d1d1d" text-anchor="start">cfgs-report/</text>
+<text x="42" y="528.9" font-size="10.6" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="start">Paraver cfgs written for these traces</text>
+<text x="42" y="554.68" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">Why: the app never needs the large traces or</text>
+<text x="42" y="568.07" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">recomputes the metrics</text>
+<text x="32" y="610" font-size="10.5" font-weight="normal" font-style="italic" fill="#5b6573" text-anchor="start">Same results.json for the app, user scripts</text>
+<text x="32" y="623.65" font-size="10.5" font-weight="normal" font-style="italic" fill="#5b6573" text-anchor="start">and the future MCP server.</text>
+<rect x="388" y="60" width="576" height="640" rx="8" fill="#fbfcfe" stroke="#1f4e79" stroke-width="2"/>
+<rect x="388" y="60" width="576" height="34" rx="8" fill="#1f4e79"/>
+<text x="676" y="82" font-size="14" font-weight="bold" font-style="normal" fill="#ffffff" text-anchor="middle">LAPTOP: BasicAnalysis Desktop  (Tauri v2)</text>
+<text x="402" y="112" font-size="10.5" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">Why Tauri: native installer that uses the system WebView (deb 4.3 MB, no bundled browser) and a</text>
+<text x="402" y="125.65" font-size="10.5" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">Rust backend that can run the BSC tools; the same framework as MemDive (BSC).</text>
+<rect x="398" y="148" width="556" height="262" rx="8" fill="#eef4fa" stroke="#245887" stroke-width="1.4"/>
+<text x="410" y="169" font-size="13" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">Front end: React app in the system WebView</text>
+<text x="410" y="186" font-size="10.5" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="start">WebKitGTK (Linux) · WKWebView (macOS) · WebView2 (Windows)</text>
+<rect x="408" y="198" width="172" height="90" rx="6" fill="#ffffff" stroke="#245887" stroke-width="1.2"/>
+<text x="418" y="217" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">React 19</text>
+<text x="418" y="234" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">each view and panel is a</text>
+<text x="418" y="248.04" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">component; shared selection</text>
+<text x="418" y="264.08" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">Why: ecosystem, docking</text>
+<text x="418" y="277.47" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">libraries</text>
+<rect x="590" y="198" width="172" height="90" rx="6" fill="#ffffff" stroke="#245887" stroke-width="1.2"/>
+<text x="600" y="217" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">dockview</text>
+<text x="600" y="234" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">dockable panels: side by</text>
+<text x="600" y="248.04" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">side, tabs, user layout</text>
+<text x="600" y="264.08" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">Why: several views at once</text>
+<text x="600" y="277.47" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">(as MemDive)</text>
+<rect x="772" y="198" width="172" height="90" rx="6" fill="#ffffff" stroke="#245887" stroke-width="1.2"/>
+<text x="782" y="217" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">Plotly.js</text>
+<text x="782" y="234" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">zoomable scaling and</text>
+<text x="782" y="248.04" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">counter plots</text>
+<text x="782" y="264.08" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">Why: same library as the</text>
+<text x="782" y="277.47" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">HTML report</text>
+<rect x="408" y="296" width="172" height="90" rx="6" fill="#ffffff" stroke="#245887" stroke-width="1.2"/>
+<text x="418" y="315" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">KaTeX</text>
+<text x="418" y="332" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">formulas of the metrics in</text>
+<text x="418" y="346.04" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">LaTeX</text>
+<text x="418" y="362.08" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">Why: fast, works offline</text>
+<rect x="590" y="296" width="172" height="90" rx="6" fill="#ffffff" stroke="#245887" stroke-width="1.2"/>
+<text x="600" y="315" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">definitions.yaml</text>
+<text x="600" y="332" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">metric guidance: meaning,</text>
+<text x="600" y="346.04" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">causes, next steps</text>
+<text x="600" y="362.08" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">Why: one source for report</text>
+<text x="600" y="375.47" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">and app</text>
+<rect x="772" y="296" width="172" height="90" rx="6" fill="#ffffff" stroke="#245887" stroke-width="1.2"/>
+<text x="782" y="315" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">Vite</text>
+<text x="782" y="332" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">build and dev server; same</text>
+<text x="782" y="346.04" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">UI runs in a browser</text>
+<text x="782" y="362.08" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">Why: test without the</text>
+<text x="782" y="375.47" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">backend</text>
+<text x="410" y="399" font-size="10.3" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">Views = the HTML report: menu of views, efficiency tables, threshold slider, metric details, scaling plots</text>
+<rect x="398" y="430" width="556" height="52" rx="6" fill="#fff7e6" stroke="#c98a1b" stroke-width="1.4"/>
+<text x="410" y="450" font-size="12.5" font-weight="bold" font-style="normal" fill="#7a4f00" text-anchor="start">Tauri IPC: commands (invoke) + events</text>
+<text x="410" y="470" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">open_results(path)   ·   open_paraver(results, trace, cfg)   ·   capabilities: only these</text>
+<line x1="616" y1="410" x2="616" y2="430" stroke="#245887" stroke-width="2" marker-end="url(#ah)" marker-start="url(#ahs)"/>
+<line x1="616" y1="482" x2="616" y2="500" stroke="#245887" stroke-width="2" marker-end="url(#ah)" marker-start="url(#ahs)"/>
+<rect x="398" y="500" width="556" height="190" rx="8" fill="#eef4fa" stroke="#245887" stroke-width="1.4"/>
+<text x="410" y="521" font-size="13" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">Rust backend</text>
+<text x="518" y="521" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">Why: does what a web page cannot (files, processes, SSH, MCP); kept</text>
+<text x="518" y="534.39" font-size="10.3" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">small, metric logic stays in Python</text>
+<rect x="408" y="550" width="266" height="40" rx="5" fill="#ffffff" stroke="#245887" stroke-width="1.1"/>
+<text x="416" y="566" font-size="11.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">Results</text>
+<text x="416" y="582" font-size="10.3" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="start">read results.json, check the schema</text>
+<rect x="678" y="550" width="266" height="40" rx="5" fill="#ffffff" stroke="#245887" stroke-width="1.1"/>
+<text x="686" y="566" font-size="11.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">Processes</text>
+<text x="686" y="582" font-size="10.3" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="start">start tools with argument lists, no shell</text>
+<rect x="408" y="596" width="266" height="40" rx="5" fill="#ffffff" stroke="#245887" stroke-width="1.1" stroke-dasharray="6 4"/>
+<text x="416" y="612" font-size="11.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">Analysis project</text>
+<text x="416" y="628" font-size="10.3" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="start">runs, assessment, evidence (Phase 4)</text>
+<rect x="678" y="596" width="266" height="40" rx="5" fill="#ffffff" stroke="#245887" stroke-width="1.1" stroke-dasharray="6 4"/>
+<text x="686" y="612" font-size="11.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">SSH to the cluster</text>
+<text x="686" y="628" font-size="10.3" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="start">run and copy results back (Phase 7)</text>
+<rect x="408" y="642" width="266" height="40" rx="5" fill="#ffffff" stroke="#245887" stroke-width="1.1" stroke-dasharray="6 4"/>
+<text x="416" y="658" font-size="11.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">MCP server</text>
+<text x="416" y="674" font-size="10.3" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="start">project as tools for AI assistants (Phase 8)</text>
+<rect x="678" y="642" width="266" height="40" rx="5" fill="#ffffff" stroke="#245887" stroke-width="1.1" stroke-dasharray="6 4"/>
+<text x="686" y="658" font-size="11.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">Tool adapters</text>
+<text x="686" y="674" font-size="10.3" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="start">actions.yaml: loss -&gt; tool -&gt; result (3, 5)</text>
+<line x1="298" y1="560" x2="398" y2="560" stroke="#245887" stroke-width="2" marker-end="url(#ah)"/>
+<text x="349" y="546" font-size="10.5" font-weight="bold" font-style="normal" fill="#245887" text-anchor="middle">scp / rsync</text>
+<text x="349" y="578" font-size="9.8" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="middle">(SSH: Phase 7)</text>
+<rect x="1000" y="60" width="180" height="640" rx="8" fill="#f6f7f9" stroke="#9aa5b4" stroke-width="1.4"/>
+<rect x="1000" y="60" width="180" height="34" rx="8" fill="#5b6b80"/>
+<text x="1090" y="82" font-size="14" font-weight="bold" font-style="normal" fill="#ffffff" text-anchor="middle">BSC TOOLS</text>
+<text x="1090" y="112" font-size="10.5" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="middle">sidecars, not bundled;</text>
+<text x="1090" y="126" font-size="10.5" font-weight="normal" font-style="normal" fill="#5b6573" text-anchor="middle">paths in the settings</text>
+<rect x="1010" y="142" width="160" height="78" rx="6" fill="#ffffff" stroke="#245887" stroke-width="1.2"/>
+<text x="1020" y="161" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">wxparaver + cfg</text>
+<text x="1020" y="178" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">Open in Paraver from a</text>
+<text x="1020" y="192.04" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">metric (Phase 3, works)</text>
+<rect x="1010" y="230" width="160" height="78" rx="6" fill="#ffffff" stroke="#245887" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="1020" y="249" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">paramedir</text>
+<text x="1020" y="266" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">run cfgs, cut traces (3,</text>
+<text x="1020" y="280.04" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">6)</text>
+<rect x="1010" y="318" width="160" height="78" rx="6" fill="#ffffff" stroke="#245887" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="1020" y="337" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">Dimemas</text>
+<text x="1020" y="354" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">network what-if for</text>
+<text x="1020" y="368.04" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">Communication (5)</text>
+<rect x="1010" y="406" width="160" height="78" rx="6" fill="#ffffff" stroke="#245887" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="1020" y="425" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">Clustering</text>
+<text x="1020" y="442" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">IPC x Instructions per</text>
+<text x="1020" y="456.04" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">region (5)</text>
+<rect x="1010" y="494" width="160" height="78" rx="6" fill="#ffffff" stroke="#245887" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="1020" y="513" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">BasicAnalysis</text>
+<text x="1020" y="530" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">re-run on cut traces (6)</text>
+<rect x="1010" y="582" width="160" height="78" rx="6" fill="#ffffff" stroke="#245887" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="1020" y="601" font-size="12.5" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">AI assistant</text>
+<text x="1020" y="618" font-size="10.8" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">MCP client (8)</text>
+<line x1="954" y1="600" x2="1010" y2="600" stroke="#245887" stroke-width="2" marker-end="url(#ah)" marker-start="url(#ahs)"/>
+<text x="980" y="590" font-size="10.5" font-weight="bold" font-style="normal" fill="#245887" text-anchor="middle">run</text>
+<rect x="20" y="714" width="26" height="18" rx="3" fill="#ffffff" stroke="#245887" stroke-width="1.2"/>
+<text x="54" y="728" font-size="11" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">in the prototype (feature/desktop-app)</text>
+<rect x="330" y="714" width="26" height="18" rx="3" fill="#ffffff" stroke="#245887" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="364" y="728" font-size="11" font-weight="normal" font-style="normal" fill="#1d1d1d" text-anchor="start">planned (phase of the design note)</text>
+<text x="640" y="728" font-size="11" font-weight="normal" font-style="italic" fill="#8a4b08" text-anchor="start">Why: reason for the technology choice</text>
+<text x="20" y="758" font-size="11" font-weight="bold" font-style="normal" fill="#1f4e79" text-anchor="start">Rule: the analysis stays on the cluster; the laptop explores results and orchestrates the BSC tools for the deeper analysis.</text>
+</svg>
