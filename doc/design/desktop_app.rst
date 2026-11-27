@@ -138,6 +138,59 @@ Technology choices
        commands the front end needs.
      - Python backend: needs a Python on every laptop.
 
+Code organization
+~~~~~~~~~~~~~~~~~
+
+The application is in ``desktop/``. The branch also changes the Python
+core, because the core writes ``results.json``, the file the application
+reads (the contract between the two sides). This part is useful without the
+application (user scripts, MCP), so it is in the core, not in
+``desktop/``.
+
+.. list-table:: The application (``desktop/``)
+   :header-rows: 1
+   :widths: 34 66
+
+   * - Folder or file
+     - Contents
+   * - ``desktop/src/``, ``desktop/src/panels/``
+     - React front end: application and shared state (``App.jsx``), menu of
+       views (``Sidebar.jsx``), view outlines (``views.js``), data and
+       guidance (``data.js``), calls to the backend (``backend.js``), and
+       the panels (efficiency tables, metric details, plots, thresholds)
+   * - ``desktop/src-tauri/``
+     - Rust backend: the commands ``open_results`` and ``open_paraver``
+       (``src/lib.rs``), capabilities, Tauri configuration, icons
+   * - ``desktop/examples/``
+     - Example ``results.json`` files (Laplace MPI and MPI+OpenMP)
+   * - ``desktop/html-viewer/``
+     - The plain HTML/JS viewer of the Phase 1 prototype
+   * - ``desktop/package.json``, ``vite.config.js``, ``README.md``
+     - Versions of the libraries, build, and instructions
+
+.. list-table:: Outside ``desktop/``: the Python core (cluster side) and the documentation
+   :header-rows: 1
+   :widths: 34 66
+
+   * - File
+     - Why it is there
+   * - ``resultsjson.py`` (new)
+     - Writes ``results.json`` next to the CSV files of every run
+   * - ``modelfactors.py``, ``compute_metrics_from_merged.py``
+     - Call ``write_results_json`` after the plots; an error there never
+       stops the run
+   * - ``tests/test_resultsjson.py``
+     - Tests of the export
+   * - ``doc/source/08_output.rst``, ``RELEASE_NOTES.md``, User Guide PDF
+     - Documentation of the new output file
+   * - ``doc/design/desktop_app.rst`` (+ PDF, ``images/``, README row)
+     - This design note and its figure
+
+One link goes the other way: the front end imports
+``metrics/definitions.yaml`` directly (``desktop/src/data.js``), without a
+copy, so the report, the standard output and the application show the same
+guidance for each metric.
+
 Points to discuss with front-end experts: the state management between
 panels (today a React context with the selected metric and the
 thresholds), saving the dockview layout with the project, the WebView
@@ -566,15 +619,7 @@ next one.
 9. *Later, not a priority*: a view of parts of the trace inside the
    application.
 
-Repository layout (Phase 2):
-
-::
-
-    basicanalysis/              (branch feature/desktop-app)
-    |-- modelfactors.py ...     Python core, unchanged
-    |-- doc/design/desktop_app.rst
-    `-- desktop/                React front end (Vite project: package.json, src/)
-        `-- src-tauri/          Rust: Cargo.toml, src/, tauri.conf.json, icons
+Repository layout: see `Code organization`_.
 
 Development requirements (laptop only, not for users of the installed
 application): Rust (``rustup``), Node.js (``nvm``, LTS), and the Tauri
