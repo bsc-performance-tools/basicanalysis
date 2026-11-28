@@ -1801,6 +1801,14 @@ Open questions
   POSIX)?
 * Which layer gives the I/O time when the application uses HDF5 over
   MPI-IO over POSIX?
+* HDF5 layer in the timeline: Darshan has DXT only for POSIX and MPI-IO.
+  Its HDF5 module gives counters per dataset and rank and only the first
+  start and last end of the opens, reads, writes and closes. Options: (1)
+  these windows as a second row in the converted trace (coarse: a dataset
+  written in several phases gives one window); (2) Extrae events around the
+  HDF5 calls (inside VTK for VTKHDF: patch VTK or dynamic instrumentation of
+  ``libhdf5``); (3) another tracer of the HDF5 calls (Recorder, to
+  evaluate).
 
 
 Open Formal and Design Questions
