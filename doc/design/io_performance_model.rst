@@ -1808,7 +1808,17 @@ Open questions
   written in several phases gives one window); (2) Extrae events around the
   HDF5 calls (inside VTK for VTKHDF: patch VTK or dynamic instrumentation of
   ``libhdf5``); (3) another tracer of the HDF5 calls (Recorder, to
-  evaluate).
+  evaluate); (4) a DXT module for HDF5 in Darshan (a copy of the MPI-IO DXT
+  code: a few days for a prototype, more to contribute it upstream).
+  *Decided (2026-11-28):* see below.
+
+*Decided (2026-11-28): sources per layer.* The POSIX and MPI-IO layers come
+from DXT (call by call: timeline, request sizes, files, access pattern) and
+from their counters (File Management time, call counts). The high-level
+libraries (HDF5, PnetCDF) come only from their counters (totals per file and
+dataset or variable, per rank when the shared reduction is disabled): their
+metrics are reported by BasicAnalysis, and in the trace they appear at most
+as windows (option 1). No change to Darshan (option 4 not pursued for now).
 
 
 Open Formal and Design Questions
@@ -2035,6 +2045,11 @@ for the first I/O report.
 
 Review Log
 ----------
+
+*2026-11-28* -- Darshan input, decision on the sources per layer: DXT and
+counters for POSIX and MPI-IO, counters only for HDF5 and PnetCDF (Darshan
+has DXT only for POSIX and MPI-IO; a DXT module for HDF5 is not pursued for
+now).
 
 *2026-11-28* -- Darshan input proposed (section *Darshan Input*):
 motivation (MN5 Extrae without I/O), what Darshan provides (checked in its
