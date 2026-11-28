@@ -1609,6 +1609,200 @@ Observations:
    :math:`\max_i (R_i + W_i)` = 600 ms.
 
 
+Darshan Input
+-------------
+
+*Proposal of 2026-11-28, not implemented in BasicAnalysis.* The prototype
+converter, its Paraver cfgs, the validation, and the MN5 installation recipe
+are in the Ticket-668 folder: ``darshan2prv/README.md``.
+
+Motivation
+~~~~~~~~~~
+
+* The Extrae package installed on MN5 has I/O tracing disabled because it
+  slows tracing down. Traces of MN5 users therefore have no I/O events, and
+  the I/O time counts as useful time: Computation and Global Efficiency are
+  overestimated and nothing warns the analyst.
+* Extrae does not trace several I/O calls (see the limitations of the User
+  Guide): flush calls, metadata calls, ``openat``/``creat``/``dup``,
+  ``MPI_File_set_view``, asynchronous and nonblocking calls, Fortran
+  ``mpi_file_open``.
+* Darshan is light (counters aggregated per file and rank, written at the
+  end), widely installed, and wraps most of these calls. With DXT (Darshan
+  eXtended Tracing) it also records every read and write with its rank,
+  file, offset, length, and start and end time.
+
+What Darshan provides
+~~~~~~~~~~~~~~~~~~~~~
+
+Checked in the Darshan source (darshan-hpc/darshan, version 3.6.0; MN5 has
+3.5.0):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 40 35
+
+   * - Source
+     - Content
+     - Use in the model
+   * - DXT (POSIX, MPI-IO)
+     - Each read and write: rank, file, offset, length, start and end
+       (1 us resolution in the binary log)
+     - Data Access timeline (Paraver trace), request sizes, files, exact
+       access pattern
+   * - POSIX/MPI-IO counters
+     - Per file and rank: read, write and meta time; counts of opens, seeks,
+       stats, syncs, views; size histograms; sequential/consecutive counts
+     - File Management time (meta time), call counts
+   * - STDIO counters
+     - ``fopen``, ``fread``, ``fwrite``, ``fflush``, ``fprintf``... times and
+       counts
+     - Data Access and File Management of the C library (not in DXT)
+   * - HDF5, PnetCDF counters
+     - Per file and dataset/variable: times, bytes, chunk sizes, selections,
+       collective or not, access lengths and strides
+     - Attribution to datasets; library time above the POSIX/MPI-IO layer
+   * - Lustre
+     - Stripe size, count, layout
+     - Context only (no call times)
+
+Contents of the time counters (from the wrappers):
+
+* ``POSIX_F_META_TIME``: open (also ``openat``, ``creat``, ``dup``), close,
+  ``lseek``, ``stat``, ``rename``.
+* ``POSIX_F_WRITE_TIME`` includes ``fsync`` and ``fdatasync``;
+  ``MPIIO_F_WRITE_TIME`` includes ``MPI_File_sync``. Flush time is therefore
+  Data Access in Darshan, while the current classification would put an
+  Extrae flush call (if traced) in File Management. To decide.
+* ``MPIIO_F_META_TIME``: open, close, ``MPI_File_set_view``.
+* The DXT MPI-IO offset is the byte offset in the file through the view
+  (``MPI_File_get_byte_offset``), except when Darshan is built with Open MPI
+  (offset -1). This is the information that the Extrae traces lack to
+  rebuild the MPI-IO access pattern.
+
+Limits:
+
+* DXT records only reads and writes: no opens, closes or seeks, no STDIO.
+* By default, a file accessed by all ranks is merged into one record (rank
+  -1) with the totals and the fastest and slowest rank. The per-rank meta
+  time is then lost. ``DARSHAN_DISABLE_SHARED_REDUCTION=1`` keeps the
+  per-rank records. In the Ticket-668 logs all records are merged.
+* Darshan records no computation and no MPI communication: it cannot give
+  the useful time :math:`U`.
+* DXT has a memory limit (2 MiB per module by default); a truncated DXT is
+  detected by comparing its operation counts with the counters.
+
+Mapping to the model
+~~~~~~~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 43 35
+
+   * - Term
+     - From Darshan
+     - Condition
+   * - :math:`DA`
+     - DXT reads and writes (equal to ``*_F_READ_TIME`` +
+       ``*_F_WRITE_TIME`` when DXT is complete)
+     - Per rank always (DXT is per rank)
+   * - :math:`FM`
+     - ``*_F_META_TIME`` (POSIX, MPI-IO, STDIO)
+     - Per rank only with ``DARSHAN_DISABLE_SHARED_REDUCTION=1``; otherwise
+       totals only
+   * - :math:`U`
+     - Not available. Either the Extrae trace of the same run (useful time
+       minus the Darshan I/O time of each rank), or the runtime minus the
+       I/O time of each rank (counts MPI and idle time as useful; labelled)
+     - See the levels below
+   * - Files, request sizes, access pattern
+     - DXT (file and offset on each request)
+     - Exact offsets, unlike the Extrae reconstruction from seeks
+
+**Layers.** HDF5 time contains MPI-IO time, which contains POSIX time. The
+I/O time of the model comes from one layer only (POSIX, or MPI-IO when the
+application uses it, as with Extrae); the upper layers attribute the time
+(which dataset) and, per rank, HDF5 time minus the time of the layer below
+approximates the CPU work of the library (compression, metadata), which the
+model currently counts as useful time (see *Intermediate I/O Libraries*).
+
+Levels of use
+~~~~~~~~~~~~~
+
+#. **Screening (Darshan only).** I/O share of the runtime per rank, Data
+   Access / File Management split, slowest rank, ranking of the files by I/O
+   time with their small and non-consecutive requests. The efficiencies, if
+   given, use the runtime-based :math:`U` and are labelled as such.
+#. **Full model (Extrae without I/O + Darshan of the same run).** :math:`U`
+   from the trace minus the Darshan I/O time of each rank; :math:`DA` and
+   :math:`FM` from Darshan. Corrects also the hierarchical efficiencies.
+   Merging the DXT timeline into the Extrae rows needs a clock alignment;
+   the earlier barrier-based attempt (Ticket-668,
+   ``prv-darshan-correlate``) has 30-100 ms residuals, too coarse for
+   sub-millisecond requests.
+#. **Focus.** Trace in detail only the files flagged by level 1: Darshan's
+   ``NAME_INCLUDE``/``NAME_EXCLUDE`` and its small-I/O and unaligned-I/O DXT
+   triggers already do this.
+
+Prototype and first results
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``darshan2prv.py`` writes the DXT records as a Paraver trace: one row per
+rank, state I/O (12) during each request and "Not observed by Darshan" (0)
+elsewhere, and the Extrae event codes (40000004 call, 40000011 size,
+40000075 offset, 40000059 file name) plus 40000090 (Darshan module). On the
+28-rank log of Ticket-668 (job 40526369) the DXT counts and times equal the
+POSIX counters, and paramedir with the BasicAnalysis I/O cfgs gives the same
+times.
+
+BasicAnalysis (925ead1) runs on this trace. Read and write times, counts,
+volumes, request sizes, and per-rank load balances are right. The rest is
+not usable yet:
+
+* The useful time comes out equal to the I/O time (cause not checked), so
+  I/O Efficiency and the hierarchical efficiencies are meaningless.
+* File Management is 0: DXT has no opens, closes or seeks.
+* No file is identified and the access pattern is 100% "unknown offset":
+  BasicAnalysis links requests to files and offsets through the opens,
+  descriptors, and seeks, and does not read the file name and offset
+  recorded on the request.
+
+Options
+~~~~~~~
+
+A. *Files and offsets on the request (recommended).* When a request carries
+   its file name (40000059) and offset (40000075), BasicAnalysis uses them
+   directly. Exact access pattern for Darshan traces, and for Extrae if it
+   ever records the offsets of reads and writes.
+B. *Synthetic opens and seeks in the converter.* No change in
+   BasicAnalysis, but invented open and seek counts and an approximate
+   pattern. Not recommended.
+C. *Darshan traces detected (recommended).* Recognized by the state "Not
+   observed by Darshan" or event 40000090: the I/O diagnostics are reported
+   and the efficiencies that need :math:`U` are Non-Avail (level 1).
+D. *Runtime-based* :math:`U` *(later).* Unobserved time counted as useful,
+   with a label; gives the screening I/O Efficiency.
+
+Counters file (next step). The converter also writes
+``<trace>.darshan.csv`` with the counters of each rank (or the totals when
+the log merged the shared files): meta, read and write time of POSIX,
+MPI-IO and STDIO, and the counts of opens, seeks, stats, syncs, and views.
+The meta time has no timestamps, so it cannot go in the timeline.
+BasicAnalysis reads this file for a Darshan trace: :math:`FM` from the
+counters, :math:`DA` from DXT, load balances only with per-rank records.
+
+Open questions
+~~~~~~~~~~~~~~
+
+* Flush calls: Data Access (as Darshan counts them) or File Management?
+* Runtime-based :math:`U`: offer it at all, and under which name?
+* Merge with Extrae: which clock anchor gives sub-millisecond alignment?
+  Do Extrae and Darshan work together in one run (both intercept MPI and
+  POSIX)?
+* Which layer gives the I/O time when the application uses HDF5 over
+  MPI-IO over POSIX?
+
+
 Open Formal and Design Questions
 --------------------------------
 
@@ -1833,6 +2027,12 @@ for the first I/O report.
 
 Review Log
 ----------
+
+*2026-11-28* -- Darshan input proposed (section *Darshan Input*):
+motivation (MN5 Extrae without I/O), what Darshan provides (checked in its
+source), mapping to :math:`U`, :math:`DA`, :math:`FM`, three levels of use,
+the ``darshan2prv`` prototype and the first BasicAnalysis results on it,
+options A-D, and open questions. Not implemented in BasicAnalysis.
 
 *2026-10-29* -- Decision (thresholds): the I/O efficiencies go back to the
 default thresholds of the other efficiencies (60% and 85%); stricter
