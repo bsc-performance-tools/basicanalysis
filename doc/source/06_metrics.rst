@@ -2573,17 +2573,27 @@ more Graphics/Compute Engine activity contribute proportionally more to the
 execution-level metric, while periods in which ``GR Active`` is zero do not
 contribute to metrics normalized by GPU-active time.
 
-For sampled quantities that are not themselves nested within ``GR Active``,
-such as DRAM bandwidth and GPC clock frequency, BasicAnalysis first weights
-the sampled value by ``GR Active``. For example:
+The DRAM bandwidth is computed in the same way:
 
 .. math::
 
    DRAM\ Read =
-   \frac{\int DRAM^{Read}(t)\,GR^{Active}(t)\,dt}
+   \frac{I_{DRAM}^{Read}}{I_{GR\,Active}} =
+   \frac{\int DRAM^{Read}(t)\,dt}
         {\int GR^{Active}(t)\,dt}
 
-and:
+Each sample is an average over its period (100 µs by default). In a sample
+where the GPU is busy a fraction :math:`f` of the time, both the DRAM
+bandwidth and ``GR Active`` are diluted by :math:`f`, so the ratio of the
+integrals is the bandwidth while the GPU is active, whatever the duration of
+the kernels and of the gaps between them. (Weighting the DRAM samples by
+``GR Active`` as well would count :math:`f` twice and underestimate the
+bandwidth when many samples are partly busy, as with short kernels.) The
+average over the whole execution, :math:`I_{DRAM}/T`, is this value
+multiplied by GPU Active.
+
+The GPC clock frequency is a level, not a rate diluted by the idle part of a
+sample, so it is weighted by ``GR Active``:
 
 .. math::
 
@@ -2591,13 +2601,12 @@ and:
    \frac{\int f_{GPC}(t)\,GR^{Active}(t)\,dt}
         {\int GR^{Active}(t)\,dt}
 
-These quantities therefore represent activity-weighted execution averages
-during Graphics/Compute Engine activity.
+These quantities therefore represent averages during Graphics/Compute Engine
+activity.
 
-``rawdata.csv`` also contains the integrals of the DRAM read and write
-bandwidth without the ``GR Active`` weighting, :math:`I_{DRAM}^{Read}` and
-:math:`I_{DRAM}^{Write}` (``hwc_dram_read_unweighted.cfg`` and
-``hwc_dram_write_unweighted.cfg``). The metrics do not use them. Because the
+The DRAM integrals :math:`I_{DRAM}^{Read}` and :math:`I_{DRAM}^{Write}`
+(``hwc_dram_read_unweighted.cfg`` and ``hwc_dram_write_unweighted.cfg``) are
+also written to ``rawdata.csv``. Because the
 counters are percentages of the peak DRAM bandwidth, these integrals are
 proportional to the amount of data read and written: the amount in bytes is
 :math:`I_{DRAM}/100`, converted from nanoseconds to seconds, multiplied by the
@@ -2681,12 +2690,12 @@ The metrics are summarized below:
        are active.
 
    * - DRAM Read Bandwidth
-     - :math:`I_{DRAM\,Read \times GR} / I_{GR\,Active}`
+     - :math:`I_{DRAM\,Read} / I_{GR\,Active}`
      - Average DRAM read bandwidth during GPU-active periods, as a
        percentage of the peak sustained rate.
 
    * - DRAM Write Bandwidth
-     - :math:`I_{DRAM\,Write \times GR} / I_{GR\,Active}`
+     - :math:`I_{DRAM\,Write} / I_{GR\,Active}`
      - Average DRAM write bandwidth during GPU-active periods, as a
        percentage of the peak sustained rate.
 

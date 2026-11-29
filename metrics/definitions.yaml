@@ -1957,8 +1957,8 @@ metrics:
       a percentage of the hardware-specific peak sustained rate reported
       by the sampled NVIDIA GPU metric.
     formula:
-      text: DRAM_Read = integral(DRAM_Read_BW × GR_Active) / integral(GR_Active)
-      latex: DRAM\_Read = \frac{\int DRAM^{Read} \cdot GR^{Active}\,dt}{\int GR^{Active}\,dt}
+      text: DRAM_Read = integral(DRAM_Read_BW) / integral(GR_Active)
+      latex: DRAM\_Read = \frac{\int DRAM^{Read}\,dt}{\int GR^{Active}\,dt}
       variables:
         DRAM_Read_BW: >
           DRAM read throughput reported by NVIDIA as a percentage of the
@@ -2006,8 +2006,8 @@ metrics:
       a percentage of the hardware-specific peak sustained rate reported
       by the sampled NVIDIA GPU metric.
     formula:
-      text: DRAM_Write = integral(DRAM_Write_BW × GR_Active) / integral(GR_Active)
-      latex: DRAM\_Write = \frac{\int DRAM^{Write} \cdot GR^{Active}\,dt}{\int GR^{Active}\,dt}
+      text: DRAM_Write = integral(DRAM_Write_BW) / integral(GR_Active)
+      latex: DRAM\_Write = \frac{\int DRAM^{Write}\,dt}{\int GR^{Active}\,dt}
       variables:
         DRAM_Write_BW: >
           DRAM write throughput reported by NVIDIA as a percentage of the
