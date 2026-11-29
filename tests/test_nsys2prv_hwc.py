@@ -26,8 +26,6 @@ B1_INTEGRALS = {
     'tensor_active': 18640608063.0,
     'warps_in_flight': 56296122509.0,
     'unallocated_warps': 320784319318.0,
-    'dram_read': 43845990694445.0,
-    'dram_write': 1253583392686.0,
     'gpc_clock': 1543387258012957147136.0,
     'dram_read_unweighted': 537330952012.0,
     'dram_write_unweighted': 23523783757.0,
@@ -103,8 +101,8 @@ class HwcFactorsTests(unittest.TestCase):
             'dev_hwc_sm_issue_eff': 5.51,
             'dev_hwc_achieved_occupancy': 14.97,
             'dev_hwc_tensor_activity': 2.30,
-            'dev_hwc_dram_read': 54.12,
-            'dev_hwc_dram_write': 1.55,
+            'dev_hwc_dram_read': 66.33,
+            'dev_hwc_dram_write': 2.90,
             'dev_hwc_gpc_clock': 1905.14,
         }
         self.assertEqual(list(factors), list(mod_device_hwc_factors_doc))
@@ -137,12 +135,40 @@ class HwcFactorsTests(unittest.TestCase):
         factors = compute_device_hwc_factors(_raw_data('t', integrals), 't')
         self.assertAlmostEqual(factors['dev_hwc_gpc_clock'], 1905.0)
 
-    def test_metrics_do_not_need_the_unweighted_dram_integrals(self):
-        # Results saved before these integrals existed still give the metrics.
+    def test_results_saved_without_the_dram_integrals(self):
+        # Results saved before these integrals existed: only the DRAM
+        # metrics are Non-Avail.
         integrals = dict(B1_INTEGRALS)
         del integrals['dram_read_unweighted'], integrals['dram_write_unweighted']
         factors = compute_device_hwc_factors(_raw_data('b1', integrals), 'b1')
-        self.assertAlmostEqual(factors['dev_hwc_dram_read'], 54.12, places=2)
+        self.assertEqual(factors['dev_hwc_dram_read'], 'Non-Avail')
+        self.assertEqual(factors['dev_hwc_dram_write'], 'Non-Avail')
+        self.assertAlmostEqual(factors['dev_hwc_tensor_activity'], 2.30, places=2)
+
+    def test_dram_in_partly_busy_samples(self):
+        # Two 100 us samples: busy all the time at 80 % of the peak DRAM
+        # bandwidth, then busy half the time at the same bandwidth, so the
+        # sample reports GR Active 50 % and DRAM 40 %. While active the
+        # bandwidth is 80 %; weighting DRAM by GR Active would give 66.7 %.
+        period = 100000.0
+        integrals = {key: 1.0 for key in HWC_KEYS}
+        integrals['gr_active'] = (100.0 + 50.0) * period
+        integrals['dram_read_unweighted'] = (80.0 + 40.0) * period
+        integrals['dram_write_unweighted'] = 0.0
+        factors = compute_device_hwc_factors(
+            _raw_data('t', integrals, runtime=200.0), 't')
+        self.assertAlmostEqual(factors['dev_hwc_dram_read'], 80.0)
+        self.assertEqual(factors['dev_hwc_dram_write'], 0.0)
+        self.assertAlmostEqual(factors['dev_hwc_gpu_active'], 75.0)
+
+    def test_dram_times_gpu_active_is_the_average_over_the_run(self):
+        # The average over the whole run (integral / elapsed time) is the
+        # average while active times GPU Active.
+        factors = compute_device_hwc_factors(_raw_data('b1', B1_INTEGRALS), 'b1')
+        run_average = B1_INTEGRALS['dram_read_unweighted'] / (B1_RUNTIME_US * 1000.0)
+        self.assertAlmostEqual(
+            factors['dev_hwc_dram_read'] * factors['dev_hwc_gpu_active'] / 100.0,
+            run_average)
 
     def test_without_counters(self):
         raw_data = {'runtime': {'t': 10.0}}

@@ -331,8 +331,8 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters`, includes:
 
 As in the other views, click any value to open its Metric Details.
 
-The metrics are averages over the whole execution weighted by the GPU
-activity. They are not part of the multiplicative efficiency model and are
+The metrics are averages while the GPU is active (GR Active), except GPU
+Active itself. They are not part of the multiplicative efficiency model and are
 not valid per kernel. See :ref:`gpu-hardware-counter-metrics` for their
 definitions.
 

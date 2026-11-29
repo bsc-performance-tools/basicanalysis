@@ -73,12 +73,15 @@ NSYS2PRV_STREAM_LABEL_RE = re.compile(
 # GPU hardware counters sampled by Nsight Systems (--gpu-metrics-devices)
 # on the Metrics GPU<n> thread of each device, every 100 us by default.
 # Each cfg (cfgs/nsys2prv/hwc_<key>.cfg) integrates one counter over the
-# whole trace (value x ns). The SM, warp and tensor counters are nested in
-# GR Active and are integrated as they are; the DRAM and clock counters are
-# integrated multiplied by GR Active, to obtain averages weighted by the
-# GPU activity. The DRAM counters are also integrated as they are: these
-# integrals are not used by the metrics, but are written to rawdata.csv as
-# the amount of data read and written relative to the peak bandwidth.
+# whole trace (value x ns). The SM, warp, tensor and DRAM counters are
+# integrated as they are: each 100 us sample is an average over its period,
+# so in a sample where the GPU is busy a fraction f of the time both the
+# counter and GR Active carry f, and their ratio of integrals is the value
+# while the GPU is active, whatever the kernel granularity. The clock is a
+# level, not a rate diluted by the idle part of a sample, and is integrated
+# multiplied by GR Active, to obtain the clock weighted by the GPU activity.
+# The DRAM integrals are also the amount of data read and written relative
+# to the peak bandwidth (rawdata.csv).
 HWC_COUNTERS = (
     # key, event, nsys2prv label
     ('gr_active', 9402, 'GR Active [Throughput %]'),
@@ -87,18 +90,21 @@ HWC_COUNTERS = (
     ('tensor_active', 9405, 'Tensor Active [Throughput %]'),
     ('warps_in_flight', 9412, 'Compute Warps in Flight [Throughput %]'),
     ('unallocated_warps', 9415, 'Unallocated Warps in Active SMs [Throughput %]'),
-    ('dram_read', 9418, 'DRAM Read Bandwidth [Throughput %] x GR Active'),
-    ('dram_write', 9419, 'DRAM Write Bandwidth [Throughput %] x GR Active'),
     ('gpc_clock', 9400, 'GPC Clock Frequency x GR Active'),
+    # The key names keep "unweighted" from the time when the DRAM integrals
+    # were also computed multiplied by GR Active, so that rawdata.csv files
+    # saved since then still give the DRAM metrics.
     ('dram_read_unweighted', 9418, 'DRAM Read Bandwidth [Throughput %]'),
     ('dram_write_unweighted', 9419, 'DRAM Write Bandwidth [Throughput %]'),
 )
 
 HWC_KEYS = tuple(key for key, _event, _label in HWC_COUNTERS)
 
-# Integrals that are only written to rawdata.csv. The metrics do not need
-# them, so results saved before they existed still give the metrics.
-HWC_RAW_ONLY_KEYS = ('dram_read_unweighted', 'dram_write_unweighted')
+# Integrals that results saved by older versions may not have: without
+# them only the DRAM metrics are Non-Avail. (Before 26.11 the DRAM averages
+# used integrals multiplied by GR Active, which counted the partly idle
+# samples twice; those integrals are no longer computed.)
+HWC_DRAM_KEYS = ('dram_read_unweighted', 'dram_write_unweighted')
 
 # Raw data of the hardware counters. They are only printed in rawdata.csv
 # when a trace has them, so that the raw data of Extrae traces is unchanged.
@@ -557,12 +563,15 @@ def compute_device_hwc_factors(raw_data, trace):
         SM Issue Efficiency = I_SMIssue / I_SMsActive
       Achieved Occupancy    = I_WarpsInFlight / I_SMsActive
       Tensor Core Activity  = I_Tensor / I_GR
-      DRAM Read/Write       = I_(DRAM x GR) / I_GR
+      DRAM Read/Write       = I_DRAM / I_GR
       GPC Clock             = I_(Clock x GR) / I_GR
 
-    SM Utilization = SM Coverage x SM Issue Efficiency. The GR-weighted
-    ratios do not need to attribute the samples to kernels: GR Active is
-    about 0 while the GPU is idle.
+    SM Utilization = SM Coverage x SM Issue Efficiency. The ratios to I_GR
+    do not need to attribute the samples to kernels: GR Active is about 0
+    while the GPU is idle, and in a partly busy sample the counter and GR
+    Active are diluted alike. The DRAM averages assume that DRAM traffic
+    happens while GR Active is above 0: copies by the copy engines outside
+    kernels raise them (see the limitations in the documentation).
 
     Returns {metric key: value}, with 'Non-Avail' when the trace has no
     hardware counters and 'NaN' when a ratio cannot be computed.
@@ -572,9 +581,12 @@ def compute_device_hwc_factors(raw_data, trace):
     def raw(key):
         return raw_data.get(key, {}).get(trace, 'Non-Avail')
 
-    integrals = {key: raw('hwc_' + key + '_int') for key in HWC_KEYS
-                 if key not in HWC_RAW_ONLY_KEYS}
-    if any(value in ('Non-Avail', 'NaN', None) for value in integrals.values()):
+    def missing(value):
+        return value in ('Non-Avail', 'NaN', None)
+
+    integrals = {key: raw('hwc_' + key + '_int') for key in HWC_KEYS}
+    if any(missing(value) for key, value in integrals.items()
+           if key not in HWC_DRAM_KEYS):
         return factors
 
     def ratio(numerator, denominator, scale=100.0):
@@ -601,8 +613,10 @@ def compute_device_hwc_factors(raw_data, trace):
     factors['dev_hwc_sm_issue_eff'] = ratio(integrals['sm_issue'], integrals['sms_active'])
     factors['dev_hwc_achieved_occupancy'] = ratio(integrals['warps_in_flight'], integrals['sms_active'])
     factors['dev_hwc_tensor_activity'] = ratio(integrals['tensor_active'], gr)
-    factors['dev_hwc_dram_read'] = ratio(integrals['dram_read'], gr, scale=1.0)
-    factors['dev_hwc_dram_write'] = ratio(integrals['dram_write'], gr, scale=1.0)
+    for metric, key in (('dev_hwc_dram_read', 'dram_read_unweighted'),
+                        ('dev_hwc_dram_write', 'dram_write_unweighted')):
+        if not missing(integrals[key]):
+            factors[metric] = ratio(integrals[key], gr)
 
     clock = ratio(integrals['gpc_clock'], gr, scale=1.0)
     if clock != 'NaN' and clock > HWC_CLOCK_HZ_THRESHOLD:

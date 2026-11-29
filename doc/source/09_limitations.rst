@@ -253,6 +253,11 @@ different assumptions. The definitions are described in :doc:`06_metrics`.
     Coverage 46.43% instead of 48.92%) and 0.8% for a busy GPU (94.42%
     instead of 95.18%). SM Issue Efficiency and Achieved Occupancy are not
     affected.
+  * The DRAM bandwidth averages assume that the DRAM traffic happens while
+    GR Active is above 0. Copies done by the copy engines outside kernels
+    (host-device and peer copies) move data through DRAM with GR Active
+    about 0, so they raise DRAM Read and Write Bandwidth, which can then
+    exceed 100% in executions dominated by copies.
   * The GPC clock is recorded in Hz although its label says MHz;
     BasicAnalysis converts averages above 10\ :sup:`5` to MHz.
   * The control window of the configurations assumes that the GPC clock is

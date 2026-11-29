@@ -358,6 +358,20 @@
 
 ### Fixes
 
+- **DRAM Read and Write Bandwidth of nsys2prv traces were too low**, the
+  more so with short kernels. They were computed as
+  `∫(DRAM × GR Active) / ∫GR Active`, but each 100 µs sample already reports
+  the bandwidth diluted by the idle part of the sample, so the samples where
+  the GPU is busy only part of the time were discounted twice. They are now
+  `∫DRAM / ∫GR Active`, as Tensor Core Activity and the SM metrics: the
+  bandwidth while the GPU is active, whatever the kernel granularity, and
+  multiplied by GPU Active it gives the average over the whole execution.
+  In the vLLM Width bs=1 trace (chop1) DRAM Read goes from 54.12% to 66.33%
+  and DRAM Write from 1.55% to 2.90%. The GR-weighted DRAM cfgs are removed
+  (two paramedir analyzers fewer). Results saved by earlier versions without
+  the DRAM integrals (`hwc_dram_*_unweighted_int`) give the DRAM metrics as
+  Non-Avail. New limitation documented: copies by the copy engines outside
+  kernels raise the DRAM averages.
 - **GPU hardware counters of nsys2prv traces with other metric sets were not
   found**, and the GPU Hardware Counters view was empty. The lookup only knew
   the counter names with their unit (`GR Active [Throughput %]`,
