@@ -384,7 +384,10 @@
   (two paramedir analyzers fewer). Results saved by earlier versions without
   the DRAM integrals (`hwc_dram_*_unweighted_int`) give the DRAM metrics as
   Non-Avail. New limitation documented: copies by the copy engines outside
-  kernels raise the DRAM averages.
+  kernels raise the DRAM averages. The vLLM example of the User Guide
+  (chapter 6) and its figures are updated, and the report, the standard
+  output and the limitations now say that the counter values are averages
+  while the GPU is active.
 - **GPU hardware counters of nsys2prv traces with other metric sets were not
   found**, and the GPU Hardware Counters view was empty. The lookup only knew
   the counter names with their unit (`GR Active [Throughput %]`,

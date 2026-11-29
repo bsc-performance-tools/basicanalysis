@@ -2705,9 +2705,11 @@ def _build_device_hwc_scope_note_html():
         <p>
             The GPU metrics are sampled by Nsight Systems for the whole GPU
             (every 100&nbsp;&micro;s by default). The values are averages
-            over the whole execution weighted by the GPU activity
-            (GR Active), so idle periods do not contribute and the samples
-            do not need to be attributed to kernels. They are therefore not
+            while the GPU is active: each counter integral is divided by
+            the GR Active integral (the GPC clock is weighted by GR Active),
+            so idle periods do not contribute and the samples do not need
+            to be attributed to kernels. Multiplied by GPU Active, they give
+            the average over the whole execution. They are therefore not
             valid per kernel. With several GPUs, the counters of all devices
             are added (not yet validated with multi-GPU traces).
         </p>

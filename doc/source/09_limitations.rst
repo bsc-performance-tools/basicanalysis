@@ -235,9 +235,9 @@ different assumptions. The definitions are described in :doc:`06_metrics`.
   (every 100 µs by default), so they cannot be attributed reliably to
   individual kernels, which are often shorter than the sampling period or
   run concurrently on several streams. BasicAnalysis reports them as
-  averages over the whole execution weighted by the GPU activity (GR
-  Active), which do not need that attribution; they are not valid per
-  kernel. Additional assumptions:
+  averages while the GPU is active (each counter integral divided by the GR
+  Active integral; the GPC clock weighted by GR Active), which do not need
+  that attribution; they are not valid per kernel. Additional assumptions:
 
   * The sampled values are integers, so low percentages (for example, SM
     Issue) lose precision.

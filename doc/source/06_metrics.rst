@@ -3080,11 +3080,14 @@ execution or memory latency. The grid and block dimensions, registers per
 thread, and shared memory per block of the dominant kernels should be
 inspected to determine what limits the number of resident warps.
 
-**4. DRAM activity.** DRAM Read Bandwidth increases from 54.12% to 71.56%,
-and DRAM Write Bandwidth from 1.55% to 8.25%. The device-memory system is
-used intensively during GPU-active periods, so device-memory behavior is also
-a relevant hypothesis for the limited instruction issue. It does not by
-itself demonstrate that the execution is memory-bandwidth bound.
+**4. DRAM activity.** DRAM Read Bandwidth is already high in T1 (66.33%) and
+increases only slightly in T2 (71.65%), while DRAM Write Bandwidth increases
+from 2.90% to 8.39%. What grows with the batch size is the time during which
+the GPU is active (GPU Active), not the read bandwidth during that time. The
+device-memory system is used intensively during GPU-active periods in both
+executions, so device-memory behavior is also a relevant hypothesis for the
+limited instruction issue. It does not by itself demonstrate that the
+execution is memory-bandwidth bound.
 
 **5. Tensor Core Activity.** Tensor Core Activity increases from 2.30% to
 34.28%. Batch size 1 makes little use of the Tensor Core pipelines, whereas
