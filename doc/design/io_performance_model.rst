@@ -1843,6 +1843,41 @@ team); that ``LD_PRELOAD`` and the Extrae environment reach the workers
 started with spawn, which are new interpreters; and ``mmap``, which Extrae
 does not trace and Darshan only counts.
 
+*Nsight Systems as an alternative.* Nsight Systems can trace the OS runtime
+calls (``--trace=osrt``: read, open, pread...) of every thread, and with the
+GPU rows in the same trace. If nsys2prv exported them, the I/O against GPU
+idle time would be possible with nsys2prv traces, without Extrae (question
+for the nsys2prv developers).
+
+*Host threads of the nsys2prv AI traces (checked 2026-11-29).* Are the host
+threads without GPU work, listed by BasicAnalysis as not analyzed, I/O
+threads? Not in the traces we have:
+
+* The ``.row`` files have no thread names (only ``THREAD 1.1.n``), and the
+  traces have no OS runtime events: only CUDA calls, CUDA events and NVTX.
+* MoE training, ring trace (``ring_v3``, 8 processes, 12 host threads
+  each): two threads per process do the work (CUDA calls of about 3.8 s
+  and 1.9 s in 5.8 s, both with the forward and backward NVTX ranges). The
+  other ten call only ``cudaEventQuery`` and
+  ``cudaThreadExchangeStreamCaptureMode``, from 2 to 276 calls: they poll
+  CUDA events, as helper threads of PyTorch and NCCL do. A data-loading
+  thread would not call CUDA: PyTorch DataLoader workers are separate
+  processes that must not use CUDA, and the pin-memory thread copies to
+  pinned host memory.
+* Axolotl Llama 8B fine-tuning (32 processes, 4 host threads each): the
+  same pattern. Threads 1 and 4 do the work (2.3 s and 6.3 s of CUDA calls
+  in 9.3 s); threads 2 and 3 only poll events.
+* The ring trace has the PyTorch NVTX range
+  ``torch.utils.data.dataloader._BaseDataLoaderIter.__next__`` on the
+  second work thread: one call of at most 1 ms in the 5.8 s cut. The
+  training loop barely waits for data here. Whether the data comes from
+  worker processes or is synthetic cannot be told: the trace has no extra
+  processes, and a worker without CUDA calls or NVTX ranges would perhaps
+  not be exported at all.
+* Possible metric for AI traces with this range: the share of the time of
+  the training thread inside ``DataLoader.__next__`` (time waiting for
+  data).
+
 
 Open Formal and Design Questions
 --------------------------------
@@ -2071,7 +2106,9 @@ Review Log
 
 *2026-11-29* -- Darshan input: added *Needs Extrae traces* (DataLoader
 worker processes and I/O against GPU idle time need an Extrae trace, not
-Darshan).
+Darshan); Nsight Systems OS runtime tracing as an alternative; the host
+threads without GPU work in the nsys2prv AI traces (ring MoE, axolotl) only
+poll CUDA events, so they are not I/O threads.
 
 *2026-11-28* -- Darshan input, decision on the sources per layer: DXT and
 counters for POSIX and MPI-IO, counters only for HDF5 and PnetCDF (Darshan
