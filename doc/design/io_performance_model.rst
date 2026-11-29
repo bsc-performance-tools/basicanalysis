@@ -1820,6 +1820,29 @@ dataset or variable, per rank when the shared reduction is disabled): their
 metrics are reported by BasicAnalysis, and in the trace they appear at most
 as windows (option 1). No change to Darshan (option 4 not pursued for now).
 
+Needs Extrae traces
+~~~~~~~~~~~~~~~~~~~
+
+Darshan has no GPU timeline, and its call-by-call records (DXT) cover only
+reads and writes. These functions of the future I/O model still need an
+Extrae trace:
+
+* **DataLoader worker processes (fork/spawn).** AI training pipelines
+  start separate Python worker processes that read, decode and tokenize the
+  data from the parallel file system (GPFS, Lustre). With Extrae's process
+  and thread tracking (fork/exec interception), each worker appears as its
+  own thread or task in Paraver.
+* **I/O against GPU idle time.** With the workers and their POSIX I/O
+  events (read, open, mmap) next to the GPU rows, the analyst sees whether a
+  GPU idle gap matches a burst of metadata operations on the file system or
+  a CPU decompression bottleneck in a worker.
+
+Not checked yet: whether Extrae traces the children that a Python program
+forks or spawns and puts them in the same trace (question for the Extrae
+team); that ``LD_PRELOAD`` and the Extrae environment reach the workers
+started with spawn, which are new interpreters; and ``mmap``, which Extrae
+does not trace and Darshan only counts.
+
 
 Open Formal and Design Questions
 --------------------------------
@@ -2045,6 +2068,10 @@ for the first I/O report.
 
 Review Log
 ----------
+
+*2026-11-29* -- Darshan input: added *Needs Extrae traces* (DataLoader
+worker processes and I/O against GPU idle time need an Extrae trace, not
+Darshan).
 
 *2026-11-28* -- Darshan input, decision on the sources per layer: DXT and
 counters for POSIX and MPI-IO, counters only for HDF5 and PnetCDF (Darshan
