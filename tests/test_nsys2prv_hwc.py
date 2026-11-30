@@ -318,9 +318,10 @@ class HwcOutputTests(unittest.TestCase):
         self.assertIn('46.43%', html)
 
     def test_complementary_metrics_layout(self):
-        """Order decided with the POP assessment team (2026-11-30): SM
-        Utilization Efficiency, Scaling Work, Percentages over Kernel Time,
-        Microarchitectural Resource Utilization, Host time split last."""
+        """Order decided with the POP assessment team (2026-11-30):
+        Scaling Work, Percentages over Kernel Time, Microarchitectural
+        Resource Utilization, SM Utilization Efficiency, Host time split
+        last."""
         from interactiveplots import (_build_device_hwc_section,
                                       _build_execution_domains_section)
         metrics_result = {
@@ -334,9 +335,9 @@ class HwcOutputTests(unittest.TestCase):
         # The headings are also named in the Metric Details data and in
         # "How to read this view": look only at the blocks after them.
         body = html[html.index('</details>'):]
-        headings = ['SM Utilization Efficiency', '>Scaling Work<',
-                    '>Percentages over Kernel Time<',
-                    'Microarchitectural Resource', '>Host time split<']
+        headings = ['>Scaling Work<', '>Percentages over Kernel Time<',
+                    'Microarchitectural Resource',
+                    'SM Utilization Efficiency', '>Host time split<']
         positions = [body.index(text) for text in headings]
         self.assertEqual(positions, sorted(positions))
         self.assertIn('75.20%', html)

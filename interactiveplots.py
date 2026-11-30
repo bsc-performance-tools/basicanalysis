@@ -2835,7 +2835,7 @@ def _build_device_hwc_guidance_html():
         </ul>
 
         <p>
-            Start with <strong>SM Utilization Efficiency</strong>: SM
+            After them, <strong>SM Utilization Efficiency</strong>: SM
             Utilization is the degree to which the SMs issue instructions
             while the GPU is active (not a fraction of the peak instruction
             throughput). It is the product of <strong>SM Coverage</strong>
@@ -2944,9 +2944,10 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
                               trace_column_description=""):
     """Build the Complementary Metrics view (section id device-hwc).
 
-    Order: SM Utilization Efficiency, Scaling Work, Percentages over Kernel
-    Time, Microarchitectural Resource Utilization (counter averages while
-    the GPU is active), diagnostic path, trend, and Host time split last.
+    Order: Scaling Work, Percentages over Kernel Time, Microarchitectural
+    Resource Utilization (counter averages while the GPU is active), SM
+    Utilization Efficiency, diagnostic path, trend, and Host time split
+    last.
     """
 
     device_hwc_factors = metrics_result.get("device_hwc_factors") or {}
@@ -3032,9 +3033,6 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
 
         {trace_header_note}
 
-
-        {sm_table_html}
-
         <style>
         /* Indicator values: same chip as the efficiency values, with a
            single neutral colour (indicators are not good or bad on their
@@ -3089,6 +3087,8 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         {kernel_pct_html}
 
         {resource_html}
+
+        {sm_table_html}
 
         {patterns_html}
 
@@ -3236,13 +3236,13 @@ def _build_printable_device_hwc_section(metrics_result, trace_list,
             <code>{trace_column_description}</code>
         </p>
 
-        {table_html}
-
         {scaling_work_html}
 
         {kernel_pct_html}
 
         {resource_html}
+
+        {table_html}
 
         {patterns_html}
 

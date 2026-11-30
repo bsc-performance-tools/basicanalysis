@@ -27,8 +27,6 @@ by the GR Active integral. Instead of choosing one, the three bases are
 kept, each for its own question, in a **Complementary Metrics** view
 (formerly *GPU Hardware Counters*), in this order:
 
-#. **SM Utilization Efficiency** (title of the SM table; SM Issue
-   Efficiency explained more clearly).
 #. **Scaling Work**: integrals over the whole execution, as scalabilities
    (Tensor Core work, DRAM bytes read and written, SM issues), plus the
    kernel time. Formerly *Device work* in the Heterogeneous Model view.
@@ -37,6 +35,9 @@ kept, each for its own question, in a **Complementary Metrics** view
 #. **Microarchitectural Resource Utilization**: counter integral / GR Active
    integral (GPU Active, Achieved Occupancy, Tensor Core Activity, DRAM
    read and write bandwidth, GPC clock).
+#. **SM Utilization Efficiency** (title of the SM table; SM Issue
+   Efficiency explained more clearly). Placed after the counter averages
+   (requested after the first version, 2026-11-30).
 #. **Host time split** at the end, only for the Host units.
 
 Implemented on ``feature/gpu-assessment-metrics`` (2026-12-01, see the

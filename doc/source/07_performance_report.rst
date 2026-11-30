@@ -314,12 +314,6 @@ execution. The organization was agreed with the POP assessment team.
 The view, shown in :numref:`fig-report-gpu-hardware-counters`, includes, in
 this order:
 
-* **SM Utilization Efficiency**: SM Utilization, the degree to which the SMs
-  issue instructions while the GPU is active (not a fraction of the peak
-  instruction throughput), and its factors **SM Coverage** (are the
-  available SMs given work?) and **SM Issue Efficiency** (in what fraction of
-  the cycles of the active SMs is an instruction issued, or do their warps
-  wait?). They use the same efficiency colour scale as the other views.
 * **Scaling Work**: the kernel time and the scalability of the work measured
   by the counters over the whole execution (Tensor Core work, DRAM bytes read
   and written, instructions issued), scaled as the Device Computation
@@ -331,8 +325,14 @@ this order:
   (a consistency check with the kernel events), Achieved Occupancy (run
   average, not per kernel), Tensor Core Activity, DRAM Read and Write
   Bandwidth, and GPC Clock.
+* **SM Utilization Efficiency**: SM Utilization, the degree to which the SMs
+  issue instructions while the GPU is active (not a fraction of the peak
+  instruction throughput), and its factors **SM Coverage** (are the
+  available SMs given work?) and **SM Issue Efficiency** (in what fraction of
+  the cycles of the active SMs is an instruction issued, or do their warps
+  wait?). They use the same efficiency colour scale as the other views.
 
-The indicators of the last three groups are not efficiencies: a higher value
+The indicators of the first three groups are not efficiencies: a higher value
 is not necessarily better, so they are shown in a single neutral colour, and
 their Metric Details explain how to read each indicator and what low and
 high values mean, instead of giving an efficiency verdict. The view continues

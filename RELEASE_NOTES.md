@@ -248,8 +248,8 @@
   bandwidth, and SM issue activity during the kernels; also on the standard
   output and in `device_kernel_time_metrics.csv`), and **Microarchitectural
   Resource Utilization** (the averages while the GPU is active, as before).
-  The SM table is titled **SM Utilization Efficiency**, with a clearer
-  explanation of SM Issue Efficiency. The Device work table (now Scaling
+  The SM table, after them, is titled **SM Utilization Efficiency**, with a
+  clearer explanation of SM Issue Efficiency. The Device work table (now Scaling
   Work) and the **Host time split** move from the Heterogeneous Model view to
   this view, the Host time split at the end; the host threads that are not
   Host units stay listed under the Host table. The view is also shown for GPU
