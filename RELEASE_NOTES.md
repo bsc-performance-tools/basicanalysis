@@ -238,6 +238,25 @@
 
 ### Changes
 
+- **Complementary Metrics view** (formerly *GPU Hardware Counters*),
+  organized as agreed with the POP assessment team on 2026-11-30. The GPU
+  hardware counters are shown with three bases, each answering a different
+  question: **Scaling Work** (integrals over the whole execution, as
+  scalabilities: Tensor Core work, DRAM bytes read and written, and the new
+  **SM issue work scalability**), the new **Percentages over Kernel Time**
+  (counter integral / kernel time: Tensor Core activity, DRAM read and write
+  bandwidth, and SM issue activity during the kernels; also on the standard
+  output and in `device_kernel_time_metrics.csv`), and **Microarchitectural
+  Resource Utilization** (the averages while the GPU is active, as before).
+  The SM table is titled **SM Utilization Efficiency**, with a clearer
+  explanation of SM Issue Efficiency. The Device work table (now Scaling
+  Work) and the **Host time split** move from the Heterogeneous Model view to
+  this view, the Host time split at the end; the host threads that are not
+  Host units stay listed under the Host table. The view is also shown for GPU
+  traces without hardware counters when they have kernel time or a Host time
+  split. vLLM Width `rep0_full`: DRAM read bandwidth during kernels 75.24% at
+  batch size 1 and 76.81% at batch size 256.
+
 - GPU configurations are labelled as processes × GPUs per process
   (`4 × 1 GPU`) also in the standard output, the CSV files (column names of
   `talp_metrics.csv`, `device_hwc_metrics.csv`...), and the static plots, as

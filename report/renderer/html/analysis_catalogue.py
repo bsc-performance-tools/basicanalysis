@@ -293,13 +293,14 @@ def build_analysis_catalogue(
         views.append(
             AnalysisCatalogueView(
                 view_id="device-hwc",
-                label="GPU Hardware Counters",
-                title="GPU Hardware Counters",
+                label="Complementary Metrics",
+                title="Complementary Metrics",
                 group="primary",
                 description=(
-                    "Examine how the GPU resources are exercised while the "
-                    "device is active, from the GPU metrics sampled by "
-                    "Nsight Systems."
+                    "Metrics next to the Heterogeneous Model: SM utilization "
+                    "and resource use from the GPU metrics sampled by Nsight "
+                    "Systems, the scaling of the work, the counters during "
+                    "the kernels, and the split of the Host time."
                 ),
                 body_html=device_hwc_html,
             )

@@ -42,7 +42,8 @@ analysis views, shown when they apply to the analyzed traces:
   MPI+HIP)
 * **Heterogeneous Model** (formerly *Host/Device Model*), for accelerator
   applications
-* **GPU Hardware Counters** (*nsys2prv* traces with GPU metrics)
+* **Complementary Metrics** (GPU traces: GPU hardware counters of
+  *nsys2prv* traces with GPU metrics, Scaling Work, Host time split)
 * **I/O Analysis**
 * **Scaling**
 
@@ -288,38 +289,55 @@ visible. Detailed runtime or trace analysis may still be required to determine
 the underlying cause.
 
 
-GPU Hardware Counters
+.. _complementary-metrics-view:
+
+Complementary Metrics
 ---------------------
 
-For *nsys2prv* traces whose Nsight Systems report includes GPU metrics, the
-**GPU Hardware Counters** view characterizes how the GPU resources are
-exercised while the device is active. It complements the Device metrics of
-the Heterogeneous Model, which characterize how effectively the
-accelerator is kept supplied with useful work over the execution.
+For GPU traces, the **Complementary Metrics** view (formerly *GPU Hardware
+Counters*) gathers the metrics next to the Heterogeneous Model: how the GPU
+resources are exercised, from the GPU metrics sampled by Nsight Systems, how
+the work scales, and where the Host units spend their time. It complements
+the Device metrics of the Heterogeneous Model, which characterize how
+effectively the accelerator is kept supplied with useful work over the
+execution. The organization was agreed with the POP assessment team.
 
 .. _fig-report-gpu-hardware-counters:
 
 .. figure:: images/report-gpu-hardware-counters.png
    :width: 90%
    :align: center
-   :alt: BasicAnalysis GPU Hardware Counters view
+   :alt: BasicAnalysis Complementary Metrics view
 
-   GPU Hardware Counters.
+   Complementary Metrics.
 
-The view, shown in :numref:`fig-report-gpu-hardware-counters`, includes:
+The view, shown in :numref:`fig-report-gpu-hardware-counters`, includes, in
+this order:
 
-* **SM Utilization**, the degree to which the SMs issue instructions while
-  the GPU is active (not a fraction of the peak instruction throughput), and
-  its factors **SM Coverage** (are the available SMs given
-  work?) and **SM Issue Efficiency** (do the active SMs issue instructions?).
-  They use the same efficiency colour scale as the other views.
-* **Indicators** that explain the SM Utilization chain: GPU Active (a
-  consistency check with the kernel events), Achieved Occupancy (run
+* **SM Utilization Efficiency**: SM Utilization, the degree to which the SMs
+  issue instructions while the GPU is active (not a fraction of the peak
+  instruction throughput), and its factors **SM Coverage** (are the
+  available SMs given work?) and **SM Issue Efficiency** (in what fraction of
+  the cycles of the active SMs is an instruction issued, or do their warps
+  wait?). They use the same efficiency colour scale as the other views.
+* **Scaling Work**: the kernel time and the scalability of the work measured
+  by the counters over the whole execution (Tensor Core work, DRAM bytes read
+  and written, instructions issued), scaled as the Device Computation
+  Scalability (see :ref:`gpu-assessment-indicators`).
+* **Percentages over Kernel Time**: the average of the same counters during
+  the kernels (counter integral / kernel time).
+* **Microarchitectural Resource Utilization**: the averages of the counters
+  while the GPU is active (counter integral / GR Active integral): GPU Active
+  (a consistency check with the kernel events), Achieved Occupancy (run
   average, not per kernel), Tensor Core Activity, DRAM Read and Write
-  Bandwidth, and GPC Clock. A higher indicator value is not necessarily
-  better, so they are shown in a single neutral colour, and
-  their Metric Details explain how to read each indicator and what low and
-  high values mean, instead of giving an efficiency verdict.
+  Bandwidth, and GPC Clock.
+
+The indicators of the last three groups are not efficiencies: a higher value
+is not necessarily better, so they are shown in a single neutral colour, and
+their Metric Details explain how to read each indicator and what low and
+high values mean, instead of giving an efficiency verdict. The view continues
+with:
+
 * A **Diagnostic path** that summarizes the diagnostic workflow of
   :ref:`gpu-hardware-counter-metrics`: SM Coverage, then SM Issue
   Efficiency, explained with Achieved Occupancy and the DRAM bandwidth, and
@@ -328,10 +346,16 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters`, includes:
   root cause.
 * A trend plot of SM Utilization and its factors when several executions are
   analyzed.
+* **Host time split**, at the end: the time of the Host units outside CUDA
+  calls (framework) and in each group of CUDA calls (*nsys2prv* traces). The
+  host threads that are not Host units are listed in the Heterogeneous Model
+  view, under the Host table.
 
-As in the other views, click any value to open its Metric Details.
+As in the other views, click any value to open its Metric Details. Without
+GPU hardware counters (for example Extrae CUDA traces), the view shows only
+Scaling Work (kernel time) and, for *nsys2prv* traces, the Host time split.
 
-The metrics are averages while the GPU is active (GR Active), except GPU
+The hardware counter values are averages while the GPU is active (GR Active), except GPU
 Active itself. They are not part of the multiplicative efficiency model and are
 not valid per kernel. See :ref:`gpu-hardware-counter-metrics` for their
 definitions.

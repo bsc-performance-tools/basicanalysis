@@ -7,6 +7,7 @@ from gpuassessment import (
     classify_cuda_call,
     create_device_work_factors,
     create_host_calls_factors,
+    create_kernel_pct_factors,
     has_metrics,
     host_call_group_times,
     parse_cuda_calls_by_name,
@@ -103,7 +104,7 @@ class ParseCudaCallsTest(unittest.TestCase):
 def _raw(traces):
     keys = ('count_devices', 'useful_device', 'hwc_tensor_active_int',
             'hwc_dram_read_unweighted_int', 'hwc_dram_write_unweighted_int',
-            'runtime', 'host_calls_units') + tuple(
+            'hwc_sm_issue_int', 'runtime', 'host_calls_units') + tuple(
                 'host_calls_' + g for g in gpuassessment.CUDA_CALL_GROUPS)
     raw = {key: {} for key in keys}
     for trace, values in traces.items():
@@ -167,6 +168,56 @@ class DeviceWorkTest(unittest.TestCase):
         factors = create_device_work_factors(
             raw, ['p4', 'p8'], FakeScaling('strong'))
         self.assertFalse(has_metrics(factors, ['p4', 'p8']))
+
+
+class SmIssueWorkTest(unittest.TestCase):
+
+    def test_sm_issue_work_scalability(self):
+        raw = _raw({
+            'b1': {'count_devices': 1, 'useful_device': 2.0e6,
+                   'hwc_sm_issue_int': 40.0},
+            'b256': {'count_devices': 1, 'useful_device': 16.0e6,
+                     'hwc_sm_issue_int': 2560.0},
+        })
+        factors = create_device_work_factors(
+            raw, ['b1', 'b256'], FakeScaling('workload', {'b1': 1.0, 'b256': 256.0}))
+        # Instructions issued grow 64x for a workload 256x: 400%.
+        self.assertAlmostEqual(factors['dev_sm_issue_work_scale']['b256'], 400.0)
+        self.assertAlmostEqual(factors['dev_sm_issue_work_scale']['b1'], 100.0)
+
+
+class KernelPercentTest(unittest.TestCase):
+    """Counter integral (% x ns, all devices) / kernel time (us, all
+    devices): the average of the counter during the kernels."""
+
+    def test_average_during_kernels(self):
+        # 2 s of kernels; Tensor Active 30% during them = 30 x 2e9 % x ns.
+        raw = _raw({'t': {'useful_device': 2.0e6,
+                          'hwc_tensor_active_int': 30.0 * 2.0e9,
+                          'hwc_dram_read_unweighted_int': 75.0 * 2.0e9,
+                          'hwc_dram_write_unweighted_int': 5.0 * 2.0e9,
+                          'hwc_sm_issue_int': 10.0 * 2.0e9}})
+        factors = create_kernel_pct_factors(raw, ['t'])
+        self.assertEqual(list(factors), list(gpuassessment.mod_kernel_pct_doc))
+        self.assertAlmostEqual(factors['dev_tensor_kernel_pct']['t'], 30.0)
+        self.assertAlmostEqual(factors['dev_dram_read_kernel_pct']['t'], 75.0)
+        self.assertAlmostEqual(factors['dev_dram_write_kernel_pct']['t'], 5.0)
+        self.assertAlmostEqual(factors['dev_sm_issue_kernel_pct']['t'], 10.0)
+        self.assertTrue(has_metrics(factors, ['t']))
+
+    def test_single_trace_is_enough(self):
+        raw = _raw({'t': {'useful_device': 1.0e6, 'hwc_tensor_active_int': 1.0e9}})
+        factors = create_kernel_pct_factors(raw, ['t'])
+        self.assertAlmostEqual(factors['dev_tensor_kernel_pct']['t'], 1.0)
+        self.assertEqual(factors['dev_dram_read_kernel_pct']['t'], 'Non-Avail')
+
+    def test_without_kernels_or_counters(self):
+        raw = _raw({'idle': {'useful_device': 0.0, 'hwc_tensor_active_int': 5.0},
+                    'cpu': {'runtime': 10.0}})
+        factors = create_kernel_pct_factors(raw, ['idle', 'cpu'])
+        self.assertEqual(factors['dev_tensor_kernel_pct']['idle'], 'NaN')
+        self.assertEqual(factors['dev_tensor_kernel_pct']['cpu'], 'Non-Avail')
+        self.assertFalse(has_metrics(factors, ['cpu']))
 
 
 class HostCallsTest(unittest.TestCase):

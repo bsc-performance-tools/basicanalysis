@@ -2228,7 +2228,7 @@ metrics:
         The execution reads less data per unit of workload than the reference (for example, the model weights are read once for a larger batch).
     next_steps:
       - Compare it with the Device Computation Scalability to see whether the memory traffic explains the change of the kernel time.
-      - Check the DRAM bandwidth of the GPU Hardware Counters view to see whether the kernels approach the peak bandwidth.
+      - Check the DRAM bandwidth of the Complementary Metrics view to see whether the kernels approach the peak bandwidth.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2266,7 +2266,194 @@ metrics:
         The execution writes less data per unit of workload than the reference.
     next_steps:
       - Compare it with the Device Computation Scalability to see whether the memory traffic explains the change of the kernel time.
-      - Check the DRAM bandwidth of the GPU Hardware Counters view to see whether the kernels approach the peak bandwidth.
+      - Check the DRAM bandwidth of the Complementary Metrics view to see whether the kernels approach the peak bandwidth.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_sm_issue_work_scale:
+    name: SM Issue Work Scalability
+    short_name: SM issue scal.
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >
+      Scalability of the instructions issued by the SMs of the devices,
+      relative to the reference execution and scaled by the workload ratio,
+      as the Device Computation Scalability. It is an indicator next to the
+      Device Computation Scalability, not a factor of the model.
+    formula:
+      text: SM issue scal. = (I_Issue_ref / I_Issue) x workload ratio
+      latex: \mathrm{SM~issue~scal.} = \frac{I_{ref}}{I} \cdot \frac{W}{W_{ref}}
+      variables:
+        I_Issue: >
+          Integral of the SM Issue counter over the trace, added over the
+          devices; proportional to the instructions issued when the GPU
+          model and clock are the same.
+        workload ratio: >
+          W / W_ref: the --workload ratio of the Device domain, the device
+          ratio with weak scaling, or 1 with strong scaling.
+    interpretation:
+      reading: >
+        100% means that the instructions issued grow exactly as the
+        workload. Below 100% the execution issues more instructions per unit
+        of workload than the reference; above 100%, fewer. The counter is a
+        percentage of the cycles, so executions with different clocks or GPU
+        models are not compared exactly.
+      low: >
+        The execution issues more instructions per unit of workload than the reference.
+      high: >
+        The execution issues fewer instructions per unit of workload than the reference.
+    next_steps:
+      - Compare it with the Device Computation Scalability to see whether the instructions explain the change of the kernel time.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_tensor_kernel_pct:
+    name: Tensor Core Activity during Kernels
+    short_name: Tensor during kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >
+      Average of the Tensor Active counter during the kernels: its integral over
+      the trace divided by the kernel time, both added over the devices.
+      It is the percentage of the kernel time with the Tensor Core pipes active (active cycles, not operations).
+    formula:
+      text: Tensor during kernels = I / G
+      latex: \mathrm{Tensor~during~kernels} = \frac{I}{G}
+      variables:
+        I: >
+          Integral of the Tensor Active counter over the trace, added over the
+          devices (% x time). The counter is sampled for the whole GPU and
+          is about 0 when the GPU is idle, so this is its integral during
+          the kernels.
+        G: >
+          Kernel time of all the devices (the Device useful time).
+    interpretation:
+      reading: >
+        Fraction of the kernel time in which the Tensor Cores work. It differs from the average while the GPU is active
+        (Microarchitectural Resource Utilization) when GR Active and the
+        kernel events do not cover the same time, and from the average over
+        the whole execution by the share of the time with kernels.
+      low: >
+        The kernels make little use of the Tensor Cores.
+      high: >
+        The kernels use the Tensor Cores during a large part of their time.
+    next_steps:
+      - For workloads expected to use Tensor Cores, check the precision and the library routines of the dominant kernels.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_dram_read_kernel_pct:
+    name: DRAM Read Bandwidth during Kernels
+    short_name: DRAM read during kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >
+      Average of the DRAM Read Bandwidth counter during the kernels: its integral over
+      the trace divided by the kernel time, both added over the devices.
+      It is the DRAM read bandwidth during the kernels, in % of the peak sustained rate. Copies by the copy engines outside kernels also read DRAM and raise it.
+    formula:
+      text: DRAM read during kernels = I / G
+      latex: \mathrm{DRAM~read~during~kernels} = \frac{I}{G}
+      variables:
+        I: >
+          Integral of the DRAM Read Bandwidth counter over the trace, added over the
+          devices (% x time). The counter is sampled for the whole GPU and
+          is about 0 when the GPU is idle, so this is its integral during
+          the kernels.
+        G: >
+          Kernel time of all the devices (the Device useful time).
+    interpretation:
+      reading: >
+        Read bandwidth that the kernels use while they run. It differs from the average while the GPU is active
+        (Microarchitectural Resource Utilization) when GR Active and the
+        kernel events do not cover the same time, and from the average over
+        the whole execution by the share of the time with kernels.
+      low: >
+        The kernels read little from DRAM relative to the peak bandwidth.
+      high: >
+        The kernels read close to the peak DRAM bandwidth; memory bandwidth is a hypothesis to check.
+    next_steps:
+      - Compare it with SM Issue Efficiency and profile the dominant kernels with Nsight Compute.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_dram_write_kernel_pct:
+    name: DRAM Write Bandwidth during Kernels
+    short_name: DRAM write during kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >
+      Average of the DRAM Write Bandwidth counter during the kernels: its integral over
+      the trace divided by the kernel time, both added over the devices.
+      It is the DRAM write bandwidth during the kernels, in % of the peak sustained rate. Copies by the copy engines outside kernels also write DRAM and raise it.
+    formula:
+      text: DRAM write during kernels = I / G
+      latex: \mathrm{DRAM~write~during~kernels} = \frac{I}{G}
+      variables:
+        I: >
+          Integral of the DRAM Write Bandwidth counter over the trace, added over the
+          devices (% x time). The counter is sampled for the whole GPU and
+          is about 0 when the GPU is idle, so this is its integral during
+          the kernels.
+        G: >
+          Kernel time of all the devices (the Device useful time).
+    interpretation:
+      reading: >
+        Write bandwidth that the kernels use while they run. It differs from the average while the GPU is active
+        (Microarchitectural Resource Utilization) when GR Active and the
+        kernel events do not cover the same time, and from the average over
+        the whole execution by the share of the time with kernels.
+      low: >
+        The kernels write little to DRAM relative to the peak bandwidth.
+      high: >
+        The kernels write close to the peak DRAM bandwidth.
+    next_steps:
+      - Compare it with the DRAM read bandwidth during kernels to characterize the memory traffic.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_sm_issue_kernel_pct:
+    name: SM Issue Activity during Kernels
+    short_name: SM issue during kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >
+      Average of the SM Issue counter during the kernels: its integral over
+      the trace divided by the kernel time, both added over the devices.
+      It is the percentage of the SM cycles of the kernel time in which an instruction is issued.
+    formula:
+      text: SM issue during kernels = I / G
+      latex: \mathrm{SM~issue~during~kernels} = \frac{I}{G}
+      variables:
+        I: >
+          Integral of the SM Issue counter over the trace, added over the
+          devices (% x time). The counter is sampled for the whole GPU and
+          is about 0 when the GPU is idle, so this is its integral during
+          the kernels.
+        G: >
+          Kernel time of all the devices (the Device useful time).
+    interpretation:
+      reading: >
+        Instruction issue of the SMs while the kernels run. It differs from the average while the GPU is active
+        (Microarchitectural Resource Utilization) when GR Active and the
+        kernel events do not cover the same time, and from the average over
+        the whole execution by the share of the time with kernels.
+      low: >
+        The SMs issue instructions in few cycles of the kernel time (idle SMs or stalls).
+      high: >
+        The SMs issue instructions in many cycles of the kernel time.
+    next_steps:
+      - Use SM Coverage and SM Issue Efficiency to see whether idle SMs or stalls cause a low value.
     children: []
     sources:
       - basicanalysis_gpu_assessment

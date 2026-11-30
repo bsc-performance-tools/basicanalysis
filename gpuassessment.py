@@ -17,9 +17,21 @@ factors of it.
   <counter> work scalability     I_ref / I x workload ratio
 
 where I is the integral of the counter over the trace (all devices): the
-Tensor Active integral is proportional to the Tensor Core work and the
-DRAM bandwidth integrals to the bytes read and written. Above 100% the
-trace does less of that work per unit of workload than the reference.
+Tensor Active integral is proportional to the Tensor Core work, the DRAM
+bandwidth integrals to the bytes read and written, and the SM Issue
+integral to the instructions issued. Above 100% the trace does less of that
+work per unit of workload than the reference.
+
+Percentages over kernel time: the same counter integrals divided by the
+kernel time, the average of each counter during the kernels (decided with
+the POP assessment team on 2026-11-30, next to the averages over the time
+with the GPU active of the hardware counter view):
+
+  <counter> during kernels       I / G
+
+The counters are sampled for the whole GPU and are about 0 when the GPU is
+idle, so the integral over the trace is the integral during the kernels;
+copies by the copy engines outside kernels add DRAM traffic.
 
 Host time split (nsys2prv traces): the time of the host units inside each
 group of CUDA calls (kernel launches, synchronization, memory, CUDA graphs,
@@ -75,6 +87,7 @@ mod_device_work_doc = OrderedDict([
     ('dev_tensor_work_scale', 'Tensor Core work scalability'),
     ('dev_dram_read_scale', 'DRAM read volume scalability'),
     ('dev_dram_write_scale', 'DRAM write volume scalability'),
+    ('dev_sm_issue_work_scale', 'SM issue work scalability'),
 ])
 
 # Counter integral (raw data key) of each work scalability.
@@ -82,6 +95,22 @@ DEVICE_WORK_INTEGRALS = OrderedDict([
     ('dev_tensor_work_scale', 'hwc_tensor_active_int'),
     ('dev_dram_read_scale', 'hwc_dram_read_unweighted_int'),
     ('dev_dram_write_scale', 'hwc_dram_write_unweighted_int'),
+    ('dev_sm_issue_work_scale', 'hwc_sm_issue_int'),
+])
+
+# Average of each counter during the kernels (counter integral / kernel time).
+mod_kernel_pct_doc = OrderedDict([
+    ('dev_tensor_kernel_pct', 'Tensor Core activity during kernels'),
+    ('dev_dram_read_kernel_pct', 'DRAM read bandwidth during kernels'),
+    ('dev_dram_write_kernel_pct', 'DRAM write bandwidth during kernels'),
+    ('dev_sm_issue_kernel_pct', 'SM issue activity during kernels'),
+])
+
+KERNEL_PCT_INTEGRALS = OrderedDict([
+    ('dev_tensor_kernel_pct', 'hwc_tensor_active_int'),
+    ('dev_dram_read_kernel_pct', 'hwc_dram_read_unweighted_int'),
+    ('dev_dram_write_kernel_pct', 'hwc_dram_write_unweighted_int'),
+    ('dev_sm_issue_kernel_pct', 'hwc_sm_issue_int'),
 ])
 
 UNAVAILABLE = ('Non-Avail', 'NaN', 'N/A', None)
@@ -216,6 +245,32 @@ def create_device_work_factors(raw_data, trace_list, scaling_info):
     return factors
 
 
+def create_kernel_pct_factors(raw_data, trace_list):
+    """Percentages over kernel time: {metric key: {trace: %}}.
+
+    Each value is the counter integral of all the devices (% x ns) divided
+    by the kernel time of all the devices (useful_device, us), so the
+    average of the counter during the kernels, in % as the counter.
+    Non-Avail without counters or kernel time; NaN with zero kernel time.
+    """
+    factors = OrderedDict(
+        (key, {trace: 'Non-Avail' for trace in trace_list})
+        for key in mod_kernel_pct_doc
+    )
+    for trace in trace_list:
+        kernel_time = _number(_raw(raw_data, 'useful_device', trace))
+        if kernel_time is None:
+            continue
+        for key, integral_key in KERNEL_PCT_INTEGRALS.items():
+            integral = _number(_raw(raw_data, integral_key, trace))
+            if integral is None:
+                continue
+            factors[key][trace] = (
+                integral / (kernel_time * NS_PER_US)
+                if kernel_time > 0 else 'NaN')
+    return factors
+
+
 def create_host_calls_factors(raw_data, trace_list):
     """Host time split: {metric key: {trace: % of the host time}}."""
     factors = OrderedDict(
@@ -264,11 +319,19 @@ def format_value(key, value):
 TABLES = {
     'device_work': {
         'doc': mod_device_work_doc,
-        'title': (' Device work: kernel time and scalability of the work measured by the '
+        'title': (' Scaling work: kernel time and scalability of the work measured by the '
                   'GPU hardware counters\n (indicators next to the Device Computation '
                   'scalability; not factors of the model):'),
         'csv': 'device_work_metrics.csv',
         'csv_title': 'Device Work Metrics',
+    },
+    'kernel_pct': {
+        'doc': mod_kernel_pct_doc,
+        'title': (' Percentages over kernel time: average of the GPU hardware '
+                  'counters during the kernels\n (counter integral / kernel '
+                  'time, in % as the counter):'),
+        'csv': 'device_kernel_time_metrics.csv',
+        'csv_title': 'Percentages over Kernel Time',
     },
     'host_calls': {
         'doc': mod_host_calls_doc,

@@ -863,11 +863,13 @@ DEVICE_HWC_INDICATOR_ORDER = [
 
 
 def _build_gpu_assessment_metric_info():
-    """Device work and Host time split metrics (gpuassessment.py)."""
+    """Scaling work, percentages over kernel time and Host time split
+    metrics (gpuassessment.py)."""
 
     presentation = {
         key: {"label": label, "type": "Indicator"}
         for key, label in list(gpuassessment.mod_device_work_doc.items())
+        + list(gpuassessment.mod_kernel_pct_doc.items())
         + list(gpuassessment.mod_host_calls_doc.items())
     }
 
@@ -877,11 +879,12 @@ def _build_gpu_assessment_metric_info():
 GPU_ASSESSMENT_METRIC_INFO = _build_gpu_assessment_metric_info()
 
 DEVICE_WORK_ORDER = list(gpuassessment.mod_device_work_doc)
+KERNEL_PCT_ORDER = list(gpuassessment.mod_kernel_pct_doc)
 HOST_CALLS_ORDER = list(gpuassessment.mod_host_calls_doc)
 
 GPU_ASSESSMENT_UNITS = {
     key: ("s" if key == "dev_kernel_time" else "%")
-    for key in DEVICE_WORK_ORDER + HOST_CALLS_ORDER
+    for key in DEVICE_WORK_ORDER + KERNEL_PCT_ORDER + HOST_CALLS_ORDER
 }
 
 
@@ -2797,86 +2800,209 @@ def _build_device_hwc_patterns_html():
 
 
 def _build_device_hwc_guidance_html():
-    """Explain how to read the GPU Hardware Counters view."""
+    """Explain how to read the Complementary Metrics view."""
 
     return """
     <details
         class="analysis-guide-note"
-        aria-label="How to read the GPU Hardware Counters view"
+        aria-label="How to read the Complementary Metrics view"
     >
         <summary>How to read this view</summary>
 
         <p>
-            Start with <strong>SM Utilization</strong>, the degree to which
-            the SMs issue instructions while the GPU is active (not a
-            fraction of the peak instruction throughput). It is
-            the product of <strong>SM Coverage</strong> (are the available
-            SMs being given work?) and <strong>SM Issue Efficiency</strong>
-            (do the active SMs issue instructions?).
+            These metrics complement the Heterogeneous Model; they are not
+            factors of it. The GPU hardware counters are integrated over the
+            execution and divided by three different times, each answering a
+            different question:
         </p>
 
+        <ul>
+            <li>
+                <strong>Scaling Work</strong> (the integral itself, over the
+                whole execution): how much work the GPUs do (Tensor Core
+                work, bytes read and written, instructions issued), compared
+                between executions as the Device Computation Scalability.
+            </li>
+            <li>
+                <strong>Percentages over Kernel Time</strong> (integral /
+                kernel time): how the kernels use the GPU while they run.
+            </li>
+            <li>
+                <strong>Microarchitectural Resource Utilization</strong>
+                (integral / GR Active time): how the GPU resources are used
+                while the GPU is active.
+            </li>
+        </ul>
+
         <p>
-            Then follow the <strong>Diagnostic path</strong> below the
-            indicators: SM Coverage, then SM Issue Efficiency, explained
-            with <strong>Achieved Occupancy</strong> and the
-            <strong>DRAM bandwidth</strong>, and finally
-            <strong>Tensor Core Activity</strong> and the
-            <strong>GPC Clock</strong> as context. Higher indicator values
-            are not necessarily better.
-            <strong>GPU Active</strong> can be compared with the fraction of
-            time with kernels running to check the consistency of the
-            counters with the trace events.
+            Start with <strong>SM Utilization Efficiency</strong>: SM
+            Utilization is the degree to which the SMs issue instructions
+            while the GPU is active (not a fraction of the peak instruction
+            throughput). It is the product of <strong>SM Coverage</strong>
+            (are the available SMs being given work?) and
+            <strong>SM Issue Efficiency</strong> (do the active SMs issue
+            an instruction in each cycle, or do their warps wait?). Then
+            follow the <strong>Diagnostic path</strong>. The
+            <strong>Host time split</strong>, at the end, shows where the
+            Host units spend their time. Higher indicator values are not
+            necessarily better.
         </p>
     """ + _build_metric_interaction_hint_html() + """
     </details>
     """
 
 
+def _build_complementary_cards(metrics_result, trace_list, trace_labels,
+                               section_id):
+    """Indicator cards of the Complementary Metrics view (decided with the
+    POP assessment team on 2026-11-30): Scaling Work (counter integrals over
+    the whole execution), Percentages over Kernel Time (counter integrals /
+    kernel time) and Host time split. Returns ({name: html}, [metric keys
+    shown]); a card without values is "".
+    """
+
+    cards = {
+        "scaling_work": _build_indicator_card_html(
+            metrics_result.get("device_work_factors") or {},
+            DEVICE_WORK_ORDER,
+            GPU_ASSESSMENT_METRIC_INFO,
+            trace_list,
+            trace_labels,
+            section_id=section_id,
+            header="Scaling Work",
+            intro=(
+                "Integrals over the whole execution: the kernel time and the "
+                "work measured by the GPU hardware counters (Tensor Core "
+                "work, bytes read and written, instructions issued), as "
+                "scalabilities scaled as the Device Computation Scalability "
+                "(100% = the work grows as the workload). Indicators next to "
+                "the model, not factors of it."
+            ),
+            export_name="complementary-scaling-work",
+        ),
+        "kernel_pct": _build_indicator_card_html(
+            metrics_result.get("kernel_pct_factors") or {},
+            KERNEL_PCT_ORDER,
+            GPU_ASSESSMENT_METRIC_INFO,
+            trace_list,
+            trace_labels,
+            section_id=section_id,
+            header="Percentages over Kernel Time",
+            intro=(
+                "Average of each counter during the kernels: its integral "
+                "divided by the kernel time (from the kernel events), both "
+                "added over the devices. Copies by the copy engines outside "
+                "kernels add DRAM traffic."
+            ),
+            export_name="complementary-kernel-time",
+        ),
+        "host_calls": _build_indicator_card_html(
+            metrics_result.get("host_calls_factors") or {},
+            HOST_CALLS_ORDER,
+            GPU_ASSESSMENT_METRIC_INFO,
+            trace_list,
+            trace_labels,
+            section_id=section_id,
+            header="Host time split",
+            intro=(
+                "Time of the Host units (one per process with GPU streams) "
+                "outside CUDA calls (framework) and in each group of CUDA "
+                "calls, in % of the Host time. A low Device Orchestration "
+                "Efficiency with a large framework share means that the "
+                "devices wait for the host to launch the next kernels."
+            ),
+            export_name="complementary-host-calls",
+        ),
+    }
+    orders = {
+        "scaling_work": DEVICE_WORK_ORDER,
+        "kernel_pct": KERNEL_PCT_ORDER,
+        "host_calls": HOST_CALLS_ORDER,
+    }
+    keys = [key for name, html_text in cards.items() if html_text
+            for key in orders[name]]
+    return cards, keys
+
+
+def _has_complementary_metrics(metrics_result, trace_list):
+    """Whether the Complementary Metrics view has anything to show: GPU
+    hardware counters, or the Scaling Work / kernel time / Host time split
+    indicators."""
+
+    if _has_device_hwc_metrics(metrics_result, trace_list):
+        return True
+    for name in ("device_work_factors", "kernel_pct_factors",
+                 "host_calls_factors"):
+        if gpuassessment.has_metrics(metrics_result.get(name) or {},
+                                     trace_list):
+            return True
+    return False
+
+
 def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
                               trace_header_note,
                               trace_column_description=""):
-    """Build the complementary GPU Hardware Counters view."""
+    """Build the Complementary Metrics view (section id device-hwc).
+
+    Order: SM Utilization Efficiency, Scaling Work, Percentages over Kernel
+    Time, Microarchitectural Resource Utilization (counter averages while
+    the GPU is active), diagnostic path, trend, and Host time split last.
+    """
 
     device_hwc_factors = metrics_result.get("device_hwc_factors") or {}
+    has_hwc = _has_device_hwc_metrics(metrics_result, trace_list)
 
-    metric_keys = list(DEVICE_HWC_CHAIN_ORDER)
+    metric_keys = list(DEVICE_HWC_CHAIN_ORDER) if has_hwc else []
     metric_sources = {key: device_hwc_factors for key in metric_keys}
 
-    all_keys = metric_keys + DEVICE_HWC_INDICATOR_ORDER
+    all_keys = metric_keys + (DEVICE_HWC_INDICATOR_ORDER if has_hwc else [])
+
+    cards, card_keys = _build_complementary_cards(
+        metrics_result, trace_list, trace_labels, "device-hwc")
 
     metric_knowledge = _build_metric_knowledge(
-        metric_keys=all_keys,
+        metric_keys=all_keys + card_keys,
     )
 
-    table_html = _build_efficiency_table_html(
-        metric_keys=metric_keys,
-        metric_info=DEVICE_HWC_METRIC_INFO,
-        metric_sources=metric_sources,
-        trace_list=trace_list,
-        trace_labels=trace_labels,
-        section_id="device-hwc",
-        header_label="GPU Hardware Counters",
-        tree=DEVICE_HWC_TREE,
-        metric_knowledge=metric_knowledge,
-    )
+    table_html = ""
+    indicator_table_html = ""
+    if has_hwc:
+        table_html = _build_efficiency_table_html(
+            metric_keys=metric_keys,
+            metric_info=DEVICE_HWC_METRIC_INFO,
+            metric_sources=metric_sources,
+            trace_list=trace_list,
+            trace_labels=trace_labels,
+            section_id="device-hwc",
+            header_label="SM Utilization Efficiency",
+            tree=DEVICE_HWC_TREE,
+            metric_knowledge=metric_knowledge,
+        )
+        indicator_table_html = _build_device_hwc_indicator_table_html(
+            device_hwc_factors,
+            trace_list,
+            trace_labels,
+            section_id="device-hwc",
+        )
 
-    info_json = _metric_info_json(
+    info_data = json.loads(_metric_info_json(
         all_keys,
         DEVICE_HWC_METRIC_INFO,
         metric_knowledge,
         indicator_units=DEVICE_HWC_INDICATOR_UNITS,
-    )
-
-    indicator_table_html = _build_device_hwc_indicator_table_html(
-        device_hwc_factors,
-        trace_list,
-        trace_labels,
-        section_id="device-hwc",
-    )
+    ))
+    if card_keys:
+        info_data.update(json.loads(_metric_info_json(
+            card_keys,
+            GPU_ASSESSMENT_METRIC_INFO,
+            metric_knowledge,
+            indicator_units=GPU_ASSESSMENT_UNITS,
+        )))
+    info_json = json.dumps(info_data)
 
     trend_html = ""
 
-    if len(trace_list) > 1:
+    if has_hwc and len(trace_list) > 1:
         trend_html = _build_metric_trend_plot_html(
             metric_keys=metric_keys,
             metric_info=DEVICE_HWC_METRIC_INFO,
@@ -2896,7 +3022,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
     return """
     <section
         class="device-hwc-analysis"
-        aria-label="GPU Hardware Counters"
+        aria-label="Complementary Metrics"
     >
         <script>
         window["metricInfo_device-hwc"] = {info_json};
@@ -2907,15 +3033,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         {trace_header_note}
 
 
-        <div
-            class="metric-table-card"
-            data-efficiency-export
-            data-export-name="device-hwc"
-            data-export-columns="{trace_column_description}"
-            data-export-companion="device-hwc-indicators"
-        >
-            {table_html}
-        </div>
+        {sm_table_html}
 
         <style>
         /* Indicator values: same chip as the efficiency values, with a
@@ -2966,24 +3084,17 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         }}
         </style>
 
-        <h3>Indicators</h3>
+        {scaling_work_html}
 
-        <p class="trace-header-note">
-            Click any indicator value to view its definition and
-            interpretation. Indicators are not efficiencies: a higher value
-            is not necessarily better.
-        </p>
+        {kernel_pct_html}
 
-        <div
-            class="metric-table-card"
-            data-export-companion-id="device-hwc-indicators"
-        >
-            {indicator_table_html}
-        </div>
+        {resource_html}
 
         {patterns_html}
 
         {trend_html}
+
+        {host_calls_html}
 
         {efficiency_scale_html}
 
@@ -2997,12 +3108,55 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
             trace_column_description,
             quote=True,
         ),
-        table_html=table_html,
-        indicator_table_html=indicator_table_html,
-        patterns_html=_build_device_hwc_patterns_html(),
+        sm_table_html=(
+            """
+        <div
+            class="metric-table-card"
+            data-efficiency-export
+            data-export-name="device-hwc"
+            data-export-columns="{columns}"
+            data-export-companion="device-hwc-indicators"
+        >
+            {table}
+        </div>
+            """.format(
+                columns=html.escape(trace_column_description, quote=True),
+                table=table_html,
+            ) if table_html else ""
+        ),
+        scaling_work_html=cards["scaling_work"],
+        kernel_pct_html=cards["kernel_pct"],
+        resource_html=(
+            """
+        <h3 class='gpu-assessment-heading'>Microarchitectural Resource
+            Utilization</h3>
+
+        <p class="trace-header-note">
+            Averages of the counters while the GPU is active: each counter
+            integral divided by the GR Active integral (the GPC clock
+            weighted by GR Active). Click any value to view its definition
+            and interpretation. Indicators are not efficiencies: a higher
+            value is not necessarily better.
+        </p>
+
+        <div
+            class="metric-table-card"
+            data-export-companion-id="device-hwc-indicators"
+        >
+            {table}
+        </div>
+            """.format(table=indicator_table_html)
+            if indicator_table_html else ""
+        ),
+        patterns_html=_build_device_hwc_patterns_html() if has_hwc else "",
         trend_html=trend_html,
-        efficiency_scale_html=_build_efficiency_scale_html(),
-        scope_note_html=_build_device_hwc_scope_note_html(),
+        host_calls_html=cards["host_calls"],
+        efficiency_scale_html=(
+            _build_efficiency_scale_html() if has_hwc else ""
+        ),
+        scope_note_html=(
+            _build_device_hwc_scope_note_html() if has_hwc else ""
+        ),
     )
 
 
@@ -3010,30 +3164,53 @@ def _build_printable_device_hwc_section(metrics_result, trace_list,
                                         trace_labels,
                                         trace_column_description,
                                         section_number):
-    """Build the printable GPU Hardware Counters analysis."""
+    """Build the printable Complementary Metrics analysis (same order as
+    the interactive view)."""
 
     device_hwc_factors = metrics_result.get("device_hwc_factors") or {}
+    has_hwc = _has_device_hwc_metrics(metrics_result, trace_list)
 
-    metric_keys = list(DEVICE_HWC_CHAIN_ORDER)
-    metric_sources = {key: device_hwc_factors for key in metric_keys}
+    table_html = ""
+    indicator_table_html = ""
+    if has_hwc:
+        metric_keys = list(DEVICE_HWC_CHAIN_ORDER)
+        metric_sources = {key: device_hwc_factors for key in metric_keys}
+        table_html = _build_efficiency_table_html(
+            metric_keys=metric_keys,
+            metric_info=DEVICE_HWC_METRIC_INFO,
+            metric_sources=metric_sources,
+            trace_list=trace_list,
+            trace_labels=trace_labels,
+            section_id="print-device-hwc",
+            header_label="SM Utilization Efficiency",
+            tree=DEVICE_HWC_TREE,
+            printable=True,
+        )
+        indicator_table_html = _build_device_hwc_indicator_table_html(
+            device_hwc_factors,
+            trace_list,
+            trace_labels,
+        )
 
-    table_html = _build_efficiency_table_html(
-        metric_keys=metric_keys,
-        metric_info=DEVICE_HWC_METRIC_INFO,
-        metric_sources=metric_sources,
-        trace_list=trace_list,
-        trace_labels=trace_labels,
-        section_id="print-device-hwc",
-        header_label="GPU Hardware Counters",
-        tree=DEVICE_HWC_TREE,
-        printable=True,
-    )
+    cards, _keys = _build_complementary_cards(
+        metrics_result, trace_list, trace_labels, "print-device-hwc")
 
-    indicator_table_html = _build_device_hwc_indicator_table_html(
-        device_hwc_factors,
-        trace_list,
-        trace_labels,
-    )
+    def block(content):
+        if not content:
+            return ""
+        return ('<div class="print-metric-results metric-table-card">'
+                + content + '</div>')
+
+    resource_html = ""
+    if indicator_table_html:
+        resource_html = (
+            "<h3 class='gpu-assessment-heading'>Microarchitectural Resource "
+            "Utilization</h3>"
+            "<p class='trace-header-note'>Averages of the counters while the "
+            "GPU is active: each counter integral divided by the GR Active "
+            "integral (the GPC clock weighted by GR Active).</p>"
+            + block(indicator_table_html)
+        )
 
     return """
     <section
@@ -3042,12 +3219,13 @@ def _build_printable_device_hwc_section(metrics_result, trace_list,
                print-device-hwc-analysis"
     >
         <header class="print-section-header">
-            <h2>{section_number} GPU Hardware Counter Analysis</h2>
+            <h2>{section_number} Complementary Metrics</h2>
 
             <p class="print-section-description">
-                Complementary metrics of how the GPU resources are exercised
-                while the device is active, from the GPU metrics sampled by
-                Nsight Systems.
+                Metrics next to the Heterogeneous Model: how the GPU
+                resources are exercised, from the GPU metrics sampled by
+                Nsight Systems, the scaling of the work, and the split of
+                the Host time.
             </p>
         </header>
 
@@ -3058,23 +3236,30 @@ def _build_printable_device_hwc_section(metrics_result, trace_list,
             <code>{trace_column_description}</code>
         </p>
 
-        <div class="print-metric-results metric-table-card">
-            {table_html}
-        </div>
+        {table_html}
 
-        <div class="print-metric-results metric-table-card">
-            {indicator_table_html}
-        </div>
+        {scaling_work_html}
+
+        {kernel_pct_html}
+
+        {resource_html}
 
         {patterns_html}
+
+        {host_calls_html}
     </section>
     """.format(
         section_number=section_number,
-        patterns_html=_build_device_hwc_patterns_html(),
-        scope_note_html=_build_device_hwc_scope_note_html(),
+        patterns_html=_build_device_hwc_patterns_html() if has_hwc else "",
+        scope_note_html=(
+            _build_device_hwc_scope_note_html() if has_hwc else ""
+        ),
         trace_column_description=html.escape(trace_column_description),
-        table_html=table_html,
-        indicator_table_html=indicator_table_html,
+        table_html=block(table_html),
+        scaling_work_html=cards["scaling_work"],
+        kernel_pct_html=cards["kernel_pct"],
+        resource_html=resource_html,
+        host_calls_html=cards["host_calls"],
     )
 
 
@@ -5314,53 +5499,17 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
 
     metrics_result = metrics_result or {}
 
-    # GPU assessment indicators next to the Device and Host tables.
-    device_work_html = _build_indicator_card_html(
-        metrics_result.get("device_work_factors") or {},
-        DEVICE_WORK_ORDER,
-        GPU_ASSESSMENT_METRIC_INFO,
-        trace_list,
-        trace_labels,
-        section_id="execution-domains",
-        header="Device work",
-        intro=(
-            "Kernel time and scalability of the work measured by the GPU "
-            "hardware counters, scaled as the Device Computation "
-            "Scalability (100% = the work grows as the workload). "
-            "Indicators next to the model, not factors of it."
-        ),
-        export_name="execution-domains-device-work",
-    )
-    host_calls_factors = metrics_result.get("host_calls_factors") or {}
-    host_calls_html = _build_indicator_card_html(
-        host_calls_factors,
-        HOST_CALLS_ORDER,
-        GPU_ASSESSMENT_METRIC_INFO,
-        trace_list,
-        trace_labels,
-        section_id="execution-domains",
-        header="Host time split",
-        intro=(
-            "Time of the Host units outside CUDA calls (framework) and in "
-            "each group of CUDA calls, in % of the Host time. A low Device "
-            "Orchestration Efficiency with a large framework share means "
-            "that the devices wait for the host to launch the next kernels."
-        ),
-        export_name="execution-domains-host-calls",
-    )
+    # The Scaling Work and Host time split indicators are in the
+    # Complementary Metrics view; the threads that the Host units leave out
+    # stay here, next to the Host table.
     not_analyzed_html = _build_not_analyzed_threads_html(
         metrics_result.get("host_threads_not_analyzed"),
         trace_list,
         trace_labels,
     )
-    indicator_keys = []
-    if device_work_html:
-        indicator_keys += DEVICE_WORK_ORDER
-    if host_calls_html:
-        indicator_keys += HOST_CALLS_ORDER
 
     metric_knowledge = _build_metric_knowledge(
-        metric_keys=all_metric_keys + indicator_keys,
+        metric_keys=all_metric_keys,
     )
 
     guidance_html = _build_execution_domains_guidance_html()
@@ -5407,15 +5556,6 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
         TALP_METRIC_INFO,
         metric_knowledge,
     )
-    if indicator_keys:
-        info_data = json.loads(info_json)
-        info_data.update(json.loads(_metric_info_json(
-            indicator_keys,
-            GPU_ASSESSMENT_METRIC_INFO,
-            metric_knowledge,
-            indicator_units=GPU_ASSESSMENT_UNITS,
-        )))
-        info_json = json.dumps(info_data)
 
      # --------------------------------------------------
     # Shared context
@@ -5502,8 +5642,6 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
                 {device_table_html}
             </div>
 
-            {device_work_html}
-
         </section>
 
         <section
@@ -5520,8 +5658,6 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
             >
             {host_table_html}
             </div>
-
-            {host_calls_html}
 
             {not_analyzed_html}
 
@@ -5540,8 +5676,6 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
         host_table_html=host_table_html,
         device_table_html=device_table_html,
         analysis_focus_html=analysis_focus_html,
-        device_work_html=device_work_html,
-        host_calls_html=host_calls_html,
         not_analyzed_html=not_analyzed_html,
     )
 
@@ -13331,7 +13465,7 @@ def build_basicanalysis_interactive_report_html(metrics_result,
 
     device_hwc_html = ""
 
-    if _has_device_hwc_metrics(metrics_result, trace_list):
+    if _has_complementary_metrics(metrics_result, trace_list):
         device_hwc_html = _build_device_hwc_section(
             metrics_result=metrics_result,
             trace_list=trace_list,
@@ -15441,16 +15575,25 @@ def _build_basicanalysis_printable_report_html(
 
     device_hwc_print_html = ""
 
-    if _has_device_hwc_metrics(metrics_result, trace_list):
+    if _has_complementary_metrics(metrics_result, trace_list):
 
         device_hwc_section_number = next_section_number
         next_section_number += 1
 
-        _collect_metric_reference(
-            metric_reference,
-            DEVICE_HWC_CHAIN_ORDER + DEVICE_HWC_INDICATOR_ORDER,
-            DEVICE_HWC_METRIC_INFO,
-        )
+        if _has_device_hwc_metrics(metrics_result, trace_list):
+            _collect_metric_reference(
+                metric_reference,
+                DEVICE_HWC_CHAIN_ORDER + DEVICE_HWC_INDICATOR_ORDER,
+                DEVICE_HWC_METRIC_INFO,
+            )
+        _, complementary_keys = _build_complementary_cards(
+            metrics_result, trace_list, trace_labels, "print-device-hwc")
+        if complementary_keys:
+            _collect_metric_reference(
+                metric_reference,
+                complementary_keys,
+                GPU_ASSESSMENT_METRIC_INFO,
+            )
 
         device_hwc_print_html = _build_printable_device_hwc_section(
             metrics_result=metrics_result,

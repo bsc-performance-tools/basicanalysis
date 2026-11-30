@@ -87,6 +87,7 @@ NON_MPI_LEVEL_GROUPS = (
     'omp_talp_factors',
     'device_hwc_factors',
     'device_work_factors',
+    'kernel_pct_factors',
     'host_calls_factors',
 )
 

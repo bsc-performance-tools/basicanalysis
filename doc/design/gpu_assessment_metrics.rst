@@ -19,6 +19,36 @@ so that BasicAnalysis produces his tables and the indicators he used to
 explain them.
 
 
+Decided on 2026-11-30 (meeting with Jesús)
+------------------------------------------
+
+Jesús computed his averages as integral / total time; BasicAnalysis divides
+by the GR Active integral. Instead of choosing one, the three bases are
+kept, each for its own question, in a **Complementary Metrics** view
+(formerly *GPU Hardware Counters*), in this order:
+
+#. **SM Utilization Efficiency** (title of the SM table; SM Issue
+   Efficiency explained more clearly).
+#. **Scaling Work**: integrals over the whole execution, as scalabilities
+   (Tensor Core work, DRAM bytes read and written, SM issues), plus the
+   kernel time. Formerly *Device work* in the Heterogeneous Model view.
+#. **Percentages over Kernel Time**: counter integral / total kernel time
+   (same four counters).
+#. **Microarchitectural Resource Utilization**: counter integral / GR Active
+   integral (GPU Active, Achieved Occupancy, Tensor Core Activity, DRAM
+   read and write bandwidth, GPC clock).
+#. **Host time split** at the end, only for the Host units.
+
+Implemented on ``feature/gpu-assessment-metrics`` (2026-12-01, see the
+release notes). Also from the meeting, not done yet: the hybrid approach
+must not interfere with the heterogeneous model (compute only the model
+requested on the command line; a fix for later); group related metrics
+(instruction-related: Tensor Core and issue activity) and consider absolute
+instruction counts (they need the clock and the SM count, or a metric set
+with instruction counters). Request to the Paraver team (not ours): an
+option to hide and show synchronized views.
+
+
 State on 2026-11-27
 -------------------
 

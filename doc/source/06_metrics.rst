@@ -3111,17 +3111,44 @@ profiled with Nsight Compute to confirm these hypotheses.
 
 .. _gpu-assessment-indicators:
 
-Device Work and Host Time Split
--------------------------------
+Scaling Work, Percentages over Kernel Time, and Host Time Split
+---------------------------------------------------------------
 
-Two tables of indicators complete the Heterogeneous Model of GPU traces,
+Three tables of indicators complete the Heterogeneous Model of GPU traces,
 with the quantities that POP assessments of GPU applications (for example AI
 inference frameworks) compute next to the Device and Host metrics. They are
-shown under the Device and Host tables of the Heterogeneous Model view, in
-the standard output, and in ``device_work_metrics.csv`` and
+shown in the **Complementary Metrics** view of the report (see
+:ref:`complementary-metrics-view`), in the standard output, and in
+``device_work_metrics.csv``, ``device_kernel_time_metrics.csv``, and
 ``host_cuda_calls.csv``. They are indicators, **not** factors of the model.
 
-**Device work.** With :math:`G` the kernel time of all the devices (the
+The GPU hardware counters are integrated over the execution and used with
+three different bases, each answering a different question:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 25 45
+
+   * - Group
+     - Base
+     - Question
+   * - Scaling Work
+     - the integral itself, over the whole execution
+     - How much work do the GPUs do, compared between executions?
+   * - Percentages over Kernel Time
+     - integral / kernel time :math:`G`
+     - How do the kernels use the GPU while they run?
+   * - Microarchitectural Resource Utilization
+       (:ref:`gpu-hardware-counter-metrics`)
+     - integral / GR Active integral
+     - How are the GPU resources used while the GPU is active?
+
+The three are related: the average over the whole execution
+(:math:`I_X / T`) is the average while the GPU is active multiplied by GPU
+Active; the average over kernel time is close to the average while the GPU
+is active when GR Active and the kernel events cover the same time.
+
+**Scaling Work.** With :math:`G` the kernel time of all the devices (the
 Device useful time), :math:`I_X` the integral of the counter :math:`X` over
 the trace (added over the devices), and :math:`W / W_{ref}` the workload
 ratio of the Device Computation Scalability (the ``--workload`` ratio, the
@@ -3146,6 +3173,9 @@ device ratio with weak scaling, or 1 with strong scaling):
        the DRAM Read Bandwidth counter (proportional to the bytes read).
    * - DRAM write volume scalability
      - The same with the DRAM Write Bandwidth counter.
+   * - SM issue work scalability
+     - The same with the SM Issue counter (proportional to the instructions
+       issued with the same GPU model and clock).
 
 The counter scalabilities need two or more traces with GPU hardware counters
 (*nsys2prv* traces with GPU metrics). As the Device Computation Scalability,
@@ -3157,6 +3187,23 @@ scalability. Comparing them with the Device Computation Scalability shows
 whether a change of the kernel time comes with a change of the work (more
 operations or memory traffic per unit of workload) or of the rate at which
 the kernels execute it.
+
+**Percentages over Kernel Time** (traces with GPU hardware counters, one
+trace is enough). The average of each counter during the kernels:
+
+.. math::
+
+   X_{kernels} = \frac{I_X}{G}
+
+for Tensor Core activity (Tensor Active), DRAM read and write bandwidth, and
+SM issue activity, in % as the counter. The counters are sampled for the
+whole GPU and are about 0 while it is idle, so the integral over the trace is
+the integral during the kernels; the samples do not need to be attributed to
+kernels. Copies by the copy engines outside kernels add DRAM traffic and raise
+the DRAM values. In the vLLM Width traces (NVTX range ``rep0_full``), DRAM
+read bandwidth during kernels is 75.24% at batch size 1 and 76.81% at batch
+size 256: the kernels read close to the same bandwidth while they run, and
+the larger batch mainly keeps the GPU busy for longer.
 
 **Host time split** (*nsys2prv* traces). The time of the Host units (see
 `Execution units`_) is split into the time outside CUDA calls (the

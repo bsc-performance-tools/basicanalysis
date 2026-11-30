@@ -317,6 +317,61 @@ class HwcOutputTests(unittest.TestCase):
         self.assertIn('1905\u00a0MHz', html)
         self.assertIn('46.43%', html)
 
+    def test_complementary_metrics_layout(self):
+        """Order decided with the POP assessment team (2026-11-30): SM
+        Utilization Efficiency, Scaling Work, Percentages over Kernel Time,
+        Microarchitectural Resource Utilization, Host time split last."""
+        from interactiveplots import (_build_device_hwc_section,
+                                      _build_execution_domains_section)
+        metrics_result = {
+            'device_hwc_factors': self.factors,
+            'device_work_factors': {'dev_kernel_time': {'b1': 1.76}},
+            'kernel_pct_factors': {'dev_dram_read_kernel_pct': {'b1': 75.2}},
+            'host_calls_factors': {'host_time_framework': {'b1': 86.2}},
+        }
+        html = _build_device_hwc_section(
+            metrics_result, ['b1'], ['T1'], trace_header_note='')
+        # The headings are also named in the Metric Details data and in
+        # "How to read this view": look only at the blocks after them.
+        body = html[html.index('</details>'):]
+        headings = ['SM Utilization Efficiency', '>Scaling Work<',
+                    '>Percentages over Kernel Time<',
+                    'Microarchitectural Resource', '>Host time split<']
+        positions = [body.index(text) for text in headings]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn('75.20%', html)
+        self.assertNotIn('>GPU Hardware Counters<', html)
+        # The moved indicators open the Metric Details of this view.
+        self.assertIn("selectMetricCell(this, 'device-hwc', "
+                      "'dev_dram_read_kernel_pct'", html)
+        self.assertIn('"dev_dram_read_kernel_pct"', html)
+
+        # They are no longer in the Heterogeneous Model view.
+        execution_html = _build_execution_domains_section(
+            [], [], {}, {}, ['b1'], ['T1'], '', metrics_result=metrics_result)
+        self.assertNotIn('Scaling Work', execution_html)
+        self.assertNotIn('Host time split', execution_html)
+
+    def test_view_without_counter_samples(self):
+        """Traces without GPU counters keep the indicators from events."""
+        from interactiveplots import (_build_device_hwc_section,
+                                      _has_complementary_metrics)
+        metrics_result = {
+            'device_work_factors': {'dev_kernel_time': {'b1': 1.76}},
+            'host_calls_factors': {'host_time_framework': {'b1': 86.2}},
+        }
+        self.assertTrue(_has_complementary_metrics(metrics_result, ['b1']))
+        self.assertFalse(_has_complementary_metrics({}, ['b1']))
+        html = _build_device_hwc_section(
+            metrics_result, ['b1'], ['T1'], trace_header_note='')
+        self.assertIn('>Scaling Work<', html)
+        self.assertIn('>Host time split<', html)
+        # No SM table, resource table or diagnostic path without counters.
+        self.assertNotIn('data-export-name="device-hwc"', html)
+        self.assertNotIn('Microarchitectural Resource\n', html)
+        self.assertNotIn('device-hwc-patterns', html)
+        self.assertNotIn('efficiency-scale-panel', html)
+
     def test_report_indicator_details(self):
         import json
         import re
