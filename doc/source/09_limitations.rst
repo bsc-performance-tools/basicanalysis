@@ -207,6 +207,12 @@ different assumptions. The definitions are described in :doc:`06_metrics`.
   end. BasicAnalysis reports one set of metrics for the analyzed trace and
   does not break them down per NVTX range: comparing phases is part of the
   detailed analysis in Paraver.
+* **No Runtime Model in the report.** The report shows only the
+  Heterogeneous Model for *nsys2prv* traces. The Runtime Model combines
+  the Host units and the devices in a single Load Balance and Global
+  Efficiency, which conflict with the Host and Device metrics. Its values remain in ``modelfactors.csv``. When a report
+  includes Extrae and *nsys2prv* traces, the Runtime Model is not shown
+  for any of them.
 * **Event codes.** The events are looked up in the ``.pcf`` of each trace
   by their known labels, a label pattern, or their usual code (see
   :ref:`sec:nsys2prv-events`). An event with both a new code and a new

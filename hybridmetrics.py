@@ -310,11 +310,12 @@ def is_mpi_gpu_mode(mode):
     )  
 
 
-def mpi_gpu_useful_per_device(raw_data, trace):
-    """Average and maximum useful time of the application level of MPI+GPU.
+def gpu_useful_per_device(raw_data, trace):
+    """Average and maximum useful time of the application level of GPU traces.
 
-    The units are the Host threads and the physical devices: the streams of
-    a device are flattened, so a device with several streams counts once.
+    Used for every GPU trace (MPI+GPU, GPU without MPI, nsys2prv). The units
+    are the Host threads and the physical devices: the streams of a device
+    are flattened, so a device with several streams counts once.
     Returns None when the Host or Device measures are not available.
     """
     try:
@@ -453,6 +454,11 @@ def _build_hybrid_xaxis_label(
         )
 
     return 'Parallel units'
+
+
+def _any_non_avail(*values):
+    """True when one of the values is Non-Avail (not measured)."""
+    return any(value == 'Non-Avail' for value in values)
 
 
 def _is_gpu_trace_mode(mode):
@@ -1154,23 +1160,32 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
         else:
             other_metrics['io_eff'][trace] = 'Non-Avail'
 
-        # Basic efficiency factors. In MPI+GPU the units are the Host threads
-        # and the physical devices, not the streams.
+        # Basic efficiency factors. In GPU traces (MPI+GPU, GPU without MPI,
+        # nsys2prv) the units are the Host threads and the physical devices,
+        # not the streams.
         useful_avg = raw_data['useful_avg'][trace]
         useful_max = raw_data['useful_max'][trace]
 
-        if is_mpi_gpu and outmpi_measures:
-            useful_per_device = mpi_gpu_useful_per_device(raw_data, trace)
+        # The raw values of GPU traces are already flattened per device
+        # (rawdata.set_gpu_flattened_useful); without the Host or Device
+        # measures they are Non-Avail, never the per-stream values.
+        if _is_gpu_trace_mode(trace_mode[trace]):
+            useful_per_device = gpu_useful_per_device(raw_data, trace)
 
             if useful_per_device is not None:
                 useful_avg, useful_max = useful_per_device
+            else:
+                useful_avg = useful_max = 'Non-Avail'
 
         try:  # except NaN
             #if other_metrics['io_posix'][trace] > 0.0 or other_metrics['flushing'][trace] > 5.0:
             #    mod_factors['load_balance'][trace] = float(raw_data['useful_plus_io_avg'][trace]) \
             #                                         / float(raw_data['useful_plus_io_max'][trace]) * 100.0
             #else:
-            mod_factors['load_balance'][trace] = float(useful_avg) / float(useful_max) * 100.0
+            if _any_non_avail(useful_avg, useful_max):
+                mod_factors['load_balance'][trace] = 'Non-Avail'
+            else:
+                mod_factors['load_balance'][trace] = float(useful_avg) / float(useful_max) * 100.0
         except:
             mod_factors['load_balance'][trace] = 'NaN'
 
@@ -1179,12 +1194,18 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
             #    mod_factors['comm_eff'][trace] = float(raw_data['useful_plus_io_max'][trace] \
             #                                     / raw_data['runtime'][trace] * 100.0)
             #else:
-            mod_factors['comm_eff'][trace] = float(useful_max / raw_data['runtime'][trace] * 100.0)
+            if _any_non_avail(useful_max):
+                mod_factors['comm_eff'][trace] = 'Non-Avail'
+            else:
+                mod_factors['comm_eff'][trace] = float(useful_max / raw_data['runtime'][trace] * 100.0)
         except:
             mod_factors['comm_eff'][trace] = 'NaN'
 
         try:  # except NaN
-            if trace_mode[trace][0:len("Burst")] != 'Burst':
+            if _any_non_avail(mod_factors['load_balance'][trace],
+                              mod_factors['comm_eff'][trace]):
+                mod_factors['parallel_eff'][trace] = 'Non-Avail'
+            elif trace_mode[trace][0:len("Burst")] != 'Burst':
                 #if other_metrics['io_posix'][trace] > 0.0 or other_metrics['flushing'][trace] > 5.0:
                 #    mod_factors['parallel_eff'][trace] = float(raw_data['useful_plus_io_avg'][trace]) \
                 #                                     / float(raw_data['runtime'][trace]) * 100.0
@@ -1338,6 +1359,10 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
                                 float(mod_factors['comp_scale'][trace]),
                             )
                         )
+                elif _any_non_avail(raw_data['useful_tot'][trace_list[0]],
+                                    raw_data['useful_tot'][trace]):
+                    # GPU traces without the Host or Device measures.
+                    mod_factors['comp_scale'][trace] = 'Non-Avail'
                 else:
                     if scaling == 'strong':
                         mod_factors['comp_scale'][trace] = float(raw_data['useful_tot'][trace_list[0]]) \
@@ -1380,7 +1405,11 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
 
 
         try:  # except NaN
-            if len(trace_list) > 1:
+            if _any_non_avail(mod_factors['parallel_eff'][trace]) or (
+                    len(trace_list) > 1
+                    and _any_non_avail(mod_factors['comp_scale'][trace])):
+                mod_factors['global_eff'][trace] = 'Non-Avail'
+            elif len(trace_list) > 1:
                 mod_factors['global_eff'][trace] = float(mod_factors['parallel_eff'][trace]) \
                                                    * float(mod_factors['comp_scale'][trace]) / 100.0
             else:
@@ -3183,6 +3212,11 @@ def print_mod_factors_csv(mod_factors, hybrid_factors, trace_list, trace_process
 
     print('======== Output Files: Metrics and Plots  ========')
     print('Model factors written to ' + file_path)
+    # nsys2prv traces: the report does not show this model (2026-12-02).
+    if any(is_nsys2prv_mode(trace_mode.get(trace, "")) for trace in trace_list):
+        print('  Note: nsys2prv traces: the Runtime Model of this file is not '
+              'shown in the report; use the Heterogeneous Model '
+              '(talp_metrics.csv).')
 
 
 def print_other_metrics_csv(other_metrics, trace_list, trace_processes):

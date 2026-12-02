@@ -1053,15 +1053,6 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
                 f'communication_only={vals["memtransfer_only_total"]:.2f}, '
                 f'useful_plus_communication={vals["useful_memtransf_total"]:.2f}')
 
-    # Parallel Runtime Model (flattened host threads + GPU streams, as for
-    # GPU applications without MPI in Extrae traces): useful time of each
-    # execution unit.
-    if trace_raw_data['useful_host'] != 'Non-Avail':
-        unit_useful = list(useful_host) + list(gpu_agg['useful_by_stream'].values())
-        trace_raw_data['useful_tot'] = sum(unit_useful)
-        trace_raw_data['useful_avg'] = sum(unit_useful) / len(unit_useful)
-        trace_raw_data['useful_max'] = max(unit_useful)
-
     # GPU hardware counters: integrals added over the Metrics GPU<n> threads.
     # The devices of all counters must match; otherwise they are not used.
     hwc_values = {
@@ -1104,6 +1095,17 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
     trace_raw_data['useful_device_max'] = gpu_agg['useful_device_max']
     trace_raw_data['useful_memtransf_device'] = gpu_agg['useful_memtransf_device_total']
     trace_raw_data['useful_memtransf_device_max'] = gpu_agg['useful_memtransf_device_max']
+
+    # Application level: Host units + physical devices, the streams of each
+    # device flattened (as for Extrae GPU traces); Non-Avail without the
+    # Host useful time.
+    from rawdata import set_gpu_flattened_useful
+    set_gpu_flattened_useful(
+        trace_raw_data,
+        trace_raw_data.get('count_host_threads', 0),
+        trace_raw_data.get('count_devices', 0),
+        available=trace_raw_data['useful_host'] != 'Non-Avail',
+    )
 
     for path in stats.values():
         move_files(path, local_path_dest, cmdl_args)

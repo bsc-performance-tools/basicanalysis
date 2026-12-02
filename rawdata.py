@@ -2595,6 +2595,45 @@ def device_key_from_row_label(
     return None
 
 
+def set_gpu_flattened_useful(trace_raw_data, host_units, devices,
+                             available=True):
+    """Application-level useful time of a GPU trace, streams flattened.
+
+    For every GPU trace (MPI+GPU, GPU without MPI, nsys2prv) and every
+    option (-m simple/hybrid, -pop-model classic/talp), the units of the
+    Application level are the Host units and the physical devices: the
+    useful time of a device is the union of the kernels of all its streams,
+    so a device with several streams counts once. Sets useful_tot,
+    useful_avg and useful_max from useful_host(_max) and useful_device(_max).
+
+    When the Host or Device measures are not available (no .row file, no
+    stream or Host statistics) the three values are Non-Avail: the
+    per-thread values would count each stream as a unit.
+    Returns True when the values were set.
+    """
+    try:
+        if not available:
+            raise ValueError('GPU measures not available')
+        useful_host = float(trace_raw_data['useful_host'])
+        useful_host_max = float(trace_raw_data['useful_host_max'])
+        useful_device = float(trace_raw_data['useful_device'])
+        useful_device_max = float(trace_raw_data['useful_device_max'])
+        units = int(host_units) + int(devices)
+        useful_max = max(useful_host_max, useful_device_max)
+        if int(devices) <= 0 or units <= 0 or useful_max <= 0.0:
+            raise ValueError('no units or no useful time')
+    except (KeyError, TypeError, ValueError):
+        for key in ('useful_tot', 'useful_avg', 'useful_max'):
+            trace_raw_data[key] = 'Non-Avail'
+        return False
+
+    useful_tot = useful_host + useful_device
+    trace_raw_data['useful_tot'] = useful_tot
+    trace_raw_data['useful_avg'] = useful_tot / units
+    trace_raw_data['useful_max'] = useful_max
+    return True
+
+
 def aggregate_gpu_metrics_from_stream_stats(useful_stats_path, memtransfer_stats_path, row_path):
     """
     Aggregate GPU metrics per device using the .row file as the authoritative
@@ -3065,17 +3104,11 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
 
     is_mpi_gpu = trace_mode_value in ('Detailed+MPI+CUDA', 'Detailed+MPI+HIP')
 
-    # GPU without MPI uses the Host/Device model only with the TALP-style
-    # metrics; the classic model keeps the flattened simple metrics.
-    is_host_gpu = (
-        is_host_gpu_mode(trace_mode_value)
-        and cmdl_args.pop_model_to_apply == 'talp'
-    )
-
-    is_talp_gpu = (
-        (is_mpi_gpu or is_host_gpu)
-        and cmdl_args.pop_model_to_apply == 'talp'
-    )
+    # GPU without MPI. The Host useful time and the per-device aggregation
+    # are computed with every option, because the Application level of all
+    # GPU traces flattens the streams of each device; the Host/Device model
+    # itself is used only with the TALP-style metrics (hybridmetrics).
+    is_host_gpu = is_host_gpu_mode(trace_mode_value)
 
     mapping_devices = None
     trace_sim = ''
@@ -3132,7 +3165,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
     
     
     
-    if is_talp_gpu or is_mpi_gpu:
+    if is_host_gpu or is_mpi_gpu:
         cmd_base.extend([
             useful_host_cfg,
             trace_name + '.useful_host.stats.csv'
@@ -3649,6 +3682,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
 
     # GPU metrics
     time_gpu_agg = 0.0
+    gpu_measures = False
     if ((is_mpi_gpu or is_host_gpu) and os.path.exists(row_path)):
         trace_raw_data['useful_device'] = 0.0
         trace_raw_data['useful_device_max'] = 0.0
@@ -3679,6 +3713,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             trace_raw_data['useful_device_max'] = gpu_agg['useful_device_max']
             trace_raw_data['useful_memtransf_device'] = gpu_agg['useful_memtransf_device_total']
             trace_raw_data['useful_memtransf_device_max'] = gpu_agg['useful_memtransf_device_max']
+            gpu_measures = True
 
             if gpu_agg['unknown_useful_threads']:
                 print('==WARNING== Unknown useful thread ids: ' +
@@ -3702,6 +3737,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             else:
                 trace_raw_data['useful_host'] = 0.0
                 trace_raw_data['useful_host_max'] = 0.0
+                gpu_measures = False
             
             if cmdl_args.debug:
                 paraver_total, _, paraver_max = parse_total_average_max(
@@ -3723,7 +3759,18 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
         else:
             trace_raw_data['useful_host'] = 0.0
             trace_raw_data['useful_host_max'] = 0.0
-          
+            gpu_measures = False
+
+    # Application level of GPU traces: Host units + physical devices, the
+    # streams of each device flattened (Non-Avail without the measures).
+    if is_mpi_gpu or is_host_gpu:
+        set_gpu_flattened_useful(
+            trace_raw_data,
+            trace_raw_data.get('count_host_threads', 0),
+            trace_raw_data.get('count_devices', 0),
+            available=gpu_measures,
+        )
+
     # OpenMP TALP-style raw timings
     if is_openmp:    
         # Useful inside OpenMP parallel regions + imbalance

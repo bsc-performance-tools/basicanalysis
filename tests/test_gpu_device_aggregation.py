@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-from hybridmetrics import mpi_gpu_useful_per_device
+from hybridmetrics import gpu_useful_per_device
 from rawdata import aggregate_gpu_metrics_from_stream_stats
 
 
@@ -82,7 +82,7 @@ class GpuDeviceAggregationTests(unittest.TestCase):
         self.assertEqual(result["unknown_useful_threads"], [])
 
 
-class MpiGpuUsefulPerDeviceTests(unittest.TestCase):
+class GpuUsefulPerDeviceTests(unittest.TestCase):
 
     @staticmethod
     def _raw_data(**changes):
@@ -99,7 +99,7 @@ class MpiGpuUsefulPerDeviceTests(unittest.TestCase):
         return {key: {'t': value} for key, value in values.items()}
 
     def test_units_are_host_threads_and_physical_devices(self):
-        useful_avg, useful_max = mpi_gpu_useful_per_device(
+        useful_avg, useful_max = gpu_useful_per_device(
             self._raw_data(), 't')
         runtime = 51477.827
 
@@ -114,7 +114,7 @@ class MpiGpuUsefulPerDeviceTests(unittest.TestCase):
                                1078598.20 / (64 * runtime))
 
     def test_maximum_can_be_on_the_host(self):
-        _, useful_max = mpi_gpu_useful_per_device(
+        _, useful_max = gpu_useful_per_device(
             self._raw_data(useful_host_max=40000.0), 't')
 
         self.assertEqual(useful_max, 40000.0)
@@ -125,11 +125,68 @@ class MpiGpuUsefulPerDeviceTests(unittest.TestCase):
                         {'count_devices': 0},
                         {'useful_host_max': 0.0, 'useful_device_max': 0.0}):
             self.assertIsNone(
-                mpi_gpu_useful_per_device(self._raw_data(**changes), 't'))
+                gpu_useful_per_device(self._raw_data(**changes), 't'))
 
-        self.assertIsNone(mpi_gpu_useful_per_device({}, 't'))
+        self.assertIsNone(gpu_useful_per_device({}, 't'))
+
+    def test_nsys2prv_streams_of_one_gpu_count_once(self):
+        # vLLM Width rep0_full b1 (nsys2prv): 1 host thread, 1 GPU with 4
+        # streams. Counting each stream as a unit gave 5 units and a Load
+        # Balance of 32.97 %; with the GPU as one unit there are 2 units.
+        raw_data = self._raw_data(
+            useful_host=2710960.52,
+            useful_host_max=2710960.52,
+            useful_device=1758512.93,
+            useful_device_max=1758512.93,
+            count_host_threads=1,
+            count_devices=1,
+        )
+        useful_avg, useful_max = gpu_useful_per_device(raw_data, 't')
+
+        self.assertAlmostEqual(useful_avg, (2710960.52 + 1758512.93) / 2)
+        self.assertEqual(useful_max, 2710960.52)
+        self.assertAlmostEqual(useful_avg / useful_max * 100.0, 82.43,
+                               places=2)
 
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SetGpuFlattenedUsefulTests(unittest.TestCase):
+    """Raw Application-level useful time of every GPU trace and option."""
+
+    @staticmethod
+    def _raw():
+        # vLLM Width rep0_full b1: 1 host thread, 1 GPU with 4 streams.
+        return {
+            'useful_host': 2710960.52,
+            'useful_host_max': 2710960.52,
+            'useful_device': 1758512.93,
+            'useful_device_max': 1758512.93,
+            'useful_tot': 1.0, 'useful_avg': 1.0, 'useful_max': 1.0,
+        }
+
+    def test_units_are_host_units_and_devices(self):
+        from rawdata import set_gpu_flattened_useful
+        raw = self._raw()
+        self.assertTrue(set_gpu_flattened_useful(raw, 1, 1))
+        self.assertAlmostEqual(raw['useful_tot'], 4469473.45)
+        self.assertAlmostEqual(raw['useful_avg'], 4469473.45 / 2)
+        self.assertEqual(raw['useful_max'], 2710960.52)
+
+    def test_non_avail_without_measures(self):
+        from rawdata import set_gpu_flattened_useful
+        cases = [
+            ({}, 1, 1, False),                       # no .row / stats
+            ({'useful_host': 'Non-Avail'}, 1, 1, True),  # nsys2prv no host
+            ({}, 1, 0, True),                        # no device found
+        ]
+        for changes, host_units, devices, available in cases:
+            raw = self._raw()
+            raw.update(changes)
+            self.assertFalse(set_gpu_flattened_useful(
+                raw, host_units, devices, available=available))
+            for key in ('useful_tot', 'useful_avg', 'useful_max'):
+                self.assertEqual(raw[key], 'Non-Avail')

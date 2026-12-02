@@ -225,6 +225,15 @@
 
 ### Changes
 
+- nsys2prv traces: the report no longer shows the Runtime Model (Application
+  Efficiency and the Hybrid levels), in the interactive views, the
+  printable report, and the Scaling view (Global and Parallel Efficiency
+  Analysis). Its Load Balance and Global Efficiency, computed over the
+  Host units and the devices together, conflicted with the Heterogeneous
+  Model, which is now the model of these reports. The values
+  are still written to `modelfactors.csv` (with a note in the standard
+  output) and to the static `efficiency_matplot` table. Extrae traces are
+  not affected.
 - GPU configurations are labelled as processes × GPUs per process
   (`4 × 1 GPU`) also in the standard output, the CSV files (column names of
   `talp_metrics.csv`, `device_hwc_metrics.csv`...), and the static plots, as
@@ -357,6 +366,23 @@
   includes the cause, such as a missing Python package (`plotly` or `yaml`).
 
 ### Fixes
+
+- GPU traces: the Application level now takes the Host units and the
+  physical devices as units, with the streams of a device flattened, for
+  every trace source (Extrae MPI+GPU, Extrae GPU without MPI, nsys2prv) and
+  every option (`-m simple`/`hybrid`, `-pop-model classic`/`talp`). Only
+  Extrae MPI+GPU with the default options did it before: each GPU stream
+  was counted as a unit otherwise, so a GPU with several streams lowered
+  the Load Balance (vLLM, 1 host thread and 1 GPU with 4 streams: 32.97 %
+  instead of 82.43 %). The *Useful duration (total, average, maximum)* rows
+  of `rawdata.csv` now hold these values for GPU traces. Without the Host or
+  Device measures, Load Balance, Communication, Parallel and Global
+  Efficiency and Computation Scalability are Non-Avail instead of being
+  computed per stream. The Heterogeneous Model (Host and Device) does not
+  change.
+- `-m simple` and `-pop-model classic` stopped with an error on nsys2prv
+  traces when drawing the efficiency plots (Non-Avail scalability factors);
+  the plots now draw the values that are not numbers as 0.
 
 - **DRAM Read and Write Bandwidth of nsys2prv traces were too low**, the
   more so with short kernels. They were computed as

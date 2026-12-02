@@ -17,7 +17,7 @@ from configuration import (
     format_gpu_configuration_label,
     configuration_description,
 )
-from tracemetadata import is_host_gpu_mode
+from tracemetadata import is_host_gpu_mode, is_nsys2prv_mode
 from simulatedtraces import simulated_trace_note_html
 from nsys2prvmetrics import (
     NOT_ANALYZED_REASONS, not_analyzed_summary, not_analyzed_minor_text,
@@ -5198,7 +5198,7 @@ def _build_not_analyzed_threads_html(not_analyzed, trace_list, trace_labels):
     ] + rows + ["</tbody></table></div></div>", minor_html])
 
 
-def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_sources, device_sources, trace_list, trace_labels, trace_header_note, trace_column_description="", metrics_result=None,):
+def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_sources, device_sources, trace_list, trace_labels, trace_header_note, trace_column_description="", metrics_result=None, show_runtime_model=True,):
     """Build the combined Host/Device Execution Domains analysis.
 
     The Execution Domains view presents Host and Device metrics as two
@@ -5275,6 +5275,25 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
 
     efficiency_scale_html = _build_efficiency_scale_html()
 
+    if show_runtime_model:
+        runtime_model_note = """
+        <p>
+            Host and Device metrics provide complementary evidence and
+            should not be interpreted as direct decompositions of the
+            runtime-specific metrics shown in the Runtime Model.
+        </p>
+        """
+    else:
+        # nsys2prv traces: the Runtime Model is not shown.
+        runtime_model_note = """
+        <p>
+            For nsys2prv traces, the Heterogeneous Model is the
+            performance model of the report. The Runtime Model, which
+            combines the Host units and the devices in a single Load
+            Balance, is not shown; its values remain in modelfactors.csv.
+        </p>
+        """
+
     analysis_focus_html = """
     <div class="analysis-scope-note execution-domains-focus">
         <h3>Analysis focus</h3>
@@ -5285,13 +5304,9 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
             execution, the accelerator offload path, and device execution.
         </p>
 
-        <p>
-            Host and Device metrics provide complementary evidence and
-            should not be interpreted as direct decompositions of the
-            runtime-specific metrics shown in the Runtime Model.
-        </p>
+        {runtime_model_note}
     </div>
-    """
+    """.format(runtime_model_note=runtime_model_note)
 
     return """
     <section
@@ -5525,11 +5540,22 @@ def _report_execution_model(trace_mode, trace_list, metrics_result):
 
     has_gpu = has_cuda or has_hip
 
+    # nsys2prv traces: the Runtime Model (Application Efficiency over the
+    # Host units and the devices together, and the Hybrid MPI+X levels) is not shown in the report; the Heterogeneous Model
+    # (Host/Device) is the model for these traces. The values are still
+    # written to modelfactors.csv. Decision 2026-12-02, until the model of
+    # nsys2prv traces is more robust.
+    has_nsys2prv = any(
+        is_nsys2prv_mode(trace_mode.get(trace, ""))
+        for trace in trace_list
+    )
+
     return {
         "is_hybrid": is_hybrid,
+        "show_runtime_model": not has_nsys2prv,
         # The composed MPI+X Parallel Runtime Model needs an MPI level. GPU
         # applications without MPI (e.g. CUDA with a serial host) use the
-        # single-runtime model over host threads and GPU streams.
+        # single-runtime model over the host threads and the devices.
         "runtime_model_hybrid": is_hybrid and has_mpi,
         "has_mpi": has_mpi,
         "has_omp": has_omp,
@@ -6736,6 +6762,19 @@ def _build_printable_scaling_section(
 
 
 
+    # nsys2prv traces: the Application-model and runtime trends belong to
+    # the Runtime Model, which is not shown.
+    if not model["show_runtime_model"]:
+        global_efficiency_trend_html = ""
+        computation_scalability_trend_html = ""
+        parallel_efficiency_trend_html = ""
+        parallel_runtime_trend_html = ""
+        mpi_parallel_efficiency_trend_html = ""
+        inner_parallel_efficiency_trend_html = ""
+        mpi_communication_trend_html = ""
+        openmp_communication_trend_html = ""
+        openmp_runtime_trend_html = ""
+
     guidance_html = _build_printable_scaling_guidance_html()
 
     return """
@@ -7095,7 +7134,8 @@ def _build_overview_view(
         overview_html,
         resources_html,
         has_execution_domains=False,
-        has_scaling=False):
+        has_scaling=False,
+        has_runtime_model=True):
     """Build the Execution Overview view."""
 
     return _build_application_summary_panel(
@@ -7106,12 +7146,34 @@ def _build_overview_view(
         resources_html=resources_html,
         has_execution_domains=has_execution_domains,
         has_scaling=has_scaling,
+        has_runtime_model=has_runtime_model,
+    )
+
+
+def _join_workflow_parts(workflow_parts):
+    """Join the report workflow steps: the first one, then the others."""
+
+    if len(workflow_parts) == 1:
+        return "{}.".format(workflow_parts[0])
+
+    if len(workflow_parts) == 2:
+        return "{}. Then use {}.".format(
+            workflow_parts[0],
+            workflow_parts[1],
+        )
+
+    return "{}. Then use {}.".format(
+        workflow_parts[0],
+        ", ".join(workflow_parts[1:-1])
+        + ", and "
+        + workflow_parts[-1],
     )
 
 
 def _build_execution_overview_guidance_html(
         has_execution_domains=False,
-        has_scaling=False):
+        has_scaling=False,
+        has_runtime_model=True):
     """Explain the report workflow and the role of Execution Overview."""
 
     workflow_parts = [
@@ -7119,12 +7181,14 @@ def _build_execution_overview_guidance_html(
             "<strong>Execution Overview</strong> to verify the analyzed "
             "configurations and their general performance characteristics"
         ),
-        (
+    ]
+
+    if has_runtime_model:
+        workflow_parts.append(
             "the <strong>Runtime Model</strong> to identify the "
             "performance factors and parallel runtimes contributing to "
             "efficiency loss"
-        ),
-    ]
+        )
 
     if has_execution_domains:
         workflow_parts.append(
@@ -7139,22 +7203,7 @@ def _build_execution_overview_guidance_html(
             "efficiency factors evolve across the analyzed configurations"
         )
 
-    if len(workflow_parts) == 2:
-        workflow_text = (
-            "{}. Then use {}."
-        ).format(
-            workflow_parts[0],
-            workflow_parts[1],
-        )
-    else:
-        workflow_text = (
-            "{}. Then use {}."
-        ).format(
-            workflow_parts[0],
-            ", ".join(workflow_parts[1:-1])
-            + ", and "
-            + workflow_parts[-1],
-        )
+    workflow_text = _join_workflow_parts(workflow_parts)
 
     return """
     <details
@@ -7643,13 +7692,15 @@ def _build_application_summary_panel(
         overview_html,
         resources_html,
         has_execution_domains=False,
-        has_scaling=False):
+        has_scaling=False,
+        has_runtime_model=True):
     """Build the persistent application-analysis pane."""
 
     guidance_html = (
         _build_execution_overview_guidance_html(
             has_execution_domains=has_execution_domains,
             has_scaling=has_scaling,
+            has_runtime_model=has_runtime_model,
         )
     )
    
@@ -13406,6 +13457,7 @@ def build_basicanalysis_interactive_report_html(metrics_result,
             trace_header_note=trace_header_note,
             trace_column_description=trace_column_description,
             metrics_result=metrics_result,
+            show_runtime_model=model["show_runtime_model"],
         )        
 
     # ---- OpenMP runtime-specific efficiency metrics
@@ -14135,6 +14187,14 @@ def build_basicanalysis_interactive_report_html(metrics_result,
             # --------------------------------------------------
             # Compose all scaling plots
             # --------------------------------------------------
+            # nsys2prv traces: the Application-model trends (Global and
+            # Parallel Efficiency Analysis) and their scope note belong to
+            # the Runtime Model, which is not shown.
+            if not model["show_runtime_model"]:
+                global_efficiency_analysis_html = ""
+                parallel_efficiency_analysis_html = ""
+                scalability_scope_html = ""
+
             computation_scalability_html = (
                 scaling_guidance_html
                 + scaling_overview_html
@@ -14160,6 +14220,7 @@ def build_basicanalysis_interactive_report_html(metrics_result,
         has_scaling=(
             scalability_section is not None
         ),
+        has_runtime_model=model["show_runtime_model"],
     )
 
     runtime_model_views = _build_parallel_runtime_model_views(
@@ -14289,6 +14350,11 @@ def build_basicanalysis_interactive_report_html(metrics_result,
                 accelerator_metrics_html + accelerator_scope_note
             )
 
+    # nsys2prv traces: no Runtime Model view and no runtime drill-downs.
+    if not model["show_runtime_model"]:
+        mpi_html = ""
+        accelerator_html = ""
+
     analysis_views = _build_component_views(
         model=model,
         inner_model=inner_model,
@@ -14308,7 +14374,9 @@ def build_basicanalysis_interactive_report_html(metrics_result,
         "device-analysis": device_html,
     }
 
-    if runtime_model_views:
+    if not model["show_runtime_model"]:
+        parallel_runtime_model_html = ""
+    elif runtime_model_views:
         parallel_runtime_model_html = runtime_model_views[0]["html"]
     else:
         parallel_runtime_model_html = (
@@ -14346,6 +14414,7 @@ def build_basicanalysis_interactive_report_html(metrics_result,
         resource_section=resource_section,
         scalability_section=scalability_section,
         rendered_html=rendered_analysis_html,
+        include_runtime_model=model["show_runtime_model"],
     )
 
     if USE_GUIDED_ANALYSIS_NAVIGATION:
@@ -14499,7 +14568,8 @@ def _filter_available_metric_keys(metric_keys, metric_sources,
 
 def _build_printable_report_guidance_html(
         has_execution_domains=False,
-        has_scaling=False):
+        has_scaling=False,
+        has_runtime_model=True):
     """Explain how to use the printable BasicAnalysis report."""
 
     workflow_parts = [
@@ -14507,12 +14577,14 @@ def _build_printable_report_guidance_html(
             "<strong>Execution Overview</strong> to verify the analyzed "
             "configurations and their general performance characteristics"
         ),
-        (
+    ]
+
+    if has_runtime_model:
+        workflow_parts.append(
             "the <strong>Runtime Model</strong> to identify the "
             "performance factors and parallel runtimes contributing to "
             "efficiency loss"
-        ),
-    ]
+        )
 
     if has_execution_domains:
         workflow_parts.append(
@@ -14527,18 +14599,7 @@ def _build_printable_report_guidance_html(
             "and efficiency factors evolve across the analyzed configurations"
         )
 
-    if len(workflow_parts) == 2:
-        workflow_text = "{}. Then use {}.".format(
-            workflow_parts[0],
-            workflow_parts[1],
-        )
-    else:
-        workflow_text = "{}. Then use {}.".format(
-            workflow_parts[0],
-            ", ".join(workflow_parts[1:-1])
-            + ", and "
-            + workflow_parts[-1],
-        )
+    workflow_text = _join_workflow_parts(workflow_parts)
 
     return """
     <div class="print-guidance-note">
@@ -14728,6 +14789,14 @@ def _build_basicanalysis_printable_report_html(
 
     metric_reference = {}
 
+    # nsys2prv traces: the Runtime Model (section 2) and the
+    # runtime-specific sections are not shown, and their metrics are kept
+    # out of Appendix A.
+    show_runtime_model = model["show_runtime_model"]
+    runtime_metric_reference = (
+        metric_reference if show_runtime_model else {}
+    )
+
     scalability_data = None
 
     if scalability_section is not None:
@@ -14769,7 +14838,7 @@ def _build_basicanalysis_printable_report_html(
     )
 
     _collect_metric_reference(
-        metric_reference,
+        runtime_metric_reference,
         global_filtered_keys,
         global_metric_info,
     )
@@ -14818,7 +14887,7 @@ def _build_basicanalysis_printable_report_html(
 
         if hybrid_filtered_keys:
             _collect_metric_reference(
-                metric_reference,
+                runtime_metric_reference,
                 hybrid_filtered_keys,
                 hybrid_metric_info,
             )
@@ -14873,7 +14942,7 @@ def _build_basicanalysis_printable_report_html(
                 runtime_name
             )
             _collect_metric_reference(
-                metric_reference,
+                runtime_metric_reference,
                 single_runtime_filtered_keys,
                 single_runtime_info,
             )
@@ -14963,7 +15032,7 @@ def _build_basicanalysis_printable_report_html(
 
         if mpi_filtered_keys:
             _collect_metric_reference(
-                metric_reference,
+                runtime_metric_reference,
                 mpi_filtered_keys,
                 hybrid_metric_info,
             )
@@ -15012,7 +15081,7 @@ def _build_basicanalysis_printable_report_html(
 
         if accelerator_filtered_keys:
             _collect_metric_reference(
-                metric_reference,
+                runtime_metric_reference,
                 accelerator_filtered_keys,
                 hybrid_metric_info,
             )
@@ -15056,7 +15125,7 @@ def _build_basicanalysis_printable_report_html(
 
         if openmp_filtered_keys:
             _collect_metric_reference(
-                metric_reference,
+                runtime_metric_reference,
                 openmp_filtered_keys,
                 OPENMP_METRIC_INFO,
                 runtime="OpenMP",
@@ -15097,6 +15166,10 @@ def _build_basicanalysis_printable_report_html(
         runtime_specific_sections
     )
 
+    if not show_runtime_model:
+        parallel_runtime_model_html = ""
+        runtime_specific_content_html = ""
+
     if runtime_specific_content_html:
         runtime_specific_html = """
         <section class="print-analysis-stage">
@@ -15134,11 +15207,12 @@ def _build_basicanalysis_printable_report_html(
         runtime_specific_content_html
     )
 
-    next_section_number = (
-        runtime_specific_section_number + 1
-        if has_runtime_specific
-        else 3
-    )
+    if not show_runtime_model:
+        next_section_number = 2
+    elif has_runtime_specific:
+        next_section_number = runtime_specific_section_number + 1
+    else:
+        next_section_number = 3
 
     execution_domains_section_number = None
 
@@ -15348,6 +15422,7 @@ def _build_basicanalysis_printable_report_html(
         _build_printable_report_guidance_html(
             has_execution_domains=bool(execution_domains_html),
             has_scaling=bool(scaling_html),
+            has_runtime_model=show_runtime_model,
         )
     )
 

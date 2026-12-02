@@ -60,11 +60,8 @@ def _validate_catalogue(
             "The analysis catalogue must contain the Overview view."
         )
 
-    if not catalogue.has_view("parallel-runtime-model"):
-        raise ValueError(
-            "The analysis catalogue must contain the "
-            "Parallel Runtime Model view."
-        )
+    # The Runtime Model view is optional: it is not shown for nsys2prv
+    # traces, whose model is the Heterogeneous Model.
 
     view_ids = [
         view.view_id
