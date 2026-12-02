@@ -38,7 +38,10 @@ kept, each for its own question, in a **Complementary Metrics** view
 #. **SM Utilization Efficiency** (title of the SM table; SM Issue
    Efficiency explained more clearly). Placed after the counter averages
    (requested after the first version, 2026-11-30).
-#. **Host time split** at the end, only for the Host units.
+#. **Host time split** at the end, only for the Host units. The host
+   threads that are not Host units are hidden: not shown in the report,
+   only listed in the standard output (the Useful Duration cfg of
+   *Validate in Paraver* still shows every thread that calls CUDA).
 
 Implemented on ``feature/gpu-assessment-metrics`` (2026-12-01, see the
 release notes). Also from the meeting, not done yet: the hybrid approach
@@ -82,8 +85,8 @@ Done
   definitions; other plots can be added later.
 * Also on the branch: a Useful Duration timeline for nsys2prv traces in
   *Validate in Paraver*, and the list of host threads with CUDA calls that
-  are not Host units (with the reason), in the standard output and in the
-  report.
+  are not Host units (with the reason), in the standard output (removed
+  from the report on 2026-12-02, as agreed on 2026-11-30).
 
 Values on his traces (b1, b256): kernel time 6.667 s and 56.602 s;
 Device Computation Scalability not scaled 100 % and 11.78 %; Tensor Core,

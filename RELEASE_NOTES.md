@@ -34,8 +34,9 @@
 - Host threads not analyzed (nsys2prv traces): the host threads that call
   CUDA but are not Host units (their process has no GPU streams, or another
   thread drives its GPUs) are listed with their time in CUDA calls and the
-  reason, in the standard output and in a note below the Host table of the
-  Heterogeneous Model view. Before, only the number of processes without
+  reason, in the standard output (not in the report, as agreed with the POP
+  assessment team on 2026-11-30: the report shows only the Host units).
+  Before, only the number of processes without
   GPU streams was printed, while those threads appeared in the Useful
   Duration timeline. Threads with less than 1 % of the runtime each in CUDA calls
   are counted in one sentence (FOA ring: 8 threads listed instead of 88).
@@ -251,8 +252,9 @@
   The SM table, after them, is titled **SM Utilization Efficiency**, with a
   clearer explanation of SM Issue Efficiency. The Device work table (now Scaling
   Work) and the **Host time split** move from the Heterogeneous Model view to
-  this view, the Host time split at the end; the host threads that are not
-  Host units stay listed under the Host table. The view is also shown for GPU
+  this view, the Host time split at the end. The host threads that are not
+  Host units are no longer shown in the report, only in the standard output.
+  The view is also shown for GPU
   traces without hardware counters when they have kernel time or a Host time
   split. vLLM Width `rep0_full`: DRAM read bandwidth during kernels 75.24% at
   batch size 1 and 76.81% at batch size 256.

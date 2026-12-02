@@ -348,8 +348,8 @@ with:
   analyzed.
 * **Host time split**, at the end: the time of the Host units outside CUDA
   calls (framework) and in each group of CUDA calls (*nsys2prv* traces). The
-  host threads that are not Host units are listed in the Heterogeneous Model
-  view, under the Host table.
+  host threads that are not Host units are not shown in the report; they are
+  listed in the standard output.
 
 As in the other views, click any value to open its Metric Details. Without
 GPU hardware counters (for example Extrae CUDA traces), the view shows only

@@ -20,9 +20,6 @@ from configuration import (
 from tracemetadata import is_host_gpu_mode
 from simulatedtraces import simulated_trace_note_html
 import gpuassessment
-from nsys2prvmetrics import (
-    NOT_ANALYZED_REASONS, not_analyzed_summary, not_analyzed_minor_text,
-)
 from iometrics import (
     ACCESS_PATTERN_CLASSES as IO_ACCESS_PATTERN_CLASSES,
     ACCESS_PATTERN_DESCRIPTIONS as IO_ACCESS_PATTERN_DESCRIPTIONS,
@@ -2559,60 +2556,6 @@ def _build_device_hwc_indicator_table_html(device_hwc_factors, trace_list,
     lines.append("</tbody></table></div>")
 
     return "\n".join(lines)
-
-
-def _capitalized(text):
-    return text[:1].upper() + text[1:]
-
-
-def _build_not_analyzed_threads_html(not_analyzed, trace_list, trace_labels):
-    """Note on the host threads with CUDA calls left out of the Host metrics
-    (nsys2prv traces), with the reason for each one."""
-    rows = []
-    minor_notes = []
-    for trace, label in zip(trace_list, trace_labels):
-        listed, minor_count, minor_s = not_analyzed_summary(
-            (not_analyzed or {}).get(trace) or [])
-        if minor_count:
-            minor_notes.append("{}: {}".format(
-                html.escape(label),
-                html.escape(not_analyzed_minor_text(minor_count, minor_s))))
-        for entry in listed:
-            thread = entry.get('thread', '')
-            row_label = entry.get('label', thread)
-            name = thread if row_label == thread else '{} ({})'.format(
-                row_label, thread)
-            rows.append(
-                "<tr><td>{}</td><td>{}</td><td>{:.3f}</td><td>{}</td></tr>".format(
-                    html.escape(label), html.escape(name),
-                    float(entry.get('cuda_calls_s', 0.0)),
-                    html.escape(_capitalized(NOT_ANALYZED_REASONS.get(
-                        entry.get('reason'), entry.get('reason', ''))))))
-    if not rows and not minor_notes:
-        return ""
-    minor_html = "".join(
-        "<p class='trace-header-note'>{}</p>".format(note)
-        for note in minor_notes)
-    if not rows:
-        return "\n".join([
-            "<h3 class='gpu-assessment-heading'>Host threads not analyzed</h3>",
-            minor_html])
-    return "\n".join([
-        "<h3 class='gpu-assessment-heading'>Host threads not analyzed</h3>",
-        "<p class='trace-header-note'>These host threads call CUDA, but they "
-        "are not Host units: their time is not in the Host metrics or in the "
-        "Host time split. The Host domain has one unit per process with GPU "
-        "streams, the thread that drives its GPUs. They are shown in the "
-        "Useful Duration timeline of <em>Validate in Paraver</em>.</p>",
-        "<div class='metric-table-card gpu-assessment-card'>",
-        "<div class='efficiency-table-wrapper'>",
-        "<table class='metric-table gpu-assessment-indicators "
-        "host-threads-not-analyzed'>",
-        "<thead><tr><th>Trace</th><th>Thread</th>"
-        "<th>Time in CUDA calls (s)</th><th>Why it is not analyzed</th>"
-        "</tr></thead>",
-        "<tbody>",
-    ] + rows + ["</tbody></table></div></div>", minor_html])
 
 
 def _build_indicator_card_html(factors, metric_keys, metric_info, trace_list,
@@ -5500,13 +5443,9 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
     metrics_result = metrics_result or {}
 
     # The Scaling Work and Host time split indicators are in the
-    # Complementary Metrics view; the threads that the Host units leave out
-    # stay here, next to the Host table.
-    not_analyzed_html = _build_not_analyzed_threads_html(
-        metrics_result.get("host_threads_not_analyzed"),
-        trace_list,
-        trace_labels,
-    )
+    # Complementary Metrics view. The host threads that are not Host units
+    # are not shown in the report (decided with the POP assessment team on
+    # 2026-11-30); they are listed in the standard output.
 
     metric_knowledge = _build_metric_knowledge(
         metric_keys=all_metric_keys,
@@ -5608,15 +5547,6 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
         .gpu-assessment-heading {{
             margin: 18px 0 4px;
         }}
-        .host-threads-not-analyzed th,
-        .host-threads-not-analyzed td {{
-            white-space: nowrap;
-        }}
-        .host-threads-not-analyzed td:last-child {{
-            white-space: normal;
-            text-align: left;
-            min-width: 280px;
-        }}
         </style>
         <script>
         window["metricInfo_execution-domains"] = {info_json};
@@ -5659,8 +5589,6 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
             {host_table_html}
             </div>
 
-            {not_analyzed_html}
-
         </section>
 
         {efficiency_scale_html}
@@ -5676,7 +5604,6 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
         host_table_html=host_table_html,
         device_table_html=device_table_html,
         analysis_focus_html=analysis_focus_html,
-        not_analyzed_html=not_analyzed_html,
     )
 
 
