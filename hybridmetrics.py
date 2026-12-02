@@ -316,7 +316,8 @@ def gpu_useful_per_device(raw_data, trace):
     Used for every GPU trace (MPI+GPU, GPU without MPI, nsys2prv). The units
     are the Host threads and the physical devices: the streams of a device
     are flattened, so a device with several streams counts once.
-    Returns None when the Host or Device measures are not available.
+    Returns None when the Host or Device measures are not available, or
+    when no kernel time is recorded on the devices (activity not traced).
     """
     try:
         useful_total = (float(raw_data['useful_host'][trace])
@@ -329,6 +330,9 @@ def gpu_useful_per_device(raw_data, trace):
         return None
 
     if devices <= 0 or useful_max <= 0.0:
+        return None
+
+    if float(raw_data['useful_device'][trace]) <= 0.0:
         return None
 
     return useful_total / units, useful_max
@@ -459,6 +463,19 @@ def _build_hybrid_xaxis_label(
 def _any_non_avail(*values):
     """True when one of the values is Non-Avail (not measured)."""
     return any(value == 'Non-Avail' for value in values)
+
+
+def _device_activity_recorded(raw_data, trace):
+    """True when kernel time is recorded on the devices of the trace.
+
+    useful_device = 0 means that the device activity was not traced (e.g.
+    OpenACC with an Extrae without the offload patch): the Device factors
+    are then Non-Avail, not 0 %.
+    """
+    try:
+        return float(raw_data['useful_device'][trace]) > 0.0
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def _is_gpu_trace_mode(mode):
@@ -1754,6 +1771,12 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
                 device_factors['dev_comm_eff'][trace] = 'Non-Avail'
                 device_factors['dev_orches_eff'][trace] = 'Non-Avail'
                 host_factors['dev_offload_eff'][trace] = 'Non-Avail'
+            elif ((is_mpi_gpu or is_host_gpu)
+                  and not _device_activity_recorded(raw_data, trace)):
+                # No kernel time recorded: device activity not traced.
+                for key in ('dev_parallel_eff', 'dev_load_balance',
+                            'dev_comm_eff', 'dev_orches_eff'):
+                    device_factors[key][trace] = 'Non-Avail'
             elif is_mpi_gpu or is_host_gpu:
                 device_factors['dev_parallel_eff'][trace] = 100 * (float(raw_data['useful_device'][trace])\
                 /(int(raw_data['count_devices'][trace])*float(raw_data['runtime'][trace])))
@@ -1783,7 +1806,12 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
         
         # Device Computation Scalability
         try:
-            if host_device_measures and (len(trace_list) > 1):
+            if host_device_measures and (len(trace_list) > 1) and not (
+                    _device_activity_recorded(raw_data, trace_list[0])
+                    and _device_activity_recorded(raw_data, trace)):
+                device_factors['dev_comp_scale'][trace] = 'Non-Avail'
+
+            elif host_device_measures and (len(trace_list) > 1):
 
                 reference = trace_list[0]
 
@@ -1825,7 +1853,13 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
 
         # Device Global Efficiency
         try:
-            if host_device_measures:
+            if host_device_measures and _any_non_avail(
+                    device_factors['dev_parallel_eff'][trace],
+                    device_factors['dev_comp_scale'][trace]
+                    if len(trace_list) > 1 else None):
+                device_factors['dev_global_eff'][trace] = 'Non-Avail'
+
+            elif host_device_measures:
 
                 if len(trace_list) > 1:
                     device_factors['dev_global_eff'][trace] = (

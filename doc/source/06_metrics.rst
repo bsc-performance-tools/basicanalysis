@@ -1277,6 +1277,14 @@ Communication Efficiency, Parallel Efficiency, and Computation Scalability
 are *Non-Avail*: BasicAnalysis does not fall back to counting each stream
 as a unit.
 
+When no kernel time is recorded on any device of a trace (device useful
+time 0, for example OpenACC traced with an Extrae without the offload
+support, which writes the GPU stream rows but no kernels), the device
+activity was not traced. The Application-level factors and the Device
+factors of the Heterogeneous Model are then *Non-Avail*, not 50 % or 0 %,
+and the standard output prints a warning. A trace where only some devices
+have kernels is not affected: an idle device is a Load Balance loss.
+
 Instead, GPU stream activity is first mapped to the corresponding physical
 devices using the device information available in the Paraver trace
 metadata.

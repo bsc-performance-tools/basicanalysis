@@ -380,6 +380,11 @@
   Efficiency and Computation Scalability are Non-Avail instead of being
   computed per stream. The Heterogeneous Model (Host and Device) does not
   change.
+- GPU traces with no kernel time recorded on the devices (OpenACC traced
+  with an Extrae without the offload support): the Application-level and
+  Device factors are Non-Avail, with a warning, instead of a Load Balance of
+  50 % (the GPU counted as an idle unit) and a Device Parallel Efficiency of
+  0 %.
 - `-m simple` and `-pop-model classic` stopped with an error on nsys2prv
   traces when drawing the efficiency plots (Non-Avail scalability factors);
   the plots now draw the values that are not numbers as 0.

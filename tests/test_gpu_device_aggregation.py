@@ -1,8 +1,10 @@
 import os
 import tempfile
+import contextlib
+import io
 import unittest
 
-from hybridmetrics import gpu_useful_per_device
+from hybridmetrics import _device_activity_recorded, gpu_useful_per_device
 from rawdata import aggregate_gpu_metrics_from_stream_stats
 
 
@@ -129,6 +131,25 @@ class GpuUsefulPerDeviceTests(unittest.TestCase):
 
         self.assertIsNone(gpu_useful_per_device({}, 't'))
 
+    def test_no_device_activity_recorded(self):
+        # energy_storms OpenACC, unpatched Extrae: a GPU stream row without
+        # kernels. Not an idle GPU (LB 50 %) but activity not traced.
+        raw_data = self._raw_data(useful_device=0.0, useful_device_max=0.0,
+                                  count_host_threads=1, count_devices=1)
+        self.assertIsNone(gpu_useful_per_device(raw_data, 't'))
+        self.assertFalse(_device_activity_recorded(raw_data, 't'))
+        self.assertTrue(_device_activity_recorded(self._raw_data(), 't'))
+        self.assertFalse(_device_activity_recorded(
+            self._raw_data(useful_device='Non-Avail'), 't'))
+
+    def test_one_idle_device_is_imbalance(self):
+        # Kernels on one GPU only: an idle GPU is a real Load Balance loss.
+        useful_avg, useful_max = gpu_useful_per_device(
+            self._raw_data(useful_host=0.0, useful_host_max=0.0,
+                           useful_device=100.0, useful_device_max=100.0,
+                           count_host_threads=0, count_devices=2), 't')
+        self.assertAlmostEqual(useful_avg / useful_max, 0.5)
+
     def test_nsys2prv_streams_of_one_gpu_count_once(self):
         # vLLM Width rep0_full b1 (nsys2prv): 1 host thread, 1 GPU with 4
         # streams. Counting each stream as a unit gave 5 units and a Load
@@ -190,3 +211,16 @@ class SetGpuFlattenedUsefulTests(unittest.TestCase):
                 raw, host_units, devices, available=available))
             for key in ('useful_tot', 'useful_avg', 'useful_max'):
                 self.assertEqual(raw[key], 'Non-Avail')
+
+    def test_non_avail_without_device_activity(self):
+        from rawdata import set_gpu_flattened_useful
+        raw = self._raw()
+        raw.update(useful_device=0.0, useful_device_max=0.0)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertFalse(set_gpu_flattened_useful(
+                raw, 1, 1, trace_name='energy_storms_acc.prv'))
+        for key in ('useful_tot', 'useful_avg', 'useful_max'):
+            self.assertEqual(raw[key], 'Non-Avail')
+        self.assertIn('==WARNING== energy_storms_acc.prv: No kernel time',
+                      out.getvalue())

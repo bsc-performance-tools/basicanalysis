@@ -1105,6 +1105,7 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         trace_raw_data.get('count_host_threads', 0),
         trace_raw_data.get('count_devices', 0),
         available=trace_raw_data['useful_host'] != 'Non-Avail',
+        trace_name=os.path.basename(trace),
     )
 
     for path in stats.values():

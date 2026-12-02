@@ -2596,7 +2596,7 @@ def device_key_from_row_label(
 
 
 def set_gpu_flattened_useful(trace_raw_data, host_units, devices,
-                             available=True):
+                             available=True, trace_name=''):
     """Application-level useful time of a GPU trace, streams flattened.
 
     For every GPU trace (MPI+GPU, GPU without MPI, nsys2prv) and every
@@ -2609,6 +2609,11 @@ def set_gpu_flattened_useful(trace_raw_data, host_units, devices,
     When the Host or Device measures are not available (no .row file, no
     stream or Host statistics) the three values are Non-Avail: the
     per-thread values would count each stream as a unit.
+
+    When no kernel time is recorded on any device (useful_device = 0, e.g.
+    OpenACC traced with an Extrae without the offload patch), the device
+    activity was not traced: the three values are Non-Avail and a warning
+    is printed, instead of counting the devices as idle units.
     Returns True when the values were set.
     """
     try:
@@ -2620,6 +2625,12 @@ def set_gpu_flattened_useful(trace_raw_data, host_units, devices,
         useful_device_max = float(trace_raw_data['useful_device_max'])
         units = int(host_units) + int(devices)
         useful_max = max(useful_host_max, useful_device_max)
+        if int(devices) > 0 and useful_device <= 0.0:
+            print('==WARNING== {}No kernel time recorded on the GPU streams: '
+                  'the device activity was not traced, so the Application '
+                  'and Device efficiencies are Non-Avail.'.format(
+                      trace_name + ': ' if trace_name else ''))
+            raise ValueError('no device activity recorded')
         if int(devices) <= 0 or units <= 0 or useful_max <= 0.0:
             raise ValueError('no units or no useful time')
     except (KeyError, TypeError, ValueError):
@@ -3769,6 +3780,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             trace_raw_data.get('count_host_threads', 0),
             trace_raw_data.get('count_devices', 0),
             available=gpu_measures,
+            trace_name=os.path.basename(trace_name),
         )
 
     # OpenMP TALP-style raw timings
