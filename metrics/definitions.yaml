@@ -1830,7 +1830,9 @@ metrics:
     interpretation:
       reading: >
         This is an activity indicator rather than a measure of GPU
-        efficiency. Compare it with the fraction of execution time covered
+        efficiency. Unlike the other indicators of the Microarchitectural
+        Resource Utilization table, which are averages while the GPU is
+        active, it is averaged over the execution time. Compare it with the fraction of execution time covered
         by GPU kernels as a consistency check. GPU idle periods and their
         impact on application performance are assessed with the Device
         metrics of the Heterogeneous Model.
@@ -2173,7 +2175,10 @@ metrics:
       latex: \mathrm{Tensor~work~scal.} = \frac{I_{ref}}{I} \cdot \frac{W}{W_{ref}}
       variables:
         I_Tensor: >
-          Integral of the Tensor Active counter over the trace, added over the devices; proportional to the Tensor Core pipeline cycles.
+          Integral of the Tensor Active counter over the trace, added over
+          the devices: the time with the Tensor Core pipes active. It is
+          proportional to their active cycles only when the GPU model and
+          the clock are the same.
         workload ratio: >
           W / W_ref: the --workload ratio of the Device domain, the device
           ratio with weak scaling, or 1 with strong scaling.
@@ -2183,7 +2188,9 @@ metrics:
         Below 100% the execution needs more Tensor Core work per unit of
         workload than the reference; above 100%, less. The plain ratio of
         the Tensor Core work (I / I_ref, as in the POP assessments) is the
-        workload ratio divided by this value.
+        workload ratio divided by this value. The counter is a percentage
+        of the cycles, so executions with different clocks or GPU models
+        are not compared exactly (compare the GPC Clock).
       low: >
         The execution needs more Tensor Core work per unit of workload than the reference (for example more operations, or kernels that use the Tensor Cores less efficiently).
       high: >
@@ -2202,7 +2209,7 @@ metrics:
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >
-      Scalability of the data read from DRAM executed by the devices, relative to the
+      Scalability of the data read from DRAM by the devices, relative to the
       reference execution and scaled by the workload ratio, as the Device
       Computation Scalability. It is an indicator next to the Device
       Computation Scalability, not a factor of the model.
@@ -2240,7 +2247,7 @@ metrics:
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >
-      Scalability of the data written to DRAM executed by the devices, relative to the
+      Scalability of the data written to DRAM by the devices, relative to the
       reference execution and scaled by the workload ratio, as the Device
       Computation Scalability. It is an indicator next to the Device
       Computation Scalability, not a factor of the model.
@@ -2341,6 +2348,13 @@ metrics:
         The kernels make little use of the Tensor Cores.
       high: >
         The kernels use the Tensor Cores during a large part of their time.
+      above_100: >
+        The integral also counts the counter outside the kernel events
+        (copies by the copy engines for DRAM, samples at the edges of the
+        kernels), while the kernel time does not. Values above 100% mean
+        that the counter was active for a significant time outside the
+        kernels; compare GPU Active with the share of the time with
+        kernels.
     next_steps:
       - For workloads expected to use Tensor Cores, check the precision and the library routines of the dominant kernels.
     children: []
@@ -2378,6 +2392,13 @@ metrics:
         The kernels read little from DRAM relative to the peak bandwidth.
       high: >
         The kernels read close to the peak DRAM bandwidth; memory bandwidth is a hypothesis to check.
+      above_100: >
+        The integral also counts the counter outside the kernel events
+        (copies by the copy engines for DRAM, samples at the edges of the
+        kernels), while the kernel time does not. Values above 100% mean
+        that the counter was active for a significant time outside the
+        kernels; compare GPU Active with the share of the time with
+        kernels.
     next_steps:
       - Compare it with SM Issue Efficiency and profile the dominant kernels with Nsight Compute.
     children: []
@@ -2415,6 +2436,13 @@ metrics:
         The kernels write little to DRAM relative to the peak bandwidth.
       high: >
         The kernels write close to the peak DRAM bandwidth.
+      above_100: >
+        The integral also counts the counter outside the kernel events
+        (copies by the copy engines for DRAM, samples at the edges of the
+        kernels), while the kernel time does not. Values above 100% mean
+        that the counter was active for a significant time outside the
+        kernels; compare GPU Active with the share of the time with
+        kernels.
     next_steps:
       - Compare it with the DRAM read bandwidth during kernels to characterize the memory traffic.
     children: []
@@ -2452,6 +2480,13 @@ metrics:
         The SMs issue instructions in few cycles of the kernel time (idle SMs or stalls).
       high: >
         The SMs issue instructions in many cycles of the kernel time.
+      above_100: >
+        The integral also counts the counter outside the kernel events
+        (copies by the copy engines for DRAM, samples at the edges of the
+        kernels), while the kernel time does not. Values above 100% mean
+        that the counter was active for a significant time outside the
+        kernels; compare GPU Active with the share of the time with
+        kernels.
     next_steps:
       - Use SM Coverage and SM Issue Efficiency to see whether idle SMs or stalls cause a low value.
     children: []
@@ -2465,20 +2500,29 @@ metrics:
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >
-      Time of the Host units outside CUDA runtime and driver calls: the framework, the application, the interpreter (Python), I/O and waits not done in CUDA calls. In % of the time of the Host units (one per process with
+      Time of the Host units outside CUDA runtime and driver calls: the framework, the application, the interpreter (Python), I/O and waits not done in CUDA calls. It is the Host useful time, so in traces without MPI it equals the Host Parallel Efficiency of the Heterogeneous Model. In % of the time of the Host units (one per process with
       GPUs), from the CUDA calls of nsys2prv traces, grouped by the call
       name.
     formula:
-      text: Framework = time of the Host units outside CUDA calls / (Host units x elapsed time)
-      latex: \mathrm{Framework} = \frac{T_{calls}}{H \cdot T}
+      text: Framework = time of the Host units outside CUDA calls / (Host units x elapsed time) = 100% - sum of the five groups of CUDA calls
+      latex: \mathrm{Framework} = \frac{T_{outside}}{H \cdot T} = 1 - \frac{\sum_{g} T_{calls,g}}{H \cdot T}
       variables:
+        T_outside: >
+          Time of the Host units outside CUDA runtime and driver calls,
+          added over the Host units (their Host useful time).
+        T_calls,g: >
+          Time of the Host units in the CUDA calls of group g (launch,
+          sync, memory, graph, other), added over the Host units.
         H: >
           Number of Host units.
         T: >
           Elapsed time.
     interpretation:
       reading: >
-        The six parts of the Host time split add up to 100%.
+        The six parts of the Host time split add up to 100%. As the Host
+        Parallel Efficiency, the other five parts (the CUDA call groups)
+        split its loss: they show where the Host units spend the time
+        that is not useful.
       low: >
         The Host units spend most of their time in CUDA calls: launching kernels or waiting for the devices.
       high: >
@@ -2504,6 +2548,9 @@ metrics:
       text: Launch = time of the Host units in these calls / (Host units x elapsed time)
       latex: \mathrm{Launch} = \frac{T_{calls}}{H \cdot T}
       variables:
+        T_calls: >
+          Time of the Host units in the CUDA calls of this group, added
+          over the Host units.
         H: >
           Number of Host units.
         T: >
@@ -2535,6 +2582,9 @@ metrics:
       text: Sync = time of the Host units in these calls / (Host units x elapsed time)
       latex: \mathrm{Sync} = \frac{T_{calls}}{H \cdot T}
       variables:
+        T_calls: >
+          Time of the Host units in the CUDA calls of this group, added
+          over the Host units.
         H: >
           Number of Host units.
         T: >
@@ -2566,6 +2616,9 @@ metrics:
       text: Memory = time of the Host units in these calls / (Host units x elapsed time)
       latex: \mathrm{Memory} = \frac{T_{calls}}{H \cdot T}
       variables:
+        T_calls: >
+          Time of the Host units in the CUDA calls of this group, added
+          over the Host units.
         H: >
           Number of Host units.
         T: >
@@ -2597,6 +2650,9 @@ metrics:
       text: Graph = time of the Host units in these calls / (Host units x elapsed time)
       latex: \mathrm{Graph} = \frac{T_{calls}}{H \cdot T}
       variables:
+        T_calls: >
+          Time of the Host units in the CUDA calls of this group, added
+          over the Host units.
         H: >
           Number of Host units.
         T: >
@@ -2628,6 +2684,9 @@ metrics:
       text: Other calls = time of the Host units in these calls / (Host units x elapsed time)
       latex: \mathrm{Other~calls} = \frac{T_{calls}}{H \cdot T}
       variables:
+        T_calls: >
+          Time of the Host units in the CUDA calls of this group, added
+          over the Host units.
         H: >
           Number of Host units.
         T: >

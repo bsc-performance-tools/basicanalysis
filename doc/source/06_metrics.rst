@@ -2852,7 +2852,9 @@ metrics and with knowledge of the application.
 ``GPU Active`` measures the average fraction of the execution during which
 the Graphics/Compute Engine is active across the devices with sampled
 hardware counters. It is an activity indicator rather than an efficiency
-metric.
+metric. Unlike the other indicators of the Microarchitectural Resource
+Utilization table, which are averages while the GPU is active, it is
+averaged over the execution time.
 
 It can be compared with the fraction of the execution covered by GPU kernels
 as a consistency check between the sampled hardware counters and the
@@ -3204,7 +3206,9 @@ device ratio with weak scaling, or 1 with strong scaling):
        scaled (user-defined workload or weak scaling).
    * - Tensor Core work scalability
      - :math:`\frac{I_{Tensor,ref}}{I_{Tensor}} \cdot \frac{W}{W_{ref}}`,
-       with the Tensor Active counter.
+       with the Tensor Active counter (the time with the Tensor Core pipes
+       active; proportional to their active cycles with the same GPU model
+       and clock).
    * - DRAM read volume scalability
      - :math:`\frac{I_{Read,ref}}{I_{Read}} \cdot \frac{W}{W_{ref}}`, with
        the DRAM Read Bandwidth counter (proportional to the bytes read).
@@ -3237,7 +3241,9 @@ SM issue activity, in % as the counter. The counters are sampled for the
 whole GPU and are about 0 while it is idle, so the integral over the trace is
 the integral during the kernels; the samples do not need to be attributed to
 kernels. Copies by the copy engines outside kernels add DRAM traffic and raise
-the DRAM values. In the vLLM Width traces (NVTX range ``rep0_full``), DRAM
+the DRAM values. Because the integral also counts the counter outside the
+kernel events and the kernel time does not, a value above 100% means that the
+counter was active for a significant time outside the kernels. In the vLLM Width traces (NVTX range ``rep0_full``), DRAM
 read bandwidth during kernels is 75.24% at batch size 1 and 76.81% at batch
 size 256: the kernels read close to the same bandwidth while they run, and
 the larger batch mainly keeps the GPU busy for longer.
@@ -3270,7 +3276,9 @@ the CUDA call event in the ``.pcf``):
 
 The six parts add up to 100%. In the report, the split is a table with one
 row per part and one column per trace. The time outside CUDA calls is
-:math:`UsefulHost_h` of the Host metrics. With a low Device Orchestration
+:math:`UsefulHost_h` of the Host metrics, so in traces without MPI the
+framework share equals the Host Parallel Efficiency, and the five groups of
+CUDA calls split its loss. With a low Device Orchestration
 Efficiency, a large framework share means that the devices wait for the host
 to launch the next kernels (for example, 87.5% in the framework and 11.3% in
 launch calls for a vLLM inference with batch size 1), whereas a large

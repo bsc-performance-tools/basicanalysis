@@ -261,7 +261,13 @@
   The view is also shown for GPU
   traces without hardware counters when they have kernel time or a Host time
   split. vLLM Width `rep0_full`: DRAM read bandwidth during kernels 75.24% at
-  batch size 1 and 76.81% at batch size 256.
+  batch size 1 and 76.81% at batch size 256. The definitions (Metric
+  Details) state that the framework share of the Host time split is the Host
+  useful time (equal to the Host Parallel Efficiency without MPI), that the
+  Tensor Core work is the time with the Tensor Cores active (comparable
+  between executions only with the same clock), what a percentage over
+  kernel time above 100% means, and that GPU Active, unlike the other
+  resource utilization indicators, is averaged over the execution time.
 - nsys2prv traces: the report no longer shows the Runtime Model (Application
   Efficiency and the Hybrid levels), in the interactive views, the
   printable report, and the Scaling view (Global and Parallel Efficiency
