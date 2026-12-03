@@ -15,6 +15,7 @@ from nsys2prvmetrics import process_one_nsys2prv_trace, hwc_raw_data_doc
 from tracemetadata import human_readable, get_tasks_threads, get_device_stream_id_mapping, get_execution_mapping, is_gpu_stream_label, is_host_gpu_mode, is_nsys2prv_mode, CUDA_LEGACY_LABEL_RE
 from utils import run_command, move_files,remove_files, create_temp_folder
 from simulatedtraces import skip_resimulation
+from dimemasdim import mark_first_bursts
 
 
 # Contains all raw data entries with a printable name.
@@ -4282,6 +4283,7 @@ def create_ideal_trace(trace, processes, task_per_node, trace_mode,trace_tasks, 
         trace_dim = trace[:-4] + '_' + str(processes) + 'P' + '.dim'
         trace_sim = base + '.sim.prv'       
         trace_name = trace[:-4]
+        trace_prv = trace
         cmd = ['prv2dim', trace, trace_dim]
     elif trace[-7:] == ".prv.gz":
         with gzip.open(trace, 'rb') as f_in:
@@ -4292,6 +4294,7 @@ def create_ideal_trace(trace, processes, task_per_node, trace_mode,trace_tasks, 
         trace_sim = base + '.sim.prv'
         trace_name = trace[:-7]
         trace_unzip = trace[:-3]
+        trace_prv = trace_unzip
         cmd = ['prv2dim', trace_unzip, trace_dim]
 
     run_command(cmd, cmdl_args)
@@ -4302,6 +4305,27 @@ def create_ideal_trace(trace, processes, task_per_node, trace_mode,trace_tasks, 
     else:
         print('==Error== ' + trace_dim + 'could not be created.')
         return
+
+    # Dimemas draws a CPU burst as Running only after the first event of the
+    # thread: in cut traces the first burst of each thread would be lost from
+    # the ideal useful time (Serialization too low, Transfer too high).
+    try:
+        first_bursts = mark_first_bursts(
+            trace_dim, trace_name + '.pcf', prv_path=trace_prv)
+    except (OSError, ValueError) as error:
+        first_bursts = None
+        print('==WARNING== {}: could not check the CPU bursts before the '
+              'first event ({}); the ideal simulation may miss them.'.format(
+                  os.path.basename(trace_dim), error))
+    if first_bursts:
+        print('==WARNING== {}: {} thread(s) start with CPU time before their '
+              'first event (maximum {:.6f} s, task {}), as in cut traces. '
+              'Dimemas does not draw it as Running, so BasicAnalysis inserted '
+              'the event type {} (value 0) at its start for the ideal '
+              'simulation.'.format(
+                  os.path.basename(trace), first_bursts['threads'],
+                  first_bursts['max_lost'], first_bursts['max_thread'][0] + 1,
+                  first_bursts['event_type']))
 
     # Create Dimemas configuration
     cfg_dir = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'cfgs')
