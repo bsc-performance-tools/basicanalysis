@@ -18,6 +18,10 @@
   this release.
 - The design notes in `doc/design/` are internal and are no longer included
   in the packages made with `git archive` (`export-ignore`).
+- The packages made with `git archive` include only the User Guide PDF
+  (`doc/BasicAnalysisDocumentation.pdf`), not the documentation sources
+  (`doc/source/`, `Makefile`, `make.bat`, `doc/README.md`). Some e-mail
+  servers rejected the packages because of `make.bat`.
 
 ### New Features
 

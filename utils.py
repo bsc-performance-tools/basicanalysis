@@ -44,7 +44,7 @@ __copyright__ = "Copyright 2019, Barcelona Supercomputing Center (BSC)"
 
 # Version YY.MM for the first release of a month, YY.MM.1, YY.MM.2, ... for
 # the next releases of the same month; YY.MM.dev between releases.
-__version__ = "26.11.dev"
+__version__ = "26.12.dev"
 
 # Commit of the code. git archive writes it in place of the placeholder
 # (export-subst in .gitattributes); in a git clone it is read with git.

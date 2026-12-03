@@ -113,3 +113,10 @@ in the User Guide, and they are left out of the packages made with
 `git archive` (`export-ignore` in `.gitattributes`), so they are not
 distributed with the releases. Their content is moved to `source/` once the
 feature is implemented and validated.
+
+The packages made with `git archive` (official releases, devel and any
+branch) include only the User Guide PDF, `BasicAnalysisDocumentation.pdf`.
+The documentation sources (`source/`), `Makefile`, `make.bat` and this
+README are left out (`export-ignore` in `.gitattributes`): only the
+repository has them. Some e-mail servers also reject archives with `.bat`
+files.
