@@ -272,7 +272,9 @@ installation, command-line options, analysis workflows, performance
 methodology, metric definitions, the interactive Performance Report,
 generated output, and current limitations.
 
-See the BasicAnalysis User Guide in the `doc/` directory.
+See the BasicAnalysis User Guide, `doc/BasicAnalysisDocumentation.pdf`.
+The packages made from the repository (`git archive`) include only this
+PDF; the documentation sources (`doc/source/`) are in the repository.
 
 ## Versioning
 

@@ -2,3 +2,9 @@
 utils.py export-subst
 # Design notes are internal: they are not included in packages made with git archive.
 doc/design export-ignore
+# Packages (releases, devel and branches) include only the User Guide PDF
+# (doc/BasicAnalysisDocumentation.pdf), not the documentation sources.
+doc/source export-ignore
+doc/Makefile export-ignore
+doc/make.bat export-ignore
+doc/README.md export-ignore
