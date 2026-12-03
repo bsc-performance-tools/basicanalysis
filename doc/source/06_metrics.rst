@@ -303,6 +303,10 @@ the measured and idealized execution times:
 
 where :math:`T` is the measured application execution time.
 
+For traces cut inside a computation phase, BasicAnalysis makes *Dimemas* draw
+the first computation burst of each process, so that the ideal useful time
+includes it (see :ref:`cut-traces-simulation`).
+
 A lower Transfer Efficiency indicates increasing communication-transfer cost
 relative to the idealized execution.
 
@@ -1263,7 +1267,27 @@ Stream-to-device activity aggregation
 GPU traces may contain several execution streams associated with the same
 physical accelerator. BasicAnalysis therefore does not treat individual GPU
 streams as independent physical execution resources when constructing the
-MPI+GPU metrics.
+metrics of GPU traces.
+
+This applies to every GPU trace (MPI+GPU and GPU without MPI, traced with
+Extrae or converted with *nsys2prv*) and to every model and option
+(``-m simple`` or ``hybrid``, ``-pop-model classic`` or ``talp``): the
+Application level uses the Host units and the physical devices as parallel
+units, and the Device model uses the physical devices. The *Useful duration
+(total, average, maximum)* rows of ``rawdata.csv`` give these values for GPU
+traces. When the Host or Device measures are not available (for example
+without the ``.row`` file), the Application-level Load Balance,
+Communication Efficiency, Parallel Efficiency, and Computation Scalability
+are *Non-Avail*: BasicAnalysis does not fall back to counting each stream
+as a unit.
+
+When no kernel time is recorded on any device of a trace (device useful
+time 0, for example OpenACC traced with an Extrae without the offload
+support, which writes the GPU stream rows but no kernels), the device
+activity was not traced. The Application-level factors and the Device
+factors of the Heterogeneous Model are then *Non-Avail*, not 50 % or 0 %,
+and the standard output prints a warning. A trace where only some devices
+have kernels is not affected: an idle device is a Load Balance loss.
 
 Instead, GPU stream activity is first mapped to the corresponding physical
 devices using the device information available in the Paraver trace
@@ -2329,6 +2353,16 @@ Extrae traces. Only the definition of useful time and communication changes,
 because it must be obtained from events instead of states. The assumptions
 of these definitions are summarized in :doc:`09_limitations`.
 
+For *nsys2prv* traces, the report presents the **Heterogeneous Model**
+(Host and Device) as the performance model and does not show the Runtime
+Model. The Application Efficiency of the Runtime Model combines the Host
+units and the devices in a single Load Balance and Global Efficiency, which
+differ from the Host and Device Global Efficiency and are easily read as a
+third, conflicting result; the Heterogeneous Model describes the same
+execution through Device Offload and Device Orchestration Efficiency. The Runtime
+Model values are still written to ``modelfactors.csv`` and to the static
+``efficiency_matplot`` table.
+
 
 .. _nsys2prv-execution-units:
 
@@ -2472,12 +2506,16 @@ Parallel Runtime Model
 ----------------------
 
 The Parallel Runtime Model is the single-runtime model (CUDA Parallel Runtime
-Model) over all execution units, as for GPU applications without MPI in
-Extrae traces. The useful time of a Host unit is :math:`UsefulHost_h`, and
-the useful time of a GPU stream is the time of its own kernels (the *Running*
-state of each stream in Extrae traces). Parallel Efficiency, Load Balance, and
-Communication Efficiency are computed with the Simple Metrics formulas.
-Serialization and Transfer Efficiency do not apply without MPI.
+Model), as for GPU applications without MPI in Extrae traces. Its units are
+the Host units and the physical devices, as in MPI+GPU applications (see
+`Hybrid Load Balance`_): the useful time of a Host unit is
+:math:`UsefulHost_h`, and the useful time of a device is the flattened time
+of the kernels of all its streams, so a device with several streams counts
+once. Load Balance is :math:`(UsefulHost + UsefulDevice) / ((H+D) \cdot
+Useful_{max})` and Communication Efficiency is :math:`Useful_{max} / T`.
+Serialization and Transfer Efficiency do not apply without MPI. The report
+does not show this model for *nsys2prv* traces (see above); its values are
+written to ``modelfactors.csv``.
 
 
 .. _gpu-hardware-counter-metrics:

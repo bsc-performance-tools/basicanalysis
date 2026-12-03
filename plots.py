@@ -806,6 +806,15 @@ def plot_hybrid_metrics(
     print('MPI hybrid metrics plot written to ' + file_path)
 
 
+def _plot_number(value):
+    """Value of a metric as a float for the plots; 0.0 when it is not a
+    number (Non-Avail, N/A, Warning!)."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def plot_simple_metrics(
         mod_factors,
         trace_list,
@@ -893,19 +902,22 @@ def plot_simple_metrics(
     # Convert dictionaries to NumPy arrays.
     for index, trace in enumerate(trace_list):
 
-        y_para[index] = mod_factors['parallel_eff'][trace]
-        y_load[index] = mod_factors['load_balance'][trace]
-        y_comm[index] = mod_factors['comm_eff'][trace]
-        y_comp[index] = mod_factors['comp_scale'][trace]
-        y_glob[index] = mod_factors['global_eff'][trace]
+        # Values that are not numbers (Non-Avail, e.g. the scalability
+        # factors of nsys2prv traces, which have no Host counters) are
+        # drawn as 0.0, as the factors that do not apply.
+        y_para[index] = _plot_number(mod_factors['parallel_eff'][trace])
+        y_load[index] = _plot_number(mod_factors['load_balance'][trace])
+        y_comm[index] = _plot_number(mod_factors['comm_eff'][trace])
+        y_comp[index] = _plot_number(mod_factors['comp_scale'][trace])
+        y_glob[index] = _plot_number(mod_factors['global_eff'][trace])
 
         if (
                 trace_mode[trace][:5] != 'Burst'
                 and trace_mode[trace] != 'Sampling'
         ):
-            y_ipc_scale[index] = mod_factors['ipc_scale'][trace]
-            y_inst_scale[index] = mod_factors['inst_scale'][trace]
-            y_freq_scale[index] = mod_factors['freq_scale'][trace]
+            y_ipc_scale[index] = _plot_number(mod_factors['ipc_scale'][trace])
+            y_inst_scale[index] = _plot_number(mod_factors['inst_scale'][trace])
+            y_freq_scale[index] = _plot_number(mod_factors['freq_scale'][trace])
 
         else:
             y_ipc_scale[index] = 0.0

@@ -11,7 +11,9 @@ the Execution Overview to verify the analyzed configurations, then use the
 Runtime Model to identify the main sources of efficiency loss. For hybrid
 applications, its Outer and Inner levels give a more detailed view of each
 parallel runtime, while the Heterogeneous Model identifies where accelerator-related
-inefficiencies manifest. For *nsys2prv* traces with GPU metrics, GPU Hardware
+inefficiencies manifest. For *nsys2prv* traces the report does not show the
+Runtime Model, and the Heterogeneous Model is the starting point of the
+analysis (see :doc:`06_metrics`). For *nsys2prv* traces with GPU metrics, GPU Hardware
 Counters shows how the GPU resources are exercised while the device is
 active. I/O Analysis provides a complementary view of the weight of File I/O
 and of its Data Access and File Management components. Finally, the Scaling view shows
@@ -39,7 +41,8 @@ analysis views, shown when they apply to the analyzed traces:
 * **Runtime Model**: the model of the parallel runtime of the application,
   for example *MPI*, *OpenMP*, or *CUDA*, or *Hybrid (MPI+X)* when the
   application combines MPI with a second runtime (MPI+OpenMP, MPI+CUDA,
-  MPI+HIP)
+  MPI+HIP). Not shown for *nsys2prv* traces, whose model is the
+  Heterogeneous Model
 * **Heterogeneous Model** (formerly *Host/Device Model*), for accelerator
   applications
 * **Complementary Metrics** (GPU traces: GPU hardware counters of

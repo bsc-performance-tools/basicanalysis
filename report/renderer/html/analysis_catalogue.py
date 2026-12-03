@@ -151,6 +151,7 @@ def build_analysis_catalogue(
     resource_section: Optional[ReportSection],
     scalability_section: Optional[ReportSection],
     rendered_html: Mapping[str, str],
+    include_runtime_model: bool = True,
 ) -> AnalysisCatalogue:
     """Build the ordered catalogue of available analysis views.
 
@@ -174,6 +175,10 @@ def build_analysis_catalogue(
         Computation Scalability
             Evaluates how useful computation changes across multiple
             execution configurations.
+
+    With ``include_runtime_model=False`` (nsys2prv traces) the Runtime
+    Model view and its runtime-specific drill-down views are left out;
+    the Heterogeneous Model is then the model of the report.
     """
 
     _validate_section(
@@ -210,7 +215,10 @@ def build_analysis_catalogue(
                 "",
             ),
         ),
-        AnalysisCatalogueView(
+    ]
+
+    if include_runtime_model:
+        views.append(AnalysisCatalogueView(
             view_id="parallel-runtime-model",
             label=RUNTIME_MODEL,
             title=runtime_data.parallel_runtime_model.title,
@@ -222,8 +230,7 @@ def build_analysis_catalogue(
                 "parallel-runtime-model",
                 "",
             ),
-        ),
-    ]
+        ))
 
     resource_data = None
 
@@ -346,7 +353,11 @@ def build_analysis_catalogue(
         runtime_data.parallel_runtime_model.title
     )
 
-    for component in runtime_data.runtime_components:
+    runtime_components = (
+        runtime_data.runtime_components if include_runtime_model else ()
+    )
+
+    for component in runtime_components:
         if not hybrid:
             label = component.runtime_name
         elif component.component_id in (

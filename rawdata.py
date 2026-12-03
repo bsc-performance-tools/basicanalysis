@@ -15,6 +15,7 @@ from nsys2prvmetrics import process_one_nsys2prv_trace, optional_raw_data_doc
 from tracemetadata import human_readable, get_tasks_threads, get_device_stream_id_mapping, get_execution_mapping, is_gpu_stream_label, is_host_gpu_mode, is_nsys2prv_mode, CUDA_LEGACY_LABEL_RE
 from utils import run_command, move_files,remove_files, create_temp_folder
 from simulatedtraces import skip_resimulation
+from dimemasdim import mark_first_bursts
 
 
 # Contains all raw data entries with a printable name.
@@ -2595,6 +2596,56 @@ def device_key_from_row_label(
     return None
 
 
+def set_gpu_flattened_useful(trace_raw_data, host_units, devices,
+                             available=True, trace_name=''):
+    """Application-level useful time of a GPU trace, streams flattened.
+
+    For every GPU trace (MPI+GPU, GPU without MPI, nsys2prv) and every
+    option (-m simple/hybrid, -pop-model classic/talp), the units of the
+    Application level are the Host units and the physical devices: the
+    useful time of a device is the union of the kernels of all its streams,
+    so a device with several streams counts once. Sets useful_tot,
+    useful_avg and useful_max from useful_host(_max) and useful_device(_max).
+
+    When the Host or Device measures are not available (no .row file, no
+    stream or Host statistics) the three values are Non-Avail: the
+    per-thread values would count each stream as a unit.
+
+    When no kernel time is recorded on any device (useful_device = 0, e.g.
+    OpenACC traced with an Extrae without the offload patch), the device
+    activity was not traced: the three values are Non-Avail and a warning
+    is printed, instead of counting the devices as idle units.
+    Returns True when the values were set.
+    """
+    try:
+        if not available:
+            raise ValueError('GPU measures not available')
+        useful_host = float(trace_raw_data['useful_host'])
+        useful_host_max = float(trace_raw_data['useful_host_max'])
+        useful_device = float(trace_raw_data['useful_device'])
+        useful_device_max = float(trace_raw_data['useful_device_max'])
+        units = int(host_units) + int(devices)
+        useful_max = max(useful_host_max, useful_device_max)
+        if int(devices) > 0 and useful_device <= 0.0:
+            print('==WARNING== {}No kernel time recorded on the GPU streams: '
+                  'the device activity was not traced, so the Application '
+                  'and Device efficiencies are Non-Avail.'.format(
+                      trace_name + ': ' if trace_name else ''))
+            raise ValueError('no device activity recorded')
+        if int(devices) <= 0 or units <= 0 or useful_max <= 0.0:
+            raise ValueError('no units or no useful time')
+    except (KeyError, TypeError, ValueError):
+        for key in ('useful_tot', 'useful_avg', 'useful_max'):
+            trace_raw_data[key] = 'Non-Avail'
+        return False
+
+    useful_tot = useful_host + useful_device
+    trace_raw_data['useful_tot'] = useful_tot
+    trace_raw_data['useful_avg'] = useful_tot / units
+    trace_raw_data['useful_max'] = useful_max
+    return True
+
+
 def aggregate_gpu_metrics_from_stream_stats(useful_stats_path, memtransfer_stats_path, row_path):
     """
     Aggregate GPU metrics per device using the .row file as the authoritative
@@ -3065,17 +3116,11 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
 
     is_mpi_gpu = trace_mode_value in ('Detailed+MPI+CUDA', 'Detailed+MPI+HIP')
 
-    # GPU without MPI uses the Host/Device model only with the TALP-style
-    # metrics; the classic model keeps the flattened simple metrics.
-    is_host_gpu = (
-        is_host_gpu_mode(trace_mode_value)
-        and cmdl_args.pop_model_to_apply == 'talp'
-    )
-
-    is_talp_gpu = (
-        (is_mpi_gpu or is_host_gpu)
-        and cmdl_args.pop_model_to_apply == 'talp'
-    )
+    # GPU without MPI. The Host useful time and the per-device aggregation
+    # are computed with every option, because the Application level of all
+    # GPU traces flattens the streams of each device; the Host/Device model
+    # itself is used only with the TALP-style metrics (hybridmetrics).
+    is_host_gpu = is_host_gpu_mode(trace_mode_value)
 
     mapping_devices = None
     trace_sim = ''
@@ -3132,7 +3177,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
     
     
     
-    if is_talp_gpu or is_mpi_gpu:
+    if is_host_gpu or is_mpi_gpu:
         cmd_base.extend([
             useful_host_cfg,
             trace_name + '.useful_host.stats.csv'
@@ -3649,6 +3694,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
 
     # GPU metrics
     time_gpu_agg = 0.0
+    gpu_measures = False
     if ((is_mpi_gpu or is_host_gpu) and os.path.exists(row_path)):
         trace_raw_data['useful_device'] = 0.0
         trace_raw_data['useful_device_max'] = 0.0
@@ -3679,6 +3725,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             trace_raw_data['useful_device_max'] = gpu_agg['useful_device_max']
             trace_raw_data['useful_memtransf_device'] = gpu_agg['useful_memtransf_device_total']
             trace_raw_data['useful_memtransf_device_max'] = gpu_agg['useful_memtransf_device_max']
+            gpu_measures = True
 
             if gpu_agg['unknown_useful_threads']:
                 print('==WARNING== Unknown useful thread ids: ' +
@@ -3702,6 +3749,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             else:
                 trace_raw_data['useful_host'] = 0.0
                 trace_raw_data['useful_host_max'] = 0.0
+                gpu_measures = False
             
             if cmdl_args.debug:
                 paraver_total, _, paraver_max = parse_total_average_max(
@@ -3723,7 +3771,19 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
         else:
             trace_raw_data['useful_host'] = 0.0
             trace_raw_data['useful_host_max'] = 0.0
-          
+            gpu_measures = False
+
+    # Application level of GPU traces: Host units + physical devices, the
+    # streams of each device flattened (Non-Avail without the measures).
+    if is_mpi_gpu or is_host_gpu:
+        set_gpu_flattened_useful(
+            trace_raw_data,
+            trace_raw_data.get('count_host_threads', 0),
+            trace_raw_data.get('count_devices', 0),
+            available=gpu_measures,
+            trace_name=os.path.basename(trace_name),
+        )
+
     # OpenMP TALP-style raw timings
     if is_openmp:    
         # Useful inside OpenMP parallel regions + imbalance
@@ -4223,6 +4283,7 @@ def create_ideal_trace(trace, processes, task_per_node, trace_mode,trace_tasks, 
         trace_dim = trace[:-4] + '_' + str(processes) + 'P' + '.dim'
         trace_sim = base + '.sim.prv'       
         trace_name = trace[:-4]
+        trace_prv = trace
         cmd = ['prv2dim', trace, trace_dim]
     elif trace[-7:] == ".prv.gz":
         with gzip.open(trace, 'rb') as f_in:
@@ -4233,6 +4294,7 @@ def create_ideal_trace(trace, processes, task_per_node, trace_mode,trace_tasks, 
         trace_sim = base + '.sim.prv'
         trace_name = trace[:-7]
         trace_unzip = trace[:-3]
+        trace_prv = trace_unzip
         cmd = ['prv2dim', trace_unzip, trace_dim]
 
     run_command(cmd, cmdl_args)
@@ -4243,6 +4305,27 @@ def create_ideal_trace(trace, processes, task_per_node, trace_mode,trace_tasks, 
     else:
         print('==Error== ' + trace_dim + 'could not be created.')
         return
+
+    # Dimemas draws a CPU burst as Running only after the first event of the
+    # thread: in cut traces the first burst of each thread would be lost from
+    # the ideal useful time (Serialization too low, Transfer too high).
+    try:
+        first_bursts = mark_first_bursts(
+            trace_dim, trace_name + '.pcf', prv_path=trace_prv)
+    except (OSError, ValueError) as error:
+        first_bursts = None
+        print('==WARNING== {}: could not check the CPU bursts before the '
+              'first event ({}); the ideal simulation may miss them.'.format(
+                  os.path.basename(trace_dim), error))
+    if first_bursts:
+        print('==WARNING== {}: {} thread(s) start with CPU time before their '
+              'first event (maximum {:.6f} s, task {}), as in cut traces. '
+              'Dimemas does not draw it as Running, so BasicAnalysis inserted '
+              'the event type {} (value 0) at its start for the ideal '
+              'simulation.'.format(
+                  os.path.basename(trace), first_bursts['threads'],
+                  first_bursts['max_lost'], first_bursts['max_thread'][0] + 1,
+                  first_bursts['event_type']))
 
     # Create Dimemas configuration
     cfg_dir = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'cfgs')

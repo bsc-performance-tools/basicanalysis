@@ -258,7 +258,15 @@
   traces without hardware counters when they have kernel time or a Host time
   split. vLLM Width `rep0_full`: DRAM read bandwidth during kernels 75.24% at
   batch size 1 and 76.81% at batch size 256.
-
+- nsys2prv traces: the report no longer shows the Runtime Model (Application
+  Efficiency and the Hybrid levels), in the interactive views, the
+  printable report, and the Scaling view (Global and Parallel Efficiency
+  Analysis). Its Load Balance and Global Efficiency, computed over the
+  Host units and the devices together, conflicted with the Heterogeneous
+  Model, which is now the model of these reports. The values
+  are still written to `modelfactors.csv` (with a note in the standard
+  output) and to the static `efficiency_matplot` table. Extrae traces are
+  not affected.
 - GPU configurations are labelled as processes × GPUs per process
   (`4 × 1 GPU`) also in the standard output, the CSV files (column names of
   `talp_metrics.csv`, `device_hwc_metrics.csv`...), and the static plots, as
@@ -392,6 +400,41 @@
 
 ### Fixes
 
+- GPU traces: the Application level now takes the Host units and the
+  physical devices as units, with the streams of a device flattened, for
+  every trace source (Extrae MPI+GPU, Extrae GPU without MPI, nsys2prv) and
+  every option (`-m simple`/`hybrid`, `-pop-model classic`/`talp`). Only
+  Extrae MPI+GPU with the default options did it before: each GPU stream
+  was counted as a unit otherwise, so a GPU with several streams lowered
+  the Load Balance (vLLM, 1 host thread and 1 GPU with 4 streams: 32.97 %
+  instead of 82.43 %). The *Useful duration (total, average, maximum)* rows
+  of `rawdata.csv` now hold these values for GPU traces. Without the Host or
+  Device measures, Load Balance, Communication, Parallel and Global
+  Efficiency and Computation Scalability are Non-Avail instead of being
+  computed per stream. The Heterogeneous Model (Host and Device) does not
+  change.
+- GPU traces with no kernel time recorded on the devices (OpenACC traced
+  with an Extrae without the offload support): the Application-level and
+  Device factors are Non-Avail, with a warning, instead of a Load Balance of
+  50 % (the GPU counted as an idle unit) and a Device Parallel Efficiency of
+  0 %.
+- `-m simple` and `-pop-model classic` stopped with an error on nsys2prv
+  traces when drawing the efficiency plots (Non-Avail scalability factors);
+  the plots now draw the values that are not numbers as 0.
+- **Serialization Efficiency too low and Transfer Efficiency too high on
+  traces cut inside a computation phase.** Dimemas draws a computation burst
+  as Running only after the first event of the thread, so in a cut trace the
+  first burst of each process (up to its first MPI call) was missing from the
+  ideal useful time; Transfer Efficiency could exceed 100% (`Warning!`).
+  BasicAnalysis now inserts, in the `.dim` file, one event (value 0, a type
+  that is not in the trace) before that burst, only for the threads whose
+  time before their first event is Running in the measured trace (a trace
+  cut inside an MPI call is left as it is). The simulated execution time,
+  communications and other events do not change, and a warning names the
+  threads, the longest burst and the event type. TLAB, 4 MPI processes, cut
+  inside one iteration: Serialization 95.33% → 99.96%, Transfer `Warning!` →
+  97.62%. Complete Extrae traces are not changed. See the User Guide,
+  chapter 9, "Cut Traces and the Ideal Simulation".
 - **DRAM Read and Write Bandwidth of nsys2prv traces were too low**, the
   more so with short kernels. They were computed as
   `∫(DRAM × GR Active) / ∫GR Active`, but each 100 µs sample already reports
