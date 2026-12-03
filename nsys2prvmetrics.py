@@ -101,7 +101,7 @@ HWC_COUNTERS = (
 HWC_KEYS = tuple(key for key, _event, _label in HWC_COUNTERS)
 
 # Integrals that results saved by older versions may not have: without
-# them only the DRAM metrics are Non-Avail. (Before 26.11 the DRAM averages
+# them only the DRAM metrics are Non-Avail. (Before 26.12 the DRAM averages
 # used integrals multiplied by GR Active, which counted the partly idle
 # samples twice; those integrals are no longer computed.)
 HWC_DRAM_KEYS = ('dram_read_unweighted', 'dram_write_unweighted')
