@@ -56,7 +56,7 @@ traces, the bursts are painted with a gradient where zero is not painted
 (*Not Null Gradient Color*). The interval before the first CUDA event of a
 thread has no duration in Paraver, so it is not painted, although it is
 useful time. The host threads that call CUDA but are not Host units (see
-:ref:`nsys2prv-execution-units` and the *Host threads not analyzed* note)
+:ref:`nsys2prv-execution-units`; they are listed in the standard output)
 are also shown. The cfg is generated with
 ``cfgs/nsys2prv/generate_useful_duration_cfg.py``, which can also write a
 0/1 version with an analyzer to check it with paramedir.
