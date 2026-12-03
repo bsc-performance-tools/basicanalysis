@@ -2780,7 +2780,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
             color: #245887;
             cursor: pointer;
             font-family: inherit;
-            font-size: var(--metric-font-size, clamp(17px, 1.05vw, 19px));
+            font-size: var(--metric-font-size, clamp(15px, 0.9vw, 18px));
             font-weight: 700;
             font-variant-numeric: tabular-nums;
             transition:
@@ -2810,7 +2810,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
             padding-right: 24px;
         }}
         .device-hwc-analysis .device-hwc-indicators td:first-child {{
-            font-size: var(--metric-font-size, clamp(17px, 1.05vw, 19px));
+            font-size: var(--metric-font-size, clamp(15px, 0.9vw, 18px));
         }}
         </style>
 
@@ -7759,7 +7759,7 @@ def _build_interactive_report_document(workspace_html,
         :root {
             /* Same size for the metric names and their values in the
                efficiency and indicator tables (POP assessment captures). */
-            --metric-font-size: clamp(17px, 1.05vw, 19px);
+            --metric-font-size: clamp(15px, 0.9vw, 18px);
 
             --background: #f4f7fb;
             --surface: #ffffff;
@@ -8408,7 +8408,7 @@ def _build_interactive_report_document(workspace_html,
             cursor: pointer;
 
             font-family: inherit;
-            font-size: var(--metric-font-size, clamp(17px, 1.05vw, 19px));
+            font-size: var(--metric-font-size, clamp(15px, 0.9vw, 18px));
             font-weight: 700;
             font-variant-numeric: tabular-nums;
 
@@ -8474,7 +8474,7 @@ def _build_interactive_report_document(workspace_html,
             border-collapse: separate;
             border-spacing: 0;
             background: white;
-            font-size: var(--metric-font-size, clamp(17px, 1.05vw, 19px));
+            font-size: var(--metric-font-size, clamp(15px, 0.9vw, 18px));
         }
 
         .efficiency-table .metric-column-header {
@@ -8502,7 +8502,7 @@ def _build_interactive_report_document(workspace_html,
             color: #20344d;
             text-align: left;
 
-            font-size: var(--metric-font-size, clamp(17px, 1.05vw, 19px));
+            font-size: var(--metric-font-size, clamp(15px, 0.9vw, 18px));
             line-height: 1.35;
 
             box-shadow: 7px 0 10px -10px rgba(20, 38, 63, 0.55);

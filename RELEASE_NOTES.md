@@ -344,12 +344,13 @@
 
 - Larger efficiency values in the interactive report, so that the number
   fills the colored badge (asked by the POP assessment team, who use captures
-  of the report in their assessments). The metric names and their values now
-  have the same size (17-19 px, `--metric-font-size`) in the efficiency
-  tables, the Heterogeneous Model view (values were 12 px) and the GPU
-  counter indicators; before, the values were 14-17 px and the names
-  15-18 px. Badges with very long values (such as `17485.41%`) grow
-  slightly. The printable report does not change.
+  of the report in their assessments). The values now have the size of the
+  metric names (15-18 px, depending on the window width;
+  `--metric-font-size`) in the efficiency tables, the Heterogeneous Model
+  view and the GPU counter indicators; before, the values were 14-17 px,
+  and 12 px in the Heterogeneous Model view. Badges with very long values
+  (such as `17485.41%`) grow slightly. The printable report does not
+  change.
 - Label the columns of the static plots (efficiency tables, Speedup and
   Efficiency) with the trace identifier of the interactive report (`[T1]`,
   `[T2]`, ...), so that each trace can be referenced in papers and slides,
