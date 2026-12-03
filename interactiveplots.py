@@ -2768,7 +2768,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
            own), so that they are recognisable as clickable. */
         .device-hwc-indicator-value {{
             display: inline-flex;
-            width: 104px;
+            width: auto;
             min-width: 104px;
             height: 34px;
             padding: 0 8px;
@@ -2780,7 +2780,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
             color: #245887;
             cursor: pointer;
             font-family: inherit;
-            font-size: clamp(14px, 0.85vw, 17px);
+            font-size: var(--metric-font-size, clamp(17px, 1.05vw, 19px));
             font-weight: 700;
             font-variant-numeric: tabular-nums;
             transition:
@@ -2808,6 +2808,9 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         .device-hwc-analysis .device-hwc-indicators td:first-child {{
             text-align: left;
             padding-right: 24px;
+        }}
+        .device-hwc-analysis .device-hwc-indicators td:first-child {{
+            font-size: var(--metric-font-size, clamp(17px, 1.05vw, 19px));
         }}
         </style>
 
@@ -7754,6 +7757,10 @@ def _build_interactive_report_document(workspace_html,
         /* ================================================== */
 
         :root {
+            /* Same size for the metric names and their values in the
+               efficiency and indicator tables (POP assessment captures). */
+            --metric-font-size: clamp(17px, 1.05vw, 19px);
+
             --background: #f4f7fb;
             --surface: #ffffff;
             --surface-soft: #f8fafc;
@@ -8384,7 +8391,10 @@ def _build_interactive_report_document(workspace_html,
         .metric-value {
             display: inline-flex;
 
-            width: 104px;
+            /* The number fills most of the badge (larger than before,
+               asked by the POP assessment team for report captures);
+               the badge grows only for very long values. */
+            width: auto;
             min-width: 104px;
             height: 34px;
             padding: 0 8px;
@@ -8398,7 +8408,7 @@ def _build_interactive_report_document(workspace_html,
             cursor: pointer;
 
             font-family: inherit;
-            font-size: clamp(14px, 0.85vw, 17px);
+            font-size: var(--metric-font-size, clamp(17px, 1.05vw, 19px));
             font-weight: 700;
             font-variant-numeric: tabular-nums;
 
@@ -8464,7 +8474,7 @@ def _build_interactive_report_document(workspace_html,
             border-collapse: separate;
             border-spacing: 0;
             background: white;
-            font-size: clamp(15px, 0.9vw, 18px);
+            font-size: var(--metric-font-size, clamp(17px, 1.05vw, 19px));
         }
 
         .efficiency-table .metric-column-header {
@@ -8492,7 +8502,7 @@ def _build_interactive_report_document(workspace_html,
             color: #20344d;
             text-align: left;
 
-            font-size: clamp(15px, 0.9vw, 18px);
+            font-size: var(--metric-font-size, clamp(17px, 1.05vw, 19px));
             line-height: 1.35;
 
             box-shadow: 7px 0 10px -10px rgba(20, 38, 63, 0.55);
@@ -9168,13 +9178,12 @@ def _build_interactive_report_document(workspace_html,
         }
 
         .execution-domains-analysis .metric-value-cell {
-            min-width: 88px;
+            min-width: 104px;
         }
 
         .execution-domains-analysis .metric-value {
-            min-width: 66px;
-            padding: 4px 6px;
-            font-size: 12px;
+            min-width: 96px;
+            padding: 0 8px;
         }
 
         .execution-domains-analysis .metric-table-card {
