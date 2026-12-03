@@ -171,6 +171,8 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
             "device_hwc_factors": create_device_hwc_factors(raw_data, trace_list),
             "device_work_factors": gpuassessment.create_device_work_factors(
                 raw_data, trace_list, scaling_info),
+            "work_ratio_factors": gpuassessment.create_work_ratio_factors(
+                raw_data, trace_list, scaling_info),
             "kernel_pct_factors": gpuassessment.create_kernel_pct_factors(
                 raw_data, trace_list),
             "host_calls_factors": gpuassessment.create_host_calls_factors(

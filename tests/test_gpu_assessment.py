@@ -170,6 +170,60 @@ class DeviceWorkTest(unittest.TestCase):
         self.assertFalse(has_metrics(factors, ['p4', 'p8']))
 
 
+class WorkRatioTest(unittest.TestCase):
+    """Work ratios of the report (I / I_ref), read against the workload."""
+
+    def test_ratios_and_workload_row(self):
+        scaling = FakeScaling('workload', {'b1': 1.0, 'b256': 256.0})
+        factors = gpuassessment.create_work_ratio_factors(
+            DeviceWorkTest.RAW, ['b1', 'b256'], scaling)
+        self.assertEqual(list(factors), list(gpuassessment.mod_work_ratio_doc))
+        self.assertAlmostEqual(factors['dev_workload_ratio']['b256'], 256.0)
+        self.assertAlmostEqual(factors['dev_kernel_time_ratio']['b256'], 8.0)
+        self.assertAlmostEqual(factors['dev_tensor_ratio']['b256'], 128.0)
+        self.assertAlmostEqual(factors['dev_dram_read_ratio']['b256'], 8.0)
+        self.assertAlmostEqual(factors['dev_dram_write_ratio']['b256'], 128.0)
+        self.assertAlmostEqual(factors['dev_tensor_ratio']['b1'], 1.0)
+        self.assertEqual(factors['dev_sm_issue_ratio']['b256'], 'Non-Avail')
+        # Same information as the scalabilities: workload / ratio.
+        work = create_device_work_factors(
+            DeviceWorkTest.RAW, ['b1', 'b256'], scaling)
+        for ratio_key, scale_key in (
+                ('dev_tensor_ratio', 'dev_tensor_work_scale'),
+                ('dev_dram_read_ratio', 'dev_dram_read_scale'),
+                ('dev_dram_write_ratio', 'dev_dram_write_scale')):
+            self.assertAlmostEqual(
+                100.0 * 256.0 / factors[ratio_key]['b256'],
+                work[scale_key]['b256'])
+
+    def test_strong_scaling_expects_the_same_work(self):
+        factors = gpuassessment.create_work_ratio_factors(
+            DeviceWorkTest.RAW, ['b1', 'b256'], FakeScaling('strong'))
+        self.assertAlmostEqual(factors['dev_workload_ratio']['b256'], 1.0)
+
+    def test_single_trace_has_no_ratios(self):
+        factors = gpuassessment.create_work_ratio_factors(
+            DeviceWorkTest.RAW, ['b1'], FakeScaling('strong'))
+        self.assertFalse(gpuassessment.has_metrics(factors, ['b1']))
+
+    def test_cpu_traces_have_no_ratios(self):
+        raw = _raw({'p4': {'count_devices': 0}, 'p8': {'count_devices': 0}})
+        factors = gpuassessment.create_work_ratio_factors(
+            raw, ['p4', 'p8'], FakeScaling('strong'))
+        self.assertFalse(gpuassessment.has_metrics(factors, ['p4', 'p8']))
+
+    def test_format(self):
+        fmt = gpuassessment.format_ratio
+        self.assertEqual(fmt(256.0), '256\u00d7')
+        self.assertEqual(fmt(98.94), '98.9\u00d7')
+        self.assertEqual(fmt(7.123), '7.12\u00d7')
+        self.assertEqual(fmt(1.0), '1.00\u00d7')
+        self.assertEqual(fmt(0.5123), '0.512\u00d7')
+        self.assertEqual(
+            gpuassessment.format_value('dev_dram_read_ratio', 26.04),
+            '26.0\u00d7')
+
+
 class SmIssueWorkTest(unittest.TestCase):
 
     def test_sm_issue_work_scalability(self):

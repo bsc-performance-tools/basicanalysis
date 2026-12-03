@@ -253,6 +253,17 @@
   bandwidth, and SM issue activity during the kernels; also on the standard
   output and in `device_kernel_time_metrics.csv`), and **Microarchitectural
   Resource Utilization** (the averages while the GPU is active, as before).
+  In the report, each table answers one question, with a **Read:** line on
+  how to read it, and holds one kind of quantity: **How much more work than
+  the reference?** (work ratios, shown as 26.0x the reference, next to a
+  Workload row, as the "scaled counts" of the POP assessments), **How
+  intensely do the kernels use the GPU units?** (% of cycles for instructions
+  issued and Tensor Cores, % of peak bandwidth for DRAM read and write, during
+  kernels and while the GPU is active), **Is the GPU kept busy?** (kernel time,
+  GPU Active, Achieved Occupancy, clock), **Do the SMs issue instructions while
+  the GPU is active?** (SM Utilization Efficiency) and **Where do the Host
+  units spend their time?** (Host time split). The CSV files and the standard
+  output keep the scalabilities and the groups by base.
   The SM table, after them, is titled **SM Utilization Efficiency**, with a
   clearer explanation of SM Issue Efficiency. The Device work table (now Scaling
   Work) and the **Host time split** move from the Heterogeneous Model view to

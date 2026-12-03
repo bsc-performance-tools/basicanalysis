@@ -318,16 +318,20 @@ class HwcOutputTests(unittest.TestCase):
         self.assertIn('46.43%', html)
 
     def test_complementary_metrics_layout(self):
-        """Order decided with the POP assessment team (2026-11-30):
-        Scaling Work, Percentages over Kernel Time, Microarchitectural
-        Resource Utilization, SM Utilization Efficiency, Host time split
+        """One question per table, each table with one kind of quantity:
+        work ratios (x reference), use of the GPU units (%, compute and
+        memory), GPU activity, SM Utilization Efficiency, Host time split
         last."""
         from interactiveplots import (_build_device_hwc_section,
                                       _build_execution_domains_section)
         metrics_result = {
             'device_hwc_factors': self.factors,
             'device_work_factors': {'dev_kernel_time': {'b1': 1.76}},
-            'kernel_pct_factors': {'dev_dram_read_kernel_pct': {'b1': 75.2}},
+            'work_ratio_factors': {
+                'dev_workload_ratio': {'b1': 1.0},
+                'dev_dram_read_ratio': {'b1': 1.0}},
+            'kernel_pct_factors': {'dev_dram_read_kernel_pct': {'b1': 75.2},
+                                   'dev_tensor_kernel_pct': {'b1': 2.13}},
             'host_calls_factors': {'host_time_framework': {'b1': 86.2}},
         }
         html = _build_device_hwc_section(
@@ -335,22 +339,39 @@ class HwcOutputTests(unittest.TestCase):
         # The headings are also named in the Metric Details data and in
         # "How to read this view": look only at the blocks after them.
         body = html[html.index('</details>'):]
-        headings = ['>Scaling Work<', '>Percentages over Kernel Time<',
-                    'Microarchitectural Resource',
-                    'SM Utilization Efficiency', '>Host time split<']
+        headings = ['>How much more work than the reference?<',
+                    '>How intensely do the kernels use the GPU units?<',
+                    '>Is the GPU kept busy?<',
+                    '>Do the SMs issue instructions while the GPU is active?<',
+                    '>Where do the Host units spend their time?<']
         positions = [body.index(text) for text in headings]
         self.assertEqual(positions, sorted(positions))
+        self.assertEqual(body.count('<strong>Read:</strong>'), 5)
+        self.assertIn('1.00\u00d7', html)
         self.assertIn('75.20%', html)
         self.assertNotIn('>GPU Hardware Counters<', html)
-        # The moved indicators open the Metric Details of this view.
+        self.assertNotIn('>Scaling Work<', body)
+        self.assertNotIn('Microarchitectural Resource', body)
+        # The use table has the two bases of each unit, compute before
+        # memory; the ratio table has only ratios.
+        use = body[body.index('>How intensely'):body.index('>Is the GPU kept')]
+        rows = [use.index(key) for key in (
+            "'dev_tensor_kernel_pct'", "'dev_hwc_tensor_activity'",
+            "'dev_dram_read_kernel_pct'", "'dev_hwc_dram_read'")]
+        self.assertEqual(rows, sorted(rows))
+        self.assertLess(use.index('>Memory: DRAM read'), rows[2])
+        ratios = body[body.index('>How much more'):body.index('>How intensely')]
+        self.assertIn("'dev_dram_read_ratio'", ratios)
+        self.assertNotIn('%', ratios.split('</thead>')[1])
+        # The values open the Metric Details of this view.
         self.assertIn("selectMetricCell(this, 'device-hwc', "
                       "'dev_dram_read_kernel_pct'", html)
-        self.assertIn('"dev_dram_read_kernel_pct"', html)
+        self.assertIn('"dev_dram_read_ratio"', html)
 
-        # They are no longer in the Heterogeneous Model view.
+        # They are not in the Heterogeneous Model view.
         execution_html = _build_execution_domains_section(
             [], [], {}, {}, ['b1'], ['T1'], '', metrics_result=metrics_result)
-        self.assertNotIn('Scaling Work', execution_html)
+        self.assertNotIn('How much more work', execution_html)
         self.assertNotIn('Host time split', execution_html)
 
     def test_view_without_counter_samples(self):
@@ -365,11 +386,14 @@ class HwcOutputTests(unittest.TestCase):
         self.assertFalse(_has_complementary_metrics({}, ['b1']))
         html = _build_device_hwc_section(
             metrics_result, ['b1'], ['T1'], trace_header_note='')
-        self.assertIn('>Scaling Work<', html)
-        self.assertIn('>Host time split<', html)
-        # No SM table, resource table or diagnostic path without counters.
+        self.assertIn('>Is the GPU kept busy?<', html)
+        self.assertIn('>Where do the Host units spend their time?<', html)
+        # No SM table, use table or diagnostic path without counters
+        # (the questions are also listed in "How to read this view").
+        body = html[html.index('</details>'):]
         self.assertNotIn('data-export-name="device-hwc"', html)
-        self.assertNotIn('Microarchitectural Resource\n', html)
+        self.assertNotIn('>How intensely', body)
+        self.assertNotIn('>Do the SMs issue', body)
         self.assertNotIn('device-hwc-patterns', html)
         self.assertNotIn('efficiency-scale-panel', html)
 

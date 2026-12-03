@@ -43,6 +43,27 @@ kept, each for its own question, in a **Complementary Metrics** view
    only listed in the standard output (the Useful Duration cfg of
    *Validate in Paraver* still shows every thread that calls CUDA).
 
+2026-12-03, after the review of the definitions: in the report, the counters
+are grouped by **type** instead of by base, one table per type, because the
+integral of a compute counter is time with the unit active and that of a DRAM
+counter is bytes, and mixed in one table their rows read alike. Tables:
+*Kernel Time and GPU Activity* (kernel time, Device Computation scalability
+not scaled, GPU Active, Achieved Occupancy, GPC clock), *Compute* (SM issue,
+Tensor Core) and *Memory* (DRAM read, write), each counter with three rows
+(scalability, during kernels, while the GPU is active). The three bases and
+the CSV files are unchanged. To tell Jesús (it changes the layout agreed on
+2026-11-30).
+
+Same day, second step (the tables were still hard to read): one question
+per table, each with one kind of quantity and a "Read:" line. The work
+scalabilities are shown as work ratios I / I_ref (26.0x, Jesús's "scaled
+counts") next to a Workload row (the multiplier of the Device Computation
+Scalability), so that the meaning (amortized or not) is read directly; the
+scalabilities stay in the CSV files and the standard output. Questions: How
+much more work than the reference? / How intensely do the kernels use the
+GPU units? / Is the GPU kept busy? / Do the SMs issue instructions while the
+GPU is active? / Where do the Host units spend their time?
+
 Implemented on ``feature/gpu-assessment-metrics`` (2026-12-01, see the
 release notes). Also from the meeting, not done yet: the hybrid approach
 must not interfere with the heterogeneous model (compute only the model

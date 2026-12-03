@@ -2852,9 +2852,9 @@ metrics and with knowledge of the application.
 ``GPU Active`` measures the average fraction of the execution during which
 the Graphics/Compute Engine is active across the devices with sampled
 hardware counters. It is an activity indicator rather than an efficiency
-metric. Unlike the other indicators of the Microarchitectural Resource
-Utilization table, which are averages while the GPU is active, it is
-averaged over the execution time.
+metric. Unlike the averages while the GPU is active (the rows *While the GPU
+is active* of the table *How intensely do the kernels use the GPU units?* of
+the report), it is averaged over the execution time.
 
 It can be compared with the fraction of the execution covered by GPU kernels
 as a consistency check between the sampled hardware counters and the
@@ -3182,6 +3182,28 @@ three different bases, each answering a different question:
      - integral / GR Active integral
      - How are the GPU resources used while the GPU is active?
 
+In the report, each table answers one question and holds one kind of
+quantity (see :ref:`complementary-metrics-view`):
+
+* **How much more work than the reference?** The **work ratios**
+  :math:`I / I_{ref}` (and :math:`G / G_{ref}` for the kernel time), shown
+  as 26.0×, next to the **Workload** row :math:`W / W_{ref}` (the workload
+  ratio, the device ratio with weak scaling, or 1 with strong scaling).
+  They carry the same information as the scalabilities: scalability =
+  workload ratio / work ratio. For the DRAM counters, the ratio is the ratio of the bytes; for
+  the compute counters, of the time with the unit active. The ratios are
+  valid only when all the executions ran on the same GPU model.
+* **How intensely do the kernels use the GPU units?** For each unit, in % of
+  its cycles (instructions issued, Tensor Cores active) or of the peak DRAM
+  bandwidth (read, write), the average during the kernels and while the GPU
+  is active.
+* **Is the GPU kept busy?** Kernel time, GPU Active, Achieved Occupancy and
+  GPC Clock.
+
+The CSV files and the standard output keep the three groups by base
+(scalabilities, percentages over kernel time, averages while the GPU is
+active).
+
 The three are related: the average over the whole execution
 (:math:`I_X / T`) is the average while the GPU is active multiplied by GPU
 Active; the average over kernel time is close to the average while the GPU
@@ -3222,9 +3244,9 @@ The counter scalabilities need two or more traces with GPU hardware counters
 (*nsys2prv* traces with GPU metrics). As the Device Computation Scalability,
 100% means that the work grows exactly as the workload; below 100% the
 execution needs more of that work per unit of workload than the reference,
-and above 100% less. POP assessments sometimes report the plain ratio of the
-counts, :math:`I_X / I_{X,ref}`; it is the workload ratio divided by the
-scalability. Comparing them with the Device Computation Scalability shows
+and above 100% less. The plain ratio of the counts,
+:math:`I_X / I_{X,ref}`, shown in the report as the work ratio, is the
+workload ratio divided by the scalability. Comparing them with the Device Computation Scalability shows
 whether a change of the kernel time comes with a change of the work (more
 operations or memory traffic per unit of workload) or of the rate at which
 the kernels execute it.

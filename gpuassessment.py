@@ -98,6 +98,26 @@ DEVICE_WORK_INTEGRALS = OrderedDict([
     ('dev_sm_issue_work_scale', 'hwc_sm_issue_int'),
 ])
 
+# Work ratios for the report (I / I_ref, as the "scaled counts" of the POP
+# assessments): how many times the work of the reference each execution does,
+# read against the expected ratio (the workload ratio). Not in the CSV files
+# nor the standard output, which keep the scalabilities.
+mod_work_ratio_doc = OrderedDict([
+    ('dev_workload_ratio', 'Workload'),
+    ('dev_kernel_time_ratio', 'Kernel time'),
+    ('dev_sm_issue_ratio', 'Instructions issued'),
+    ('dev_tensor_ratio', 'Tensor Core active time'),
+    ('dev_dram_read_ratio', 'DRAM bytes read'),
+    ('dev_dram_write_ratio', 'DRAM bytes written'),
+])
+
+WORK_RATIO_INTEGRALS = OrderedDict([
+    ('dev_sm_issue_ratio', 'hwc_sm_issue_int'),
+    ('dev_tensor_ratio', 'hwc_tensor_active_int'),
+    ('dev_dram_read_ratio', 'hwc_dram_read_unweighted_int'),
+    ('dev_dram_write_ratio', 'hwc_dram_write_unweighted_int'),
+])
+
 # Average of each counter during the kernels (counter integral / kernel time).
 mod_kernel_pct_doc = OrderedDict([
     ('dev_tensor_kernel_pct', 'Tensor Core activity during kernels'),
@@ -245,6 +265,70 @@ def create_device_work_factors(raw_data, trace_list, scaling_info):
     return factors
 
 
+def create_work_ratio_factors(raw_data, trace_list, scaling_info):
+    """Work ratios of the report: {metric key: {trace: I / I_ref}}.
+
+    The workload row is the expected ratio, the multiplier of the Device
+    Computation Scalability (workload ratio, device ratio with weak scaling,
+    1 with strong scaling), so each scalability = workload / ratio. Only with
+    more than one trace.
+    """
+    factors = OrderedDict(
+        (key, {trace: 'Non-Avail' for trace in trace_list})
+        for key in mod_work_ratio_doc
+    )
+    if len(trace_list) < 2:
+        return factors
+
+    reference = trace_list[0]
+    devices_ref = _number(_raw(raw_data, 'count_devices', reference))
+    kernel_ref = _number(_raw(raw_data, 'useful_device', reference))
+    for trace in trace_list:
+        devices = _number(_raw(raw_data, 'count_devices', trace))
+        kernel_time = _number(_raw(raw_data, 'useful_device', trace))
+        if not devices or not devices_ref or kernel_time is None:
+            continue
+        try:
+            work_ratio = scaling_info.work_ratio(
+                trace, devices / devices_ref, domain='device')
+        except (AttributeError, TypeError, ZeroDivisionError, KeyError):
+            work_ratio = 1.0
+        factors['dev_workload_ratio'][trace] = work_ratio
+        if kernel_ref:
+            factors['dev_kernel_time_ratio'][trace] = kernel_time / kernel_ref
+        for key, integral_key in WORK_RATIO_INTEGRALS.items():
+            integral = _number(_raw(raw_data, integral_key, trace))
+            integral_ref = _number(_raw(raw_data, integral_key, reference))
+            if integral is None or integral_ref is None:
+                continue
+            factors[key][trace] = (integral / integral_ref
+                                   if integral_ref > 0 else 'NaN')
+
+    # Without any counter or kernel ratio, the workload row alone says
+    # nothing: leave the table empty.
+    if not any(factors[key][trace] not in UNAVAILABLE
+               for key in factors if key != 'dev_workload_ratio'
+               for trace in trace_list):
+        for trace in trace_list:
+            factors['dev_workload_ratio'][trace] = 'Non-Avail'
+    return factors
+
+
+def format_ratio(value):
+    """Text of a work ratio: 3 significant digits and x (256x, 26.0x,
+    7.12x, 0.512x)."""
+    number = _number(value)
+    if number is None:
+        return '{}'.format(value)
+    if number >= 100:
+        return '{0:.0f}\u00d7'.format(number)
+    if number >= 10:
+        return '{0:.1f}\u00d7'.format(number)
+    if number >= 1:
+        return '{0:.2f}\u00d7'.format(number)
+    return '{0:.3g}\u00d7'.format(number)
+
+
 def create_kernel_pct_factors(raw_data, trace_list):
     """Percentages over kernel time: {metric key: {trace: %}}.
 
@@ -313,6 +397,8 @@ def format_value(key, value):
         return '{}'.format(value)
     if key == 'dev_kernel_time':
         return '{0:.3f}'.format(number)
+    if key in mod_work_ratio_doc:
+        return format_ratio(number)
     return '{0:.2f}%'.format(number)
 
 

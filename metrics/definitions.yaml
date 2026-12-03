@@ -27,6 +27,9 @@ sources:
   basicanalysis_gpu_assessment:
     title: BasicAnalysis GPU Assessment Metrics (Device work and Host time split)
     kind: internal
+  pop_gpu_assessments:
+    title: POP assessments of GPU applications (work ratios reported as scaled counts)
+    kind: external
 metrics:
   global_eff:
     name: Global Efficiency
@@ -1830,9 +1833,9 @@ metrics:
     interpretation:
       reading: >
         This is an activity indicator rather than a measure of GPU
-        efficiency. Unlike the other indicators of the Microarchitectural
-        Resource Utilization table, which are averages while the GPU is
-        active, it is averaged over the execution time. Compare it with the fraction of execution time covered
+        efficiency. Unlike the "While the GPU is active" rows of the table
+        "How intensely do the kernels use the GPU units?", it is averaged
+        over the execution time. Compare it with the fraction of execution time covered
         by GPU kernels as a consistency check. GPU idle periods and their
         impact on application performance are assessed with the Device
         metrics of the Heterogeneous Model.
@@ -2187,7 +2190,7 @@ metrics:
         100% means that the Tensor Core work grows exactly as the workload.
         Below 100% the execution needs more Tensor Core work per unit of
         workload than the reference; above 100%, less. The plain ratio of
-        the Tensor Core work (I / I_ref, as in the POP assessments) is the
+        the Tensor Core work (I / I_ref) is the
         workload ratio divided by this value. The counter is a percentage
         of the cycles, so executions with different clocks or GPU models
         are not compared exactly (compare the GPC Clock).
@@ -2201,6 +2204,7 @@ metrics:
     children: []
     sources:
       - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
 
   dev_dram_read_scale:
     name: DRAM Read Volume Scalability
@@ -2227,7 +2231,7 @@ metrics:
         100% means that the data read from DRAM grows exactly as the workload.
         Below 100% the execution needs more data read from DRAM per unit of
         workload than the reference; above 100%, less. The plain ratio of
-        the data read from DRAM (I / I_ref, as in the POP assessments) is the
+        the data read from DRAM (I / I_ref) is the
         workload ratio divided by this value.
       low: >
         The execution reads more data per unit of workload than the reference.
@@ -2239,6 +2243,7 @@ metrics:
     children: []
     sources:
       - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
 
   dev_dram_write_scale:
     name: DRAM Write Volume Scalability
@@ -2265,7 +2270,7 @@ metrics:
         100% means that the data written to DRAM grows exactly as the workload.
         Below 100% the execution needs more data written to DRAM per unit of
         workload than the reference; above 100%, less. The plain ratio of
-        the data written to DRAM (I / I_ref, as in the POP assessments) is the
+        the data written to DRAM (I / I_ref) is the
         workload ratio divided by this value.
       low: >
         The execution writes more data per unit of workload than the reference.
@@ -2277,6 +2282,7 @@ metrics:
     children: []
     sources:
       - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
 
   dev_sm_issue_work_scale:
     name: SM Issue Work Scalability
@@ -2316,6 +2322,223 @@ metrics:
     children: []
     sources:
       - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_workload_ratio:
+    name: Workload Ratio
+    short_name: Workload
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >
+      Expected ratio of the work of the execution to the reference: the workload
+      ratio given with --workload for the Device domain, the device ratio with
+      weak scaling, or 1 with strong scaling (the same work on more resources).
+      It is the multiplier of the Device Computation Scalability and the row the
+      other work ratios are compared with.
+    formula:
+      text: Workload ratio = W / W_ref
+      latex: \mathrm{Workload~ratio} = \frac{W}{W_{ref}}
+      variables:
+        W: >
+          Workload of the execution (--workload), its devices with weak scaling, or that of the reference with strong scaling.
+    interpretation:
+      reading: >
+        The reference of the table: a work ratio equal to it grows as the workload.
+      low: >
+        The execution has less workload than the reference.
+      high: >
+        The execution has more workload than the reference.
+    next_steps:
+      - Read the other rows of the table against this one.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_time_ratio:
+    name: Kernel Time Ratio
+    short_name: Kernel time ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >
+      Kernel time of the execution divided by the kernel time of the reference,
+      both added over the devices: how many times the kernel time of the
+      reference the execution spends.
+    formula:
+      text: Kernel time ratio = G / G_ref
+      latex: \mathrm{Kernel~time~ratio} = \frac{G}{G_{ref}}
+      variables:
+        G: >
+          Kernel time of all the devices (the Device useful time).
+    interpretation:
+      reading: >
+        Compare it with the Workload row: equal means that the work grows as
+        the workload; lower, that each unit of workload needs less of it than
+        in the reference (the work is amortized); higher, that it needs more.
+        The Device Computation Scalability is the workload ratio divided by
+        this ratio.
+      low: >
+        The kernels take less time per unit of workload than in the reference.
+      high: >
+        The kernels take more time per unit of workload than in the reference.
+    next_steps:
+      - Compare it with the ratios of the instructions issued and of the DRAM bytes to see which work grows with the kernel time.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_sm_issue_ratio:
+    name: Instructions Issued Ratio
+    short_name: Instructions ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >
+      Ratio of the instructions issued by the SMs in the execution to the reference, from the
+      SM Issue counter integrated over the trace and added over the
+      devices: how many times the work of the reference the execution does.
+      The workload ratio divided by this ratio is the corresponding work
+      scalability.
+    formula:
+      text: Instructions ratio = I / I_ref
+      latex: \mathrm{Ratio} = \frac{I}{I_{ref}}
+      variables:
+        I: >
+          Integral of the SM Issue counter over the trace, added over the devices;
+          proportional to the instructions issued (at the same clock).
+    interpretation:
+      reading: >
+        Compare it with the Workload row: equal means that the work grows as
+        the workload; lower, that each unit of workload needs less of it than
+        in the reference (the work is amortized); higher, that it needs more.
+        The counters are percentages of the peak (cycles or bandwidth), so the
+        ratio is a ratio of work only when all the executions ran on the same
+        GPU model (and, for the cycle counters, at the same clock).
+      low: >
+        Below the Workload row: the execution needs less of this work per unit of workload than the reference.
+      high: >
+        Above the Workload row: the execution needs more of this work per unit of workload than the reference.
+    next_steps:
+      - "Compare the ratios of the table between them; for example, DRAM bytes that grow less than the Tensor Core time mean that the data is reused (larger batches)."
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_tensor_ratio:
+    name: Tensor Core Active Time Ratio
+    short_name: Tensor time ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >
+      Ratio of the time with the Tensor Core pipes active in the execution to the reference, from the
+      Tensor Active counter integrated over the trace and added over the
+      devices: how many times the work of the reference the execution does.
+      The workload ratio divided by this ratio is the corresponding work
+      scalability.
+    formula:
+      text: Tensor time ratio = I / I_ref
+      latex: \mathrm{Ratio} = \frac{I}{I_{ref}}
+      variables:
+        I: >
+          Integral of the Tensor Active counter over the trace, added over the devices;
+          the time with the Tensor Core pipes active, proportional to their active cycles at the same clock (not to the operations).
+    interpretation:
+      reading: >
+        Compare it with the Workload row: equal means that the work grows as
+        the workload; lower, that each unit of workload needs less of it than
+        in the reference (the work is amortized); higher, that it needs more.
+        The counters are percentages of the peak (cycles or bandwidth), so the
+        ratio is a ratio of work only when all the executions ran on the same
+        GPU model (and, for the cycle counters, at the same clock).
+      low: >
+        Below the Workload row: the execution needs less of this work per unit of workload than the reference.
+      high: >
+        Above the Workload row: the execution needs more of this work per unit of workload than the reference.
+    next_steps:
+      - "Compare the ratios of the table between them; for example, DRAM bytes that grow less than the Tensor Core time mean that the data is reused (larger batches)."
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_dram_read_ratio:
+    name: DRAM Bytes Read Ratio
+    short_name: DRAM read ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >
+      Ratio of the bytes read from DRAM by the devices in the execution to the reference, from the
+      DRAM Read Bandwidth counter integrated over the trace and added over the
+      devices: how many times the work of the reference the execution does.
+      The workload ratio divided by this ratio is the corresponding work
+      scalability.
+    formula:
+      text: DRAM read ratio = I / I_ref
+      latex: \mathrm{Ratio} = \frac{I}{I_{ref}}
+      variables:
+        I: >
+          Integral of the DRAM Read Bandwidth counter over the trace, added over the devices;
+          proportional to the bytes read from DRAM (the integral of the bandwidth in % of the peak).
+    interpretation:
+      reading: >
+        Compare it with the Workload row: equal means that the work grows as
+        the workload; lower, that each unit of workload needs less of it than
+        in the reference (the work is amortized); higher, that it needs more.
+        The counters are percentages of the peak (cycles or bandwidth), so the
+        ratio is a ratio of work only when all the executions ran on the same
+        GPU model (and, for the cycle counters, at the same clock).
+      low: >
+        Below the Workload row: the execution needs less of this work per unit of workload than the reference.
+      high: >
+        Above the Workload row: the execution needs more of this work per unit of workload than the reference.
+    next_steps:
+      - "Compare the ratios of the table between them; for example, DRAM bytes that grow less than the Tensor Core time mean that the data is reused (larger batches)."
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_dram_write_ratio:
+    name: DRAM Bytes Written Ratio
+    short_name: DRAM write ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >
+      Ratio of the bytes written to DRAM by the devices in the execution to the reference, from the
+      DRAM Write Bandwidth counter integrated over the trace and added over the
+      devices: how many times the work of the reference the execution does.
+      The workload ratio divided by this ratio is the corresponding work
+      scalability.
+    formula:
+      text: DRAM write ratio = I / I_ref
+      latex: \mathrm{Ratio} = \frac{I}{I_{ref}}
+      variables:
+        I: >
+          Integral of the DRAM Write Bandwidth counter over the trace, added over the devices;
+          proportional to the bytes written to DRAM (the integral of the bandwidth in % of the peak).
+    interpretation:
+      reading: >
+        Compare it with the Workload row: equal means that the work grows as
+        the workload; lower, that each unit of workload needs less of it than
+        in the reference (the work is amortized); higher, that it needs more.
+        The counters are percentages of the peak (cycles or bandwidth), so the
+        ratio is a ratio of work only when all the executions ran on the same
+        GPU model (and, for the cycle counters, at the same clock).
+      low: >
+        Below the Workload row: the execution needs less of this work per unit of workload than the reference.
+      high: >
+        Above the Workload row: the execution needs more of this work per unit of workload than the reference.
+    next_steps:
+      - "Compare the ratios of the table between them; for example, DRAM bytes that grow less than the Tensor Core time mean that the data is reused (larger batches)."
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
 
   dev_tensor_kernel_pct:
     name: Tensor Core Activity during Kernels
@@ -2341,7 +2564,7 @@ metrics:
     interpretation:
       reading: >
         Fraction of the kernel time in which the Tensor Cores work. It differs from the average while the GPU is active
-        (Microarchitectural Resource Utilization) when GR Active and the
+        (row "While the GPU is active") when GR Active and the
         kernel events do not cover the same time, and from the average over
         the whole execution by the share of the time with kernels.
       low: >
@@ -2385,7 +2608,7 @@ metrics:
     interpretation:
       reading: >
         Read bandwidth that the kernels use while they run. It differs from the average while the GPU is active
-        (Microarchitectural Resource Utilization) when GR Active and the
+        (row "While the GPU is active") when GR Active and the
         kernel events do not cover the same time, and from the average over
         the whole execution by the share of the time with kernels.
       low: >
@@ -2429,7 +2652,7 @@ metrics:
     interpretation:
       reading: >
         Write bandwidth that the kernels use while they run. It differs from the average while the GPU is active
-        (Microarchitectural Resource Utilization) when GR Active and the
+        (row "While the GPU is active") when GR Active and the
         kernel events do not cover the same time, and from the average over
         the whole execution by the share of the time with kernels.
       low: >
@@ -2473,7 +2696,7 @@ metrics:
     interpretation:
       reading: >
         Instruction issue of the SMs while the kernels run. It differs from the average while the GPU is active
-        (Microarchitectural Resource Utilization) when GR Active and the
+        (row "While the GPU is active") when GR Active and the
         kernel events do not cover the same time, and from the average over
         the whole execution by the share of the time with kernels.
       low: >
