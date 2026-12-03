@@ -28,6 +28,54 @@ Simulation-derived metrics are also unavailable when *Dimemas* is not
 installed, when the required simulation cannot be completed, or when
 simulation is explicitly disabled with the ``--skip-simulation`` option.
 
+.. _cut-traces-simulation:
+
+Cut Traces and the Ideal Simulation
+-----------------------------------
+
+*Dimemas* writes a computation burst of a thread as Running in the simulated
+trace only after that thread has processed its first event (other than the
+idle markers that *prv2dim* writes at the start of each process). The bursts
+before that event are simulated, so the ideal execution time is correct, but
+no state is written for them. Serialization Efficiency takes the useful
+computation of the ideal execution from the Running state of the simulated
+trace, so these bursts would be missing.
+
+In a complete *Extrae* trace this does not happen: every thread has events
+(hardware counters) at its start. In a trace cut inside a computation phase
+(for example, one iteration selected in Paraver), every process starts with a
+long burst before its first event. Without a correction, Serialization
+Efficiency is too low and Transfer Efficiency too high, and it can exceed 100%
+(reported as ``Warning!``).
+
+BasicAnalysis therefore checks the *Dimemas* trace (``.dim``) written by
+*prv2dim* and the measured trace. *prv2dim* writes every interval outside MPI
+as a computation burst, whatever its state; the measured trace decides
+whether the time before the first event is computation. A trace cut inside an
+MPI call starts with the rest of that call, and a thread can start in another
+state: these threads are left as they are (that time is not useful
+computation, and their first event makes *Dimemas* draw what follows). For
+each thread whose time before its first event is mostly Running in the
+measured trace, BasicAnalysis inserts one event, with value 0 and an event type that is not in the trace
+and that *Dimemas* does not treat in a special way, just before that first
+burst. In *Dimemas*, this event only marks that the thread has started: the
+simulated execution time, the communications, and the other events do not
+change, and the first bursts are drawn as Running. The standard output prints
+a warning with the number of threads, the longest burst, and the event type
+used. When no thread is affected, the ``.dim`` file is not changed.
+
+Example: TLAB with 4 MPI processes, a 95.8 s cut inside one iteration whose
+first bursts last 0.19 to 4.33 s. Without the correction, Serialization
+Efficiency was 95.33% and Transfer Efficiency 102.37% (``Warning!``). With
+it, they are 99.96% and 97.62%, which agrees with the ideal-network speedup
+:math:`T_{ideal}/T` computed independently of the first burst.
+
+A cut is still best started at an instant when every process is inside a
+blocking MPI call, for example inside a synchronizing collective such as
+``MPI_Allreduce``. A cut inside a non-blocking call (``MPI_Isend``,
+``MPI_Irecv``...) separates a request from its completion, and *prv2dim* warns
+about unmatched communications.
+
 .. _simulated-traces-limitations:
 
 Traces Simulated with Dimemas

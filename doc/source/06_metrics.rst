@@ -303,6 +303,10 @@ the measured and idealized execution times:
 
 where :math:`T` is the measured application execution time.
 
+For traces cut inside a computation phase, BasicAnalysis makes *Dimemas* draw
+the first computation burst of each process, so that the ideal useful time
+includes it (see :ref:`cut-traces-simulation`).
+
 A lower Transfer Efficiency indicates increasing communication-transfer cost
 relative to the idealized execution.
 

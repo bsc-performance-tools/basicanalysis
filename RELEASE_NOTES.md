@@ -358,6 +358,20 @@
 
 ### Fixes
 
+- **Serialization Efficiency too low and Transfer Efficiency too high on
+  traces cut inside a computation phase.** Dimemas draws a computation burst
+  as Running only after the first event of the thread, so in a cut trace the
+  first burst of each process (up to its first MPI call) was missing from the
+  ideal useful time; Transfer Efficiency could exceed 100% (`Warning!`).
+  BasicAnalysis now inserts, in the `.dim` file, one event (value 0, a type
+  that is not in the trace) before that burst, only for the threads whose
+  time before their first event is Running in the measured trace (a trace
+  cut inside an MPI call is left as it is). The simulated execution time,
+  communications and other events do not change, and a warning names the
+  threads, the longest burst and the event type. TLAB, 4 MPI processes, cut
+  inside one iteration: Serialization 95.33% → 99.96%, Transfer `Warning!` →
+  97.62%. Complete Extrae traces are not changed. See the User Guide,
+  chapter 9, "Cut Traces and the Ideal Simulation".
 - **DRAM Read and Write Bandwidth of nsys2prv traces were too low**, the
   more so with short kernels. They were computed as
   `∫(DRAM × GR Active) / ∫GR Active`, but each 100 µs sample already reports
