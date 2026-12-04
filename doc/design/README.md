@@ -28,3 +28,4 @@ behaviour of the released tool.
 | [I/O Performance Model and Diagnostic Metrics](io_performance_model.rst) | Implementation in progress (factors, time diagnostics, request sizes, and files done) | `feature/io-metrics` |
 | [GPU Metrics: States, Events, and the `.row` File](gpu_states_events_row.rst) | Decision recorded; future work proposed (Paraver views, fallback without `.row`) | — |
 | [BasicAnalysis Desktop Application (Tauri)](desktop_app.rst) | Design, for review by the team | `feature/desktop-app` |
+| [BasicAnalysis Desktop: Architecture and Technology](desktop_app_architecture_overview.rst) | Overview of the architecture and technology of the prototype, without the decisions (for colleagues) | `feature/desktop-app` |
