@@ -2697,13 +2697,14 @@ The metrics are summarized below:
 
    * - SM Utilization
      - :math:`I_{SM\,Issue} / I_{GR\,Active}`
-     - Fraction of GPU-active time during which the SMs are issuing
-       instructions.
+     - Utilization of the available SM instruction-issue capacity during
+       Graphics/Compute Engine activity: SM Coverage × SM Issue
+       Efficiency.
 
    * - -- SM Coverage
      - :math:`I_{SMs\,Active} / I_{GR\,Active}`
-     - Fraction of the GPU's SM capacity that is active while the
-       Graphics/Compute Engine is active.
+     - Average fraction of the available SMs that are active (at least one
+       warp in flight) during Graphics/Compute Engine activity.
 
    * - -- SM Issue Efficiency
      - :math:`I_{SM\,Issue} / I_{SMs\,Active}`
@@ -2712,34 +2713,35 @@ The metrics are summarized below:
 
    * - GPU Active (HW counters)
      - :math:`I_{GR\,Active} / (N \cdot T)`
-     - Average fraction of execution time during which the
-       Graphics/Compute Engine is active across the devices with sampled
-       hardware counters.
+     - Average fraction of the execution time during which the
+       Graphics/Compute Engines are active, considering only the devices
+       with sampled hardware counters. Copy-engine activity is not
+       included.
 
    * - Achieved Occupancy (run average)
      - :math:`I_{Warps\,in\,Flight} / I_{SMs\,Active}`
-     - Average fraction of the maximum warp capacity occupied by resident
-       compute warps while the SMs are active.
+     - Average ratio of resident compute warps to the maximum resident
+       warps of an SM, considering only active SMs.
 
    * - Tensor Core Activity
      - :math:`I_{Tensor\,Active} / I_{GR\,Active}`
-     - Fraction of GPU-active time during which the Tensor Core pipelines
-       are active.
+     - Average activity of the Tensor Core pipelines during
+       Graphics/Compute Engine activity.
 
    * - DRAM Read Bandwidth
      - :math:`I_{DRAM\,Read} / I_{GR\,Active}`
-     - Average DRAM read bandwidth during GPU-active periods, as a
-       percentage of the peak sustained rate.
+     - DRAM read bandwidth as a percentage of the peak sustained rate,
+       normalized by Graphics/Compute Engine activity.
 
    * - DRAM Write Bandwidth
      - :math:`I_{DRAM\,Write} / I_{GR\,Active}`
-     - Average DRAM write bandwidth during GPU-active periods, as a
-       percentage of the peak sustained rate.
+     - DRAM write bandwidth as a percentage of the peak sustained rate,
+       normalized by Graphics/Compute Engine activity.
 
    * - GPC Clock
      - :math:`I_{Clock \times GR} / I_{GR\,Active}`
-     - Average Graphics Processing Cluster clock frequency during
-       GPU-active periods.
+     - Average Graphics Processing Cluster clock frequency, weighted by
+       Graphics/Compute Engine activity.
 
 where :math:`N` is the number of devices with sampled hardware counters and
 :math:`T` is the application execution time.
@@ -2773,6 +2775,9 @@ The sampled SM counters follow the relationship:
 where ``GR Active`` represents Graphics/Compute Engine activity,
 ``SMs Active`` represents SM activity with at least one warp in flight, and
 ``SM Issue`` represents instruction-issue activity within the active SMs.
+``SMs Active`` is averaged over all the SMs of the GPU and ``SM Issue`` over
+all the SM sub-partitions, and the three counters are recorded in the same
+samples, so they have the same sampling period.
 
 BasicAnalysis uses these quantities to distinguish two complementary aspects
 of SM utilization:
@@ -2850,8 +2855,9 @@ metrics and with knowledge of the application.
 **GPU Active**
 
 ``GPU Active`` measures the average fraction of the execution during which
-the Graphics/Compute Engine is active across the devices with sampled
-hardware counters. It is an activity indicator rather than an efficiency
+the Graphics/Compute Engines are active, considering only the devices with
+sampled hardware counters. The activity of the copy engines is not included.
+It is an activity indicator rather than an efficiency
 metric. Unlike the averages while the GPU is active (the rows *While the GPU
 is active* of the table *How intensely do the kernels use the GPU units?* of
 the report), it is averaged over the execution time.
@@ -2865,8 +2871,9 @@ of the Heterogeneous Model.
 
 **Achieved Occupancy (run average)**
 
-``Achieved Occupancy`` measures the average fraction of the maximum warp
-capacity occupied by resident compute warps while the SMs are active.
+``Achieved Occupancy`` measures the average ratio of resident compute warps
+to the maximum number of resident warps of an SM, considering only active
+SMs.
 It complements SM Issue Efficiency by indicating how many warps are
 available on the active SMs to help hide execution and memory latency.
 
@@ -2885,8 +2892,8 @@ should it be interpreted as the achieved occupancy of an individual kernel.
 
 **Tensor Core Activity**
 
-``Tensor Core Activity`` measures the fraction of GPU-active time during
-which the Tensor Core pipelines are active.
+``Tensor Core Activity`` measures the average activity of the Tensor Core
+pipelines during Graphics/Compute Engine activity.
 
 Its interpretation is workload dependent. Low Tensor Core activity is
 expected for applications that do not use Tensor Core operations. For
@@ -2901,7 +2908,8 @@ execution is a performance bottleneck.
 **DRAM Read and Write Bandwidth**
 
 ``DRAM Read Bandwidth`` and ``DRAM Write Bandwidth`` characterize the use of
-the device DRAM memory system during GPU-active periods.
+the device DRAM memory system, as a percentage of the peak sustained rate and
+normalized by Graphics/Compute Engine activity.
 
 These indicators are workload dependent. High DRAM bandwidth indicates
 intensive use of the device-memory system, but does not by itself demonstrate
@@ -2911,11 +2919,16 @@ the GPU caches, perform little memory traffic, or be limited by another part
 of the execution. DRAM bandwidth is most informative together with SM Issue
 Efficiency (step 4 of the `Diagnostic workflow`_).
 
+Values above 100% may result from DRAM traffic outside Graphics/Compute
+Engine activity, including transfers performed by the independent copy
+engines. Such values do not imply that the peak sustained DRAM bandwidth has
+been exceeded.
+
 
 **GPC Clock**
 
-``GPC Clock`` reports the average Graphics Processing Cluster clock frequency
-during GPU-active periods. As an operating condition, its absolute value is
+``GPC Clock`` reports the average Graphics Processing Cluster clock frequency,
+weighted by Graphics/Compute Engine activity. As an operating condition, its absolute value is
 not good or bad on its own. It is most useful when comparing executions on
 the same GPU model under comparable system conditions: an unexpectedly lower
 clock may contribute to a performance difference, but it does not explain why
@@ -3223,20 +3236,20 @@ device ratio with weak scaling, or 1 with strong scaling):
      - Definition
    * - Kernel time (s)
      - :math:`G`; available for every GPU trace.
-   * - Device Computation Scalability (not scaled)
+   * - Device Computation Scalability (unscaled)
      - :math:`G_{ref} / G`; only when the Device Computation Scalability is
        scaled (user-defined workload or weak scaling).
-   * - Tensor Core work scalability
+   * - Tensor Core Activity Scalability
      - :math:`\frac{I_{Tensor,ref}}{I_{Tensor}} \cdot \frac{W}{W_{ref}}`,
        with the Tensor Active counter (the time with the Tensor Core pipes
        active; proportional to their active cycles with the same GPU model
        and clock).
-   * - DRAM read volume scalability
+   * - DRAM Read Volume Scalability
      - :math:`\frac{I_{Read,ref}}{I_{Read}} \cdot \frac{W}{W_{ref}}`, with
        the DRAM Read Bandwidth counter (proportional to the bytes read).
-   * - DRAM write volume scalability
+   * - DRAM Write Volume Scalability
      - The same with the DRAM Write Bandwidth counter.
-   * - SM issue work scalability
+   * - SM Issue Activity Scalability
      - The same with the SM Issue counter (proportional to the instructions
        issued with the same GPU model and clock).
 
@@ -3266,13 +3279,13 @@ kernels. Copies by the copy engines outside kernels add DRAM traffic and raise
 the DRAM values. Because the integral also counts the counter outside the
 kernel events and the kernel time does not, a value above 100% means that the
 counter was active for a significant time outside the kernels. In the vLLM Width traces (NVTX range ``rep0_full``), DRAM
-read bandwidth during kernels is 75.24% at batch size 1 and 76.81% at batch
+read bandwidth relative to kernel time is 75.24% at batch size 1 and 76.81% at batch
 size 256: the kernels read close to the same bandwidth while they run, and
 the larger batch mainly keeps the GPU busy for longer.
 
 **Host time split** (*nsys2prv* traces). The time of the Host units (see
-`Execution units`_) is split into the time outside CUDA calls (the
-framework: the application, the interpreter, the inference engine) and the
+`Execution units`_) is split into the time outside CUDA calls (the application, the interpreter,
+the inference engine) and the
 time in each group of CUDA runtime and driver calls, in % of
 :math:`H \cdot T`. The calls are grouped by their name (the value labels of
 the CUDA call event in the ``.pcf``):
@@ -3288,9 +3301,9 @@ the CUDA call event in the ``.pcf``):
        ``cudaGraphLaunch``...)
    * - Synchronization
      - *synchronize* and *query* calls (waiting for the devices)
-   * - Memory
+   * - CUDA memory
      - copies, memset, allocation and release, host memory registration
-   * - CUDA graph
+   * - CUDA graph management
      - graph management (capture, instantiation, update, destruction); the
        graph launches are launch calls
    * - Other
@@ -3298,11 +3311,11 @@ the CUDA call event in the ``.pcf``):
 
 The six parts add up to 100%. In the report, the split is a table with one
 row per part and one column per trace. The time outside CUDA calls is
-:math:`UsefulHost_h` of the Host metrics, so in traces without MPI the
-framework share equals the Host Parallel Efficiency, and the five groups of
+:math:`UsefulHost_h` of the Host metrics, so in traces without MPI its
+share equals the Host Parallel Efficiency, and the five groups of
 CUDA calls split its loss. With a low Device Orchestration
-Efficiency, a large framework share means that the devices wait for the host
-to launch the next kernels (for example, 87.5% in the framework and 11.3% in
+Efficiency, a large share outside CUDA calls means that the devices wait for the host
+to launch the next kernels (for example, 87.5% outside CUDA calls and 11.3% in
 launch calls for a vLLM inference with batch size 1), whereas a large
 synchronization share means that the host waits for the devices.
 

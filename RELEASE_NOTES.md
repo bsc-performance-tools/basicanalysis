@@ -46,12 +46,12 @@
   are counted in one sentence (FOA ring: 8 threads listed instead of 88).
 - GPU assessment indicators in the Heterogeneous Model (from the POP
   assessment of vLLM inference with nsys2prv traces). **Device work**: kernel
-  time, Device Computation Scalability not scaled, and the scalability of the
-  Tensor Core work and of the DRAM data read and written, from the integrals
+  time, Device Computation Scalability (unscaled), and the scalability of the
+  Tensor Core activity and of the DRAM data read and written, from the integrals
   of the GPU hardware counters, scaled by the workload ratio as the Device
   Computation Scalability. **Host time split** (nsys2prv): time of the Host
-  units outside CUDA calls (framework) and in kernel launch, synchronization,
-  memory, CUDA graph, and other CUDA calls, grouped by the call names of the
+  units outside CUDA calls and in kernel launch, synchronization, CUDA
+  memory, CUDA graph management, and other CUDA calls, grouped by the call names of the
   `.pcf`, with a new Paraver configuration
   (`nsys2prv/cuda_calls_by_name_host.cfg`). Shown under the Device and Host
   tables of the Heterogeneous Model view as two tables (with Metric
@@ -247,8 +247,8 @@
   organized as agreed with the POP assessment team on 2026-11-30. The GPU
   hardware counters are shown with three bases, each answering a different
   question: **Scaling Work** (integrals over the whole execution, as
-  scalabilities: Tensor Core work, DRAM bytes read and written, and the new
-  **SM issue work scalability**), the new **Percentages over Kernel Time**
+  scalabilities: Tensor Core activity, DRAM read and write volume, and the
+  new **SM Issue Activity Scalability**), the new **Percentages over Kernel Time**
   (counter integral / kernel time: Tensor Core activity, DRAM read and write
   bandwidth, and SM issue activity during the kernels; also on the standard
   output and in `device_kernel_time_metrics.csv`), and **Microarchitectural
@@ -271,14 +271,26 @@
   Host units are no longer shown in the report, only in the standard output.
   The view is also shown for GPU
   traces without hardware counters when they have kernel time or a Host time
-  split. vLLM Width `rep0_full`: DRAM read bandwidth during kernels 75.24% at
+  split. vLLM Width `rep0_full`: DRAM read bandwidth relative to kernel time 75.24% at
   batch size 1 and 76.81% at batch size 256. The definitions (Metric
-  Details) state that the framework share of the Host time split is the Host
-  useful time (equal to the Host Parallel Efficiency without MPI), that the
-  Tensor Core work is the time with the Tensor Cores active (comparable
-  between executions only with the same clock), what a percentage over
+  Details) state that the share of the Host time outside CUDA calls is the
+  Host useful time (equal to the Host Parallel Efficiency without MPI), that
+  the Tensor Core activity is the time with the Tensor Cores active
+  (comparable between executions only with the same clock), what a percentage over
   kernel time above 100% means, and that GPU Active, unlike the other
   resource utilization indicators, is averaged over the execution time.
+- Reviewed definitions of the Complementary Metrics (Metric Details and User
+  Guide). SM Coverage and SM Issue Efficiency state that SMs Active is
+  averaged over all the SMs and SM Issue over all the SM sub-partitions, in
+  the same samples as GR Active (checked on the vLLM Width traces: the warps
+  in flight plus the unallocated warps equal SMs Active in every sample). The
+  DRAM read and write bandwidth explain that values above 100% may come from
+  DRAM traffic outside graphics/compute engine activity (copy engines) and do
+  not imply that the peak was exceeded. Names aligned with the definitions: Device Computation
+  Scalability (unscaled), Tensor Core Activity Scalability and Ratio, SM
+  Issue Activity Scalability and Ratio, DRAM Read/Write Volume Ratio,
+  percentages *relative to Kernel Time*, Host Time Outside CUDA Calls, in
+  CUDA Memory Calls and in CUDA Graph Management Calls.
 - nsys2prv traces: the report no longer shows the Runtime Model (Application
   Efficiency and the Hybrid levels), in the interactive views, the
   printable report, and the Scaling view (Global and Parallel Efficiency

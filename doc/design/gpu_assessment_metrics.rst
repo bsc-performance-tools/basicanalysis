@@ -64,6 +64,18 @@ much more work than the reference? / How intensely do the kernels use the
 GPU units? / Is the GPU kept busy? / Do the SMs issue instructions while the
 GPU is active? / Where do the Host units spend their time?
 
+2026-12-04, review of the definitions (ce4fcf6): the names follow
+``definitions.yaml`` (the dated entries above keep the names of their day).
+Device Computation Scalability (unscaled), Tensor Core Activity and SM Issue
+Activity (instead of *work*), DRAM Read/Write Volume, percentages *relative
+to Kernel Time* (instead of *during kernels*), Host Time Outside CUDA Calls
+(instead of *framework*), in CUDA Memory Calls and in CUDA Graph Management
+Calls. SMs Active is averaged over all the SMs, in the same samples as GR
+Active (checked on the vLLM Width traces); DRAM bandwidth above 100% may come
+from traffic outside graphics/compute engine activity. The row labels of
+the report (``gpuassessment.py``, ``interactiveplots.py``) still use the
+previous names.
+
 Implemented on ``feature/gpu-assessment-metrics`` (2026-12-01, see the
 release notes). Also from the meeting, not done yet: the hybrid approach
 must not interfere with the heterogeneous model (compute only the model
