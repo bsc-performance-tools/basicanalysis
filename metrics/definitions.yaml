@@ -1949,9 +1949,10 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: performance_indicator
-    definition: >-
-      DRAM read bandwidth (% of hardware-specific peak sustained rate), normalized
-      by GPU graphics/compute engine activity.
+    definition: >
+      DRAM read bandwidth expressed as a percentage of the
+      hardware-specific peak sustained rate and normalized
+      by total GPU graphics/compute engine activity.
     formula:
       text: DRAM_Read = integral(DRAM_Read_BW) / integral(GR_Active)
       latex: DRAM\_Read = \frac{\int DRAM^{Read}\,dt}{\int GR^{Active}\,dt}
@@ -2616,9 +2617,11 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >-
-      DRAM read bandwidth (% of hardware-specific peak sustained rate), normalized
+    definition: >
+      DRAM read bandwidth expressed as a percentage of the
+      hardware-specific peak sustained rate and normalized
       by total compute kernel time across devices.
+      Includes DRAM read traffic outside compute kernels.
     formula:
       text: DRAM read bandwidth = I_Read / G
       latex: \mathrm{DRAM~Read}_{G} = \frac{I_{Read}}{G}
@@ -2631,18 +2634,28 @@ metrics:
           Total compute kernel time across devices (Device useful time in the Heterogeneous
           Model).
     interpretation:
-      reading: >-
-        Approximates average kernel bandwidth if traffic outside kernels is negligible.
-        Workload dependent; high values do not establish saturation and low values
-        do not exclude memory latency.
-      low: >-
-        Low DRAM read traffic intensity relative to kernel time.
-      high: >-
-        High DRAM read traffic intensity relative to kernel time.
-      above_100: >-
-        Values above 100% may reflect traffic outside kernels (including independent
-        copy engines), sampling effects or counter/kernel-event inconsistencies.
-        This does not imply that peak sustained DRAM read bandwidth was exceeded.
+      reading: >
+        The value expresses the total DRAM read traffic as a
+        percentage of the data volume that could be read at
+        peak sustained bandwidth over the total compute kernel
+        time. Its interpretation depends on the memory access
+        characteristics of the workload.
+      low: >
+        May reflect a compute-intensive workload, effective
+        data reuse, or effective cache utilization. However,
+        memory latency or insufficient memory-level parallelism
+        may also limit bandwidth utilization.
+      high: >
+        May reflect a memory-intensive workload, limited data
+        reuse, or substantial data movement. When combined
+        with low SM Issue Efficiency, it may indicate memory
+        bandwidth limitations.
+      above_100: >
+        May result from DRAM read traffic outside compute
+        kernels, including copy engine transfers, sampling
+        effects, or measurement inconsistencies. Does not
+        imply that the peak sustained DRAM read bandwidth
+        has been exceeded.
     next_steps:
       - Compare with GPU-activity-normalized DRAM Read Bandwidth and kernel-time-normalized
         DRAM Write Bandwidth.
