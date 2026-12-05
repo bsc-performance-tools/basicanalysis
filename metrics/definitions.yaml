@@ -1680,50 +1680,48 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: compound_efficiency
-    definition: >-
-      SM instruction-issue activity during GPU graphics/compute engine activity,
-      combining SM Coverage and SM Issue Efficiency.
+    definition: >
+      Fraction of GPU-active time during which the SMs are issuing
+      instructions. It combines how broadly work is distributed across the
+      SMs (SM Coverage) with how effectively active SMs issue instructions
+      (SM Issue Efficiency).
     formula:
       text: SM_Util = SM_Coverage × SM_Issue_Eff = integral(SM_Issue) / integral(GR_Active)
-      latex: SM\_Util = SM\_Coverage \times SM\_IssueEff = \frac{\int SM^{Issue}\,dt}{\int
-        GR^{Active}\,dt}
+      latex: SM\_Util = SM\_Coverage \times SM\_Issue = \frac{\int SM^{Issue}\,dt}{\int GR^{Active}\,dt}
       variables:
-        SM_Issue: >-
-          Percentage of cycles during which an SM sub-partition issues an instruction,
-          averaged across all SM sub-partitions.
-        GR_Active: >-
-          Percentage of cycles during which the GPU graphics/compute engine is active.
+        SM_Issue: >
+          Percentage of cycles in which the SM sub-partitions issue an
+          instruction.
+        GR_Active: >
+          Percentage of cycles in which the GPU Graphics/Compute Engine
+          is active.
     interpretation:
-      low: >-
-        Low SM Coverage, low SM Issue Efficiency, or both limit instruction-issue
-        activity.
-      high: >-
-        Extensive SM activity and effective instruction issue, not necessarily high
-        computational throughput.
-      above_100: >-
-        Values above 100% are not expected and may indicate measurement, aggregation,
-        or normalization inconsistencies.
+      low: >
+        The GPU has low SM instruction-issue activity while it is active.
+        This can result from limited SM Coverage, low SM Issue Efficiency,
+        or both.
+      high: >
+        The GPU has high SM instruction-issue activity while it is active,
+        indicating both broad use of the available SMs and effective
+        instruction issue within the active SMs.
+      above_100: >
+        Values above 100% are not expected and should be checked.
     typical_causes:
-      - Insufficient parallelism or too few blocks
-      - Uneven SM work distribution or kernel tails
-      - Too few resident warps to hide latency
-      - Memory stalls
-      - Instruction dependencies or pipeline limits
+      - Insufficient parallelism or too few thread blocks to keep all SMs active
+      - Low occupancy, reducing the number of warps available to hide latency
+      - Memory stalls that prevent active warps from issuing instructions
+      - Instruction or execution dependencies that limit instruction issue
     next_steps:
-      - Inspect SM Coverage and SM Issue Efficiency to identify the limiting component.
-      - For low coverage, inspect grid size, parallelism, work distribution and
-        kernel tails.
-      - For low issue efficiency, inspect occupancy, memory behavior and instruction
-        stalls.
-      - Check DRAM Bandwidth for possible saturation.
+      - Inspect SM Coverage and SM Issue Efficiency to determine which component limits SM Utilization.
+      - If SM Coverage is low, check kernel parallelism, grid size, and the number of active blocks across the SMs.
+      - If SM Issue Efficiency is low, inspect occupancy, memory behavior, and sources of instruction stalls.
+      - Inspect DRAM Bandwidth when memory stalls are suspected.
       - Inspect Tensor Core Activity only for kernels expected to use Tensor Cores.
     children:
       - dev_hwc_sm_coverage
       - dev_hwc_sm_issue_eff
-    availability: >-
-      Available for nsys2prv traces containing the required sampled GPU metrics
-      with compatible normalization and non-zero integrated GR Active. Non-Avail
-      otherwise.
+    availability: >
+      Only for nsys2prv traces with sampled GPU metrics; Non-Avail otherwise.
     sources:
       - basicanalysis_gpu_hwc
 
@@ -1733,39 +1731,38 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: efficiency
-    definition: >-
-      Average fraction of SMs active during GPU graphics/compute engine activity.
-      An active SM has at least one warp in flight.
+    definition: >
+      Fraction of the available SM capacity that is active while the GPU
+      is active. An SM is considered active when it has at least one warp
+      in flight.
     formula:
       text: SM_Coverage = integral(SMs_Active) / integral(GR_Active)
       latex: SM\_Coverage = \frac{\int SMs^{Active}\,dt}{\int GR^{Active}\,dt}
       variables:
-        SMs_Active: >-
-          Percentage of cycles during which an SM has at least one warp in flight,
-          averaged across all SMs.
-        GR_Active: >-
-          Percentage of cycles during which the GPU graphics/compute engine is active.
+        SMs_Active: >
+          Percentage of SM cycles in which the SMs have at least one
+          warp in flight.
+        GR_Active: >
+          Percentage of cycles in which the GPU Graphics/Compute Engine
+          is active.
     interpretation:
-      low: >-
-        Many SMs remain inactive, possibly due to insufficient parallelism, uneven
-        work or kernel tails.
-      high: >-
-        Most SMs are active, not necessarily with high occupancy or effective instruction
-        issue.
-      above_100: >-
-        Values above 100% are not expected and may indicate measurement, aggregation,
-        or normalization inconsistencies.
+      low: >
+        A significant fraction of the available SM capacity is inactive
+        while the GPU is active, indicating that the workload does not
+        expose enough parallelism to use all SMs effectively.
+      high: >
+        Most of the available SM capacity is active while the GPU is
+        active, indicating that work is broadly distributed across the SMs.
+      above_100: >
+        Values above 100% are not expected and should be checked.
     typical_causes:
-      - Small grids with too few blocks
-      - Kernel tails with few remaining blocks
-      - Uneven block workloads
-      - Insufficient parallelism in work decomposition
+      - Small grids with insufficient thread blocks to distribute work across all SMs
+      - Kernel tail effects, where only a few thread blocks remain active near kernel completion
+      - Work decomposition that exposes insufficient parallelism to the GPU
     next_steps:
-      - Identify dominant kernels.
-      - Compute grid size (GrdX × GrdY × GrdZ) from Kernel GrdX/Y/Z events and compare
-        with the SM count.
-      - Inspect SMs Active over time for low activity, kernel tails and uneven block
-        workloads.
+      - Inspect kernel grid dimensions (Kernel GrdX/Y/Z events) and compute the total number of thread blocks (GrdX × GrdY × GrdZ).
+      - Compare the number of thread blocks with the number of SMs to identify kernels with insufficient parallelism.
+      - Check for kernel tail effects where only a small number of blocks remain active.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -1776,42 +1773,38 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: efficiency
-    definition: >-
-      Instruction-issue activity relative to SM activity (SM cycles with at least
-      one warp in flight).
+    definition: >
+      Fraction of active-SM activity during which the SM sub-partitions
+      issue instructions. SM activity is measured over SM cycles with at
+      least one warp in flight.
     formula:
       text: SM_Issue_Eff = integral(SM_Issue) / integral(SMs_Active)
       latex: SM\_Issue\_Eff = \frac{\int SM^{Issue}\,dt}{\int SMs^{Active}\,dt}
       variables:
-        SM_Issue: >-
-          Percentage of cycles during which an SM sub-partition issues an instruction,
-          averaged across all SM sub-partitions.
-        SMs_Active: >-
-          Percentage of cycles during which an SM has at least one warp in flight,
-          averaged across all SMs.
+        SM_Issue: >
+          Percentage of cycles in which the SM sub-partitions issue an
+          instruction.
+        SMs_Active: >
+          Percentage of SM cycles in which the SMs have at least one
+          warp in flight.
     interpretation:
-      low: >-
-        Low instruction-issue activity relative to SM activity may indicate few
-        eligible warps, stalls or uneven sub-partition activity.
-      high: >-
-        Effective instruction issue within active SMs, not necessarily high computational
-        throughput.
-      above_100: >-
-        Values above 100% are not expected and may indicate measurement, aggregation,
-        or normalization inconsistencies.
+      low: >
+        Active SMs spend a significant fraction of their activity without
+        issuing instructions, indicating limited instruction-issue efficiency.
+      high: >
+        Active SMs issue instructions during most of their activity,
+        indicating effective use of the SM instruction-issue capability.
+      above_100: >
+        Values above 100% are not expected and should be checked.
     typical_causes:
-      - Memory latency
-      - Too few resident warps to hide latency
-      - Instruction dependencies
-      - Synchronization or control-flow effects
-      - Execution resource limits
-      - Uneven warp activity across SM sub-partitions
+      - Memory latency that leaves active warps waiting for data
+      - Insufficient active warps to hide instruction or memory latency
+      - Data or instruction dependencies that prevent ready warps from issuing
+      - Synchronization or control-flow effects that reduce the number of ready warps
     next_steps:
-      - Identify dominant kernels and inspect SM Issue and SMs Active over time.
-      - Check Achieved Occupancy for limited latency hiding; if low, inspect block
-        configuration, registers and shared memory.
-      - Check DRAM Bandwidth for possible saturation.
-      - Inspect eligible warps, stall reasons and pipeline activity when available.
+      - Inspect Achieved Occupancy to determine whether enough warps are available to hide latency.
+      - Inspect DRAM Bandwidth and memory behavior to identify possible memory-related limitations.
+      - Inspect warp stall reasons, when available, to identify why active warps are not issuing instructions.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -1822,41 +1815,46 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: performance_indicator
-    definition: >-
-      Average fraction of execution time with active GPU graphics/compute engines,
-      across devices with sampled counters. Excludes independent copy engines.
+    definition: >
+      Average fraction of the execution time during which the GPU
+      graphics/compute engine is active across the devices with sampled
+      hardware counters. For compute workloads, this indicates periods in
+      which the compute engine is processing work. Activity of the
+      independent GPU copy engines is not included.
     formula:
       text: GPU_Active = sum_d integral(GR_Active_d) / (N × T)
       latex: GPU\_Active = \frac{\sum_d \int GR^{Active}_d\,dt}{N \cdot T}
       variables:
-        GR_Active_d: >-
-          Percentage of cycles during which the graphics/compute engine of device
-          d is active.
-        N: >-
-          Number of devices with sampled hardware counters
-        T: >-
-          Duration of the analyzed execution interval
+        GR_Active_d: >
+          Percentage of cycles in which the Graphics/Compute Engine of
+          device d is active.
+        N: Number of devices with sampled hardware counters
+        T: Execution runtime
     interpretation:
-      reading: >-
-        Runtime-normalized activity. Compare with recorded kernel
-        activity for consistency; use the Heterogeneous Model to assess the impact
-        of GPU idle time.
-      low: >-
-        GPU engines are active for a small fraction of execution.
-      high: >-
-        GPU engines are active for a large fraction of execution, not necessarily
-        efficiently.
+      reading: >
+        This is an activity indicator rather than a measure of GPU
+        efficiency. Compare it with the fraction of execution time covered
+        by GPU kernels as a consistency check. GPU idle periods and their
+        impact on application performance are assessed with the Device
+        metrics of the Heterogeneous Model.
+      low: >
+        The GPU graphics/compute engines are active during a relatively
+        small fraction of the execution.
+      high: >
+        The GPU graphics/compute engines are active during a relatively
+        large fraction of the execution.
     next_steps:
-      - Compare GPU Active with the fraction of runtime covered by kernels.
-      - For large discrepancies, check sampling, device coverage, analysis intervals,
-        counter semantics and trace conversion.
-      - Inspect individual devices for differences hidden by the average.
-      - Use Device metrics to assess idle-time impact and SM Utilization to assess
-        instruction issue.
+      - >
+        Compare GPU Active with the fraction of execution time covered by
+        GPU kernels; a large discrepancy may indicate sampling,
+        trace-conversion, or counter-interpretation issues.
+      - >
+        Use the Device metrics of the Heterogeneous Model to assess
+        GPU idle periods and their impact on application performance.
     children: []
-    availability: >-
-      Only for nsys2prv traces with sampled GPU metrics (Metrics GPU<n> threads);
-      Non-Avail otherwise.
+    availability: >
+      Only for nsys2prv traces with sampled GPU metrics (Metrics GPU<n>
+      threads); Non-Avail otherwise.
     sources:
       - basicanalysis_gpu_hwc
 
@@ -1866,42 +1864,47 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: performance_indicator
-    definition: >-
-      Run-average resident compute warps as a fraction of the architectural maximum,
-      considering only active SMs.
+    definition: >
+      Average fraction of the maximum warp capacity occupied by resident
+      compute warps while the SMs are active. It is an execution-level
+      indicator computed across all GPU activity, rather than the
+      per-kernel achieved occupancy of a specific kernel.
     formula:
       text: AchievedOcc = integral(Warps_in_Flight) / integral(SMs_Active)
       latex: AchievedOcc = \frac{\int Warps^{Flight}\,dt}{\int SMs^{Active}\,dt}
       variables:
-        Warps_in_Flight: >-
-          Number of resident compute warps expressed as a percentage of the maximum
-          number of resident warps supported by an SM, averaged across all SMs.
-        SMs_Active: >-
-          Percentage of cycles during which an SM has at least one warp in flight,
-          averaged across all SMs.
+        Warps_in_Flight: >
+          Percentage of the maximum warp capacity occupied by resident
+          compute warps, averaged across the SMs.
+        SMs_Active: >
+          Percentage of SM cycles in which the SMs have at least one
+          warp in flight.
     interpretation:
-      reading: >-
-        Low occupancy may limit latency hiding, especially with low SM Issue Efficiency.
-        Sufficient instruction-level parallelism can compensate. Higher occupancy
-        is not necessarily better; this is not per-kernel occupancy.
-      low: >-
-        Few warp slots are occupied within active SMs.
-      high: >-
-        Many warp slots are occupied within active SMs.
+      reading: >
+        Higher is not necessarily better. Low achieved occupancy becomes
+        relevant when there are not enough resident warps to hide latency,
+        particularly when SM Issue Efficiency is also low. Kernels with
+        sufficient instruction-level parallelism or substantial work per
+        thread can perform well at lower occupancy. This is an execution-level
+        average and should not be compared directly with the per-kernel
+        achieved occupancy reported by Nsight Compute unless one kernel
+        dominates the execution.
+      low: >
+        A relatively small fraction of the available warp slots is occupied
+        by resident warps while the SMs are active.
+      high: >
+        A relatively large fraction of the available warp slots is occupied
+        by resident warps while the SMs are active.
     typical_causes:
-      - High register usage per thread
-      - High shared-memory usage per block
-      - Restrictive block configuration
-      - Architectural limits on resident blocks or threads
-      - Insufficient concurrent work
-      - Kernel tails
+      - High register usage per thread limiting the number of resident warps or blocks
+      - High shared-memory usage per block limiting the number of resident blocks
+      - Block size limiting the number of resident warps
+      - Small grids providing insufficient concurrent work
     next_steps:
-      - Compare with SM Issue Efficiency for possible latency-hiding limitations.
-      - Identify dominant kernels and inspect occupancy over time.
-      - Check grid/block dimensions, Kernel Registers/Thread and Shared Memory events
-        for residency limits.
-      - Use Nsight Compute for theoretical and achieved per-kernel occupancy and
-        warp eligibility.
+      - Inspect Kernel Registers/Thread and Shared Memory events for resource limits that may restrict resident blocks or warps.
+      - Inspect kernel grid and block dimensions to determine whether enough parallel work is available.
+      - Compare Achieved Occupancy with SM Issue Efficiency; low occupancy is more relevant when instruction issue is also limited.
+      - Profile dominant kernels with Nsight Compute to analyze their theoretical and per-kernel achieved occupancy.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -1912,33 +1915,35 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: performance_indicator
-    definition: >-
-      Average Tensor Core pipeline activity during GPU graphics/compute engine activity.
+    definition: >
+      Fraction of GPU-active time during which the Tensor Core pipelines
+      are active.
     formula:
       text: Tensor = integral(Tensor_Active) / integral(GR_Active)
       latex: Tensor = \frac{\int Tensor^{Active}\,dt}{\int GR^{Active}\,dt}
       variables:
-        Tensor_Active: >-
-          Percentage of cycles during which the Tensor Core pipelines are active,
-          averaged across the corresponding hardware units.
-        GR_Active: >-
-          Percentage of cycles during which the GPU graphics/compute engine is active.
+        Tensor_Active: >
+          Percentage of cycles in which the Tensor Core pipelines are
+          active.
+        GR_Active: >
+          Percentage of cycles in which the GPU Graphics/Compute Engine
+          is active.
     interpretation:
-      reading: >-
-        Workload dependent: low activity is expected without Tensor Core operations
-        or when they occupy little GPU time. Investigate low activity when Tensor
-        Cores are expected; high activity does not guarantee high throughput.
-      low: >-
-        Low Tensor Core pipeline activity during GPU activity.
-      high: >-
-        High Tensor Core pipeline activity during GPU activity.
+      reading: >
+        Workload dependent. Low activity is expected for applications that
+        do not use Tensor Core operations. For workloads expected to benefit
+        from Tensor Cores, low activity may indicate that the Tensor Cores
+        are not being effectively used.
+      low: >
+        Tensor Core pipeline activity is observed during a relatively small
+        fraction of the GPU-active time.
+      high: >
+        Tensor Core pipeline activity is observed during a relatively large
+        fraction of the GPU-active time.
     next_steps:
-      - Identify dominant kernels expected to use Tensor Cores and verify eligible
-        operations.
-      - Inspect Tensor Core Activity alongside kernel events.
-      - Check precision (FP16, BF16, TF32), matrix dimensions, layouts and library
-        configuration.
-      - Use Nsight Compute to investigate Tensor Core instructions and limitations.
+      - For workloads expected to use Tensor Cores, identify the dominant kernels and verify that they perform Tensor Core-eligible operations.
+      - Check the numerical precision and data types used by these kernels (e.g. FP16, BF16, TF32 where appropriate).
+      - For library-based matrix operations, verify that the selected library routines and configuration enable Tensor Core execution.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -1995,8 +2000,8 @@ metrics:
     analysis_level: hardware_counters
     metric_type: performance_indicator
     definition: >-
-      DRAM write bandwidth (% of hardware-specific peak sustained rate), normalized
-      by GPU graphics/compute engine activity.
+      Average DRAM write bandwidth during GPU-active periods, expressed as
+      a percentage of the hardware-specific peak sustained rate.
     formula:
       text: DRAM_Write = integral(DRAM_Write_BW) / integral(GR_Active)
       latex: DRAM\_Write = \frac{\int DRAM^{Write}\,dt}{\int GR^{Active}\,dt}
