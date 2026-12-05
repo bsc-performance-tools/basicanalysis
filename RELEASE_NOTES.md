@@ -342,6 +342,11 @@
   those values are still written to `device_work_metrics.csv`.
 - User Guide: the Complementary Metrics view is shown in two new screenshots
   (GPU usage, intensity and work growth; SM utilization and Host time).
+- User Guide: the current model names are used throughout (Runtime Model
+  instead of Parallel Runtime Model; Heterogeneous Model instead of Host/Device
+  Execution Domains), and the GPU example of the Metrics chapter uses the
+  tables of the Complementary Metrics view, with the same vLLM executions as
+  the report screenshots (`rep0_full`, `--workload 1,256`).
 - Shorter Metric Details for the 31 metrics of the Complementary Metrics
   view: the interpretation (reading, low, high, above 100%) and the next
   steps (1-2 per metric) in `metrics/definitions.yaml` say the same in less

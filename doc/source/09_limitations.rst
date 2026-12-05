@@ -121,7 +121,7 @@ and the following limitations apply:
 Number of Parallel Runtimes
 ---------------------------
 
-The Parallel Runtime Model has been validated for applications with up to two
+The Runtime Model has been validated for applications with up to two
 parallel runtime levels, such as MPI+OpenMP and MPI+GPU.
 
 Applications that combine a GPU runtime (CUDA, HIP, OpenCL) with a CPU
@@ -139,7 +139,7 @@ decided.
 Hierarchical Execution Model
 ----------------------------
 
-The Parallel Runtime Model assumes a hierarchical organization of the parallel
+The Runtime Model assumes a hierarchical organization of the parallel
 runtimes. For hybrid applications, MPI is considered the outer parallel level
 and the second runtime, such as OpenMP, CUDA, or HIP, the inner parallel level.
 
@@ -158,10 +158,10 @@ across runtime levels that the model treats as mutually exclusive, may not be
 fully represented by the runtime decomposition.
 
 
-GPU Execution-Domain Analysis
------------------------------
+Heterogeneous Model of GPU Applications
+---------------------------------------
 
-The Host/Device execution-domain analysis for MPI+CUDA and MPI+HIP applications
+The Heterogeneous Model for MPI+CUDA and MPI+HIP applications
 depends on the accelerator activity represented in the Paraver trace.
 
 GPU traces can contain multiple execution streams associated with the same
@@ -175,8 +175,8 @@ physical devices from the trace information.
 
 Device activity that is not represented in the trace, or accelerator
 configurations for which the stream-to-device mapping cannot be established
-correctly, cannot be fully characterized by the Device execution-domain
-metrics.
+correctly, cannot be fully characterized by the Device metrics of the
+Heterogeneous Model.
 
 
 GPU Trace Sources: Extrae and nsys2prv

@@ -54,7 +54,7 @@ traces have no states, so their timeline is built from events: the CUDA
 kernels on the GPU streams, and the intervals outside CUDA calls on the host
 threads that call CUDA, with the event codes found in the ``.pcf`` of the
 trace. Its useful time is the useful time of BasicAnalysis (the Host useful
-time and the kernel time of the Host/Device model), and, as for Extrae
+time and the kernel time of the Heterogeneous Model), and, as for Extrae
 traces, the bursts are painted with a gradient where zero is not painted
 (*Not Null Gradient Color*). The interval before the first CUDA event of a
 thread has no duration in Paraver, so it is not painted, although it is
@@ -137,7 +137,7 @@ The main files include:
 
 Additional model-specific CSV files may also be generated. For example,
 OpenMP analyses can generate ``omp_talp_metrics.csv``, while MPI+GPU analyses
-using the Host/Device execution-domain model can generate
+using the Heterogeneous Model can generate
 ``talp_metrics.csv``. For *nsys2prv* traces with GPU metrics, BasicAnalysis
 also writes ``device_hwc_metrics.csv`` with the GPU hardware counter metrics
 (percentages, and the GPC clock in MHz) and adds the integrals of the
@@ -181,8 +181,8 @@ performance model, the output includes files such as:
    efficiency_table-matplot.png
    efficiency_table-matplot.pdf
 
-or the corresponding global, hybrid, runtime-specific, or Host/Device
-variants. For the Heterogeneous Model, ``efficiency_table_talp_matplot``
+or the corresponding global, hybrid, runtime-specific, or Heterogeneous
+Model variants. For the Heterogeneous Model, ``efficiency_table_talp_matplot``
 shows the Host and Device metrics together, and
 ``efficiency_table_talp_host_matplot`` and
 ``efficiency_table_talp_device_matplot`` show each execution domain on its
@@ -224,7 +224,7 @@ the programming model and available data, plots for:
 * Load Balance and Communication Efficiency;
 * Computation Scalability and its available factors;
 * runtime-specific efficiency factors; and
-* Host and Device execution-domain metrics.
+* Host and Device metrics of the Heterogeneous Model.
 
 Some multi-configuration analyses also generate Gnuplot ``.gp`` files
 containing plotting instructions and the corresponding metric data.

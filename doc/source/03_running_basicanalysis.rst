@@ -288,8 +288,8 @@ This option affects the model presented in the standard output. The
 interactive Performance Report provides access to both models, allowing
 users to inspect the complementary information provided by each one.
 
-The classic and TALP-based models, including the Host and Device
-execution-domain analysis associated with the TALP-based model, are
+The classic and TALP-based models, including the Heterogeneous Model
+(Host and Device metrics) associated with the TALP-based model, are
 described in :doc:`05_methodology` and :doc:`06_metrics`.
 
 

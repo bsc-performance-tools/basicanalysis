@@ -259,12 +259,12 @@ TALP model. The Device metrics are shown first.
 .. figure:: images/report-execution-domains_1.png
    :width: 80%
    :align: center
-   :alt: BasicAnalysis Host and Device execution-domain analysis
+   :alt: BasicAnalysis Heterogeneous Model view
 
-   Host and Device execution-domain analysis.
+   Heterogeneous Model: Host and Device metrics.
 
-:numref:`fig-report-execution-domains` shows an example of the Host and Device
-execution-domain analysis.
+:numref:`fig-report-execution-domains` shows an example of the Heterogeneous
+Model.
 
 The Device domain characterizes accelerator execution through Device Parallel
 Efficiency and its Load Balance, Communication, and Orchestration components,
@@ -287,7 +287,7 @@ Use the Runtime Model to determine **which runtime contributes to the
 efficiency loss**, and the Heterogeneous Model view to determine **where
 accelerator-related inefficiencies manifest**.
 
-A low execution-domain metric identifies where a performance loss becomes
+A low Host or Device metric identifies where a performance loss becomes
 visible. Detailed runtime or trace analysis may still be required to determine
 the underlying cause.
 
@@ -575,8 +575,8 @@ can include:
   components.
 * Runtime-specific Parallel Efficiency contributions.
 * MPI Load Balance, Communication, Serialization, and Transfer Efficiency.
-* Host execution-domain metrics.
-* Device execution-domain metrics.
+* Host metrics of the Heterogeneous Model.
+* Device metrics of the Heterogeneous Model.
 * I/O-related metrics when available.
 
 Computation Scalability and its associated factors are evaluated relative to a
@@ -635,8 +635,8 @@ and the corresponding metric value. It then provides:
 The information presented in **Metric Details** is adapted to the selected
 metric and its analysis context. This is particularly relevant for hybrid
 applications, where the report distinguishes between application-level metrics,
-contributions from the different parallel runtimes, and Host/Device
-execution-domain metrics.
+contributions from the different parallel runtimes (Runtime Model), and
+Host and Device metrics (Heterogeneous Model).
 
 
 Comparing Complementary Views
@@ -747,8 +747,8 @@ while the value of an MPI+CUDA execution describes the MPI Load Balance of the
 Host.
 
 Each programming-model tab contains the complete report of the traces of that
-model, analyzed as an independent set: Execution Overview, Parallel Runtime
-Model, Heterogeneous Model, I/O Analysis, and, when the tab contains several
+model, analyzed as an independent set: Execution Overview, Runtime Model,
+Heterogeneous Model, I/O Analysis, and, when the tab contains several
 traces, Scaling. The report of each tab is the same report that BasicAnalysis
 generates when those traces are analyzed alone, and it provides its own
 navigation, Metric Details, and export functions.
@@ -776,7 +776,7 @@ analyses. A typical analysis follows this progression:
 #. **Explain the runtime contribution** using the Outer and Inner levels of
    the Hybrid model.
 #. For accelerator applications, **identify where the inefficiency manifests**
-   using the Host and Device execution domains.
+   using the Host and Device metrics of the Heterogeneous Model.
 #. When File I/O activity is relevant, **evaluate its weight and distribution**
    using I/O Analysis.
 #. **Examine how the relevant factors evolve** across configurations in the

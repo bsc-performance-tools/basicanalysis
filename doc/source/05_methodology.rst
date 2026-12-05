@@ -19,7 +19,7 @@ The methodology is organized around the following perspectives:
 
 * **Hierarchical Efficiency Analysis**, which decomposes high-level efficiency
   metrics into progressively more specific contributing factors.
-* **Parallel Runtime Model**, which attributes parallel-efficiency behavior to
+* **Runtime Model**, which attributes parallel-efficiency behavior to
   the active parallel runtimes.
 * **Runtime-Specific Analysis**, which provides additional metrics describing
   the behavior of individual parallel runtimes.
@@ -180,7 +180,7 @@ The complete definitions and formulations of these metrics are provided in
 :doc:`06_metrics`.
 
 
-Parallel Runtime Model
+Runtime Model
 ======================
 
 The application-level hierarchy introduced in the previous section can also
@@ -196,12 +196,12 @@ communication and coordination for the hybrid execution as a whole.
 This decomposition identifies which performance factor limits the hybrid
 execution, but it does not reveal how the different parallel runtimes
 contribute to that factor. To provide this additional level of analysis,
-BasicAnalysis uses the **Parallel Runtime Model**. In the report, it is
-shown in the **Runtime Model** view as the **Hybrid (MPI+X)** model when the
+BasicAnalysis uses the **Runtime Model**, shown in the **Runtime Model**
+view of the report as the **Hybrid (MPI+X)** model when the
 application combines MPI with a second runtime (MPI+OpenMP, MPI+CUDA,
 MPI+HIP), with MPI as its **Outer** level and X as its **Inner** level.
 
-The Parallel Runtime Model introduces a runtime dimension into the Parallel
+The Runtime Model introduces a runtime dimension into the Parallel
 Efficiency hierarchy. For a hierarchical hybrid execution, it distinguishes
 an **outer parallel runtime** and an **inner parallel runtime**. For example,
 MPI is the outer runtime and OpenMP the inner runtime in MPI+OpenMP, while MPI
@@ -211,7 +211,7 @@ MPI+CUDA and MPI+HIP.
 Parallel-runtime performance factors
 ------------------------------------
 
-The Parallel Runtime Model preserves the three performance factors introduced
+The Runtime Model preserves the three performance factors introduced
 for parallel execution---Parallel Efficiency, Load Balance, and Communication
 Efficiency---and evaluates them at different runtime levels.
 
@@ -342,7 +342,7 @@ and OpenMP Communication Efficiency contributions:
 
    Hybrid\_CommE = MPI\_CommE \times OpenMP\_CommE
 
-The resulting Parallel Runtime Model for an MPI+OpenMP application can
+The resulting Runtime Model for an MPI+OpenMP application can
 therefore be represented as:
 
 .. graphviz:: graphs/05_mpiomp_parallel_runtime_model.dot
@@ -375,19 +375,19 @@ hybrid and outer-runtime factors from which they are derived.
 Runtime-Specific Analysis
 =========================
 
-The Parallel Runtime Model identifies how the active parallel runtimes
+The Runtime Model identifies how the active parallel runtimes
 contribute to the main parallel-performance factors. Once a runtime is
 identified as contributing to an efficiency loss, however, additional
 information may be required to understand the behavior behind that
 contribution.
 
-BasicAnalysis therefore complements the Parallel Runtime Model with
+BasicAnalysis therefore complements the Runtime Model with
 **Runtime-Specific Analysis**. Depending on the programming model, this
 analysis can either extend the decomposition of the common performance
 factors or introduce additional metrics that characterize behavior specific
 to a particular runtime.
 
-These two perspectives are complementary. The Parallel Runtime Model preserves
+These two perspectives are complementary. The Runtime Model preserves
 common performance factors across runtime levels, allowing their contributions
 to the hybrid execution to be distinguished. Runtime-specific metrics provide
 a more specialized view of the execution and can expose sources of
@@ -397,10 +397,10 @@ The runtime-specific information currently available depends on the parallel
 programming model and on the information that can be obtained from the
 analyzed traces.
 
-Extending the Parallel Runtime Model
+Extending the Runtime Model
 ------------------------------------
 
-The Parallel Runtime Model introduced in the previous section attributes
+The Runtime Model introduced in the previous section attributes
 Parallel Efficiency, Load Balance, and Communication Efficiency to the
 parallel runtimes participating in a hybrid execution. When additional
 information is available, the same multiplicative principle can be extended
@@ -509,7 +509,7 @@ The resulting hierarchy can be represented as:
 
 The OpenMP factors derived through this extension describe the contribution
 of OpenMP to the communication-related factors observed in the hybrid
-execution. They remain relative contributions within the Parallel Runtime
+execution. They remain relative contributions within the Runtime
 Model. The MPI+OpenMP metric hierarchy is therefore extended as follows:
 
 .. graphviz:: graphs/05_mpiomp_parallel_runtime_model_extended.dot
@@ -524,7 +524,7 @@ OpenMP scheduling and fork/join overhead.
 Isolated OpenMP analysis
 ------------------------
 
-The OpenMP contributions derived through the Parallel Runtime Model describe
+The OpenMP contributions derived through the Runtime Model describe
 how the inner runtime contributes to the performance factors observed for the
 complete hybrid execution. BasicAnalysis also provides an isolated OpenMP
 analysis that examines the efficiency of the OpenMP execution itself.
@@ -628,7 +628,7 @@ BasicAnalysis currently implements this analysis for MPI+GPU applications,
 where MPI represents the Host-side parallel runtime and CUDA or HIP manages
 the accelerator execution.
 
-The Host/Device efficiency model extends the POP methodology to heterogeneous
+The Heterogeneous Model extends the POP methodology to heterogeneous
 accelerated systems. BasicAnalysis applies this model through post-mortem
 analysis of Paraver traces, deriving the Host- and Device-side execution
 information required to compute the corresponding metrics.
@@ -846,7 +846,7 @@ accelerator.
 
 The Heterogeneous Model analysis should therefore be interpreted as a
 localization view: it helps determine **where** accelerator-related
-inefficiency manifests. The Parallel Runtime Model provides a different,
+inefficiency manifests. The Runtime Model provides a different,
 complementary perspective by attributing efficiency losses to the participating
 parallel runtimes and their common performance factors.
 
@@ -1111,7 +1111,7 @@ executions; when only CPU-based models are compared, it is labeled
 
 For MPI executions, the MPI metrics are the classic POP metrics, based on
 useful computation. For hybrid executions, the MPI metrics are based on the
-time spent outside MPI, as in the Parallel Runtime Model. For an MPI execution,
+time spent outside MPI, as in the Runtime Model. For an MPI execution,
 both formulations differ only by the time outside MPI that is not useful
 computation, such as File I/O. The classic formulation is used because it is
 the one from which BasicAnalysis obtains Serialization and Transfer Efficiency
@@ -1165,7 +1165,7 @@ A useful way to interpret them is:
 
    Which performance factor contributes to the observed efficiency loss?
 
-**Parallel Runtime Model**
+**Runtime Model**
 
    When multiple parallel runtimes participate in the execution, which runtime
    contributes to that performance factor?

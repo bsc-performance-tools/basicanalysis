@@ -20,7 +20,7 @@ possible next steps for further performance analysis.
   metrics from Paraver traces.
 * Hierarchical organization of efficiency metrics around key performance
   factors based on the POP performance model.
-* Parallel Runtime Model for showing the contribution of different parallel
+* Runtime Model for showing the contribution of different parallel
   runtimes to Parallel Efficiency.
 * Runtime-specific efficiency metrics for MPI, OpenMP, and accelerator
   runtimes.
@@ -216,7 +216,7 @@ The report includes:
 * **I/O Analysis** – characterizes the weight and distribution of File I/O
   activity through complementary MPI-I/O and POSIX/ANSI C File I/O metrics.
 * **Scaling** – shows the detected scaling model and how performance indicators,
-  efficiency metrics, runtime contributions, and execution-domain metrics
+  efficiency metrics, runtime contributions, and Heterogeneous Model metrics
   evolve across execution configurations.
 * **Metric Details** – provides definitions and interpretation guidance for
   individual metrics, including possible causes of low efficiency and possible

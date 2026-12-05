@@ -1249,12 +1249,12 @@ to account for both the Host and accelerator components of the execution.
 
 The analysis provides two complementary views:
 
-* the **Parallel Runtime Model**, which separates the contributions of the MPI
+* the **Runtime Model**, which separates the contributions of the MPI
   and CUDA/HIP runtimes to the hybrid application-level efficiency; and
 
-* the **Host/Device Execution Domains**, which characterize where
-  accelerator-related inefficiency manifests in the physical execution
-  domains.
+* the **Heterogeneous Model**, which characterizes where
+  accelerator-related inefficiency manifests: in the Host or in the Device
+  execution domain.
 
 The construction of the GPU-related application-level and execution-domain
 quantities relies on the correct association of GPU stream activity with the
@@ -1473,13 +1473,13 @@ application-level model. In particular, GPU streams are not counted as
 independent Device resources; the Device contribution is represented by the
 number of physical devices.
 
-Within the Parallel Runtime Model, Computation Scalability is reported as a
+Within the Runtime Model, Computation Scalability is reported as a
 single factor for the complete MPI+GPU execution. Unlike the CPU-based hybrid
 model, BasicAnalysis does not decompose it into IPC, Instruction, and
 Frequency scalability submetrics.
 
-The Host/Device Execution Domains provide a complementary execution-domain
-view of Computation Scalability. In that view, Host Computation Scalability
+The Heterogeneous Model provides a complementary execution-domain
+view of Computation Scalability. In that model, Host Computation Scalability
 and Device Computation Scalability are computed independently using the
 parallel units associated with each physical execution domain: Host
 execution units for the Host domain and physical devices for the Device
@@ -1553,13 +1553,13 @@ decomposition:
    Hybrid\_LB\_Eff \cdot Hybrid\_Comm\_Eff
 
 These quantities characterize the complete MPI+GPU execution and provide the
-application-level reference used by the Parallel Runtime Model.
+application-level reference used by the Runtime Model.
 
 
-MPI+GPU Parallel Runtime Model
+MPI+GPU Runtime Model
 ------------------------------
 
-The Parallel Runtime Model separates the contribution of the outer MPI
+The Runtime Model separates the contribution of the outer MPI
 runtime from that of the accelerator runtime. In the report, it is shown in
 the **Runtime Model** view as *Hybrid (MPI+CUDA)* or *Hybrid (MPI+HIP)*,
 with the levels **Outer (MPI)** and **Inner (CUDA)** or **Inner (HIP)**.
@@ -1647,28 +1647,29 @@ CPU-based hybrid model. They are not independent measurements of a CUDA-only
 or HIP-only execution and are therefore not mathematically restricted to
 100%.
 
-The runtime contributions must not be confused with the metrics of the Device
-Execution Domain. The Parallel Runtime Model attributes efficiency losses to
-the MPI and CUDA/HIP runtime contributions, whereas the Host/Device analysis
+The runtime contributions must not be confused with the Device metrics of the
+Heterogeneous Model. The Runtime Model attributes efficiency losses to
+the MPI and CUDA/HIP runtime contributions, whereas the Heterogeneous Model
 characterizes where accelerator-related inefficiency manifests in the
 physical execution domains.
 
 
-Host and Device Execution Domains
----------------------------------
+Heterogeneous Model
+-------------------
 
 For MPI+CUDA and MPI+HIP applications, BasicAnalysis provides an additional
-Host/Device decomposition.
+Host/Device decomposition, the **Heterogeneous Model** (formerly *Host/Device
+Model*).
 
-This view is complementary to the Parallel Runtime Model. The Parallel Runtime
+This model is complementary to the Runtime Model. The Runtime
 Model attributes efficiency losses to the MPI and CUDA/HIP runtime
-contributions, while the execution-domain analysis identifies whether
+contributions, while the Heterogeneous Model identifies whether
 accelerator-related inefficiency manifests in the Host or Device execution
 domain.
 
 
-Host Execution Domain
-~~~~~~~~~~~~~~~~~~~~~
+Host Metrics
+~~~~~~~~~~~~
 
 The Host domain characterizes useful Host computation and the Host-side
 interaction with the accelerator.
@@ -1729,7 +1730,7 @@ associated with supplying and coordinating work on the accelerator.
 
 Device Offload Efficiency does not measure the efficiency of GPU kernel
 execution itself. Device-side behavior is characterized separately by the
-Device Execution Domain.
+Device metrics of the Heterogeneous Model.
 
 
 Host Parallel Efficiency
@@ -1982,8 +1983,8 @@ evaluated relative to another execution configuration, BasicAnalysis reports:
    Host\_Par\_Eff
 
 
-Device Execution Domain
-~~~~~~~~~~~~~~~~~~~~~~~
+Device Metrics
+~~~~~~~~~~~~~~
 
 The Device domain evaluates useful accelerator activity after all GPU streams
 have been mapped and flattened to their corresponding physical devices.
@@ -2214,7 +2215,7 @@ evaluated relative to another execution configuration, BasicAnalysis reports:
 Interpretation of Host and Device Metrics
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The Host and Device execution-domain metrics are complementary views of an
+The Host and Device metrics of the Heterogeneous Model are complementary views of an
 MPI+GPU execution and should be interpreted together with the application-
 level and runtime-specific metrics.
 
@@ -2225,9 +2226,9 @@ different parallel resources and different aspects of the heterogeneous
 execution.
 
 The application-level metrics identify the overall performance loss. The
-Parallel Runtime Model identifies the runtime contribution associated with
-parallel inefficiency, while the Host and Device execution-domain metrics
-localize where accelerator-related inefficiency manifests.
+Runtime Model identifies the runtime contribution associated with
+parallel inefficiency, while the Host and Device metrics of the
+Heterogeneous Model localize where accelerator-related inefficiency manifests.
 
 Within the Host domain, Device Offload Efficiency helps distinguish useful
 Host computation from Host-side accelerator interaction, while the Host
@@ -2262,8 +2263,8 @@ Transfer Efficiency.
 
 For MPI+GPU applications, these MPI communication submetrics are used wherever
 the MPI contribution is represented in the analysis. This includes both the
-MPI contribution of the Parallel Runtime Model and the MPI component of the
-Host execution-domain hierarchy.
+MPI contribution of the Runtime Model and the MPI component of the
+Host hierarchy of the Heterogeneous Model.
 
 BasicAnalysis currently applies this simulation methodology to MPI+CUDA
 applications. MPI+HIP is treated differently because the current
@@ -2327,8 +2328,8 @@ submetrics for HIP executions. These metrics are therefore reported as
 
 This limitation affects only the simulation-derived MPI communication
 submetrics. Metrics computed directly from the measured MPI+HIP trace,
-including the available Parallel Runtime Model factors and the Host and Device
-execution-domain metrics, remain available when their required trace
+including the available Runtime Model factors and the Heterogeneous
+Model metrics, remain available when their required trace
 information is present.
 
 
@@ -2502,11 +2503,11 @@ Frequency Scalability are not available, because *nsys2prv* traces contain no
 Host hardware counters.
 
 
-Parallel Runtime Model
-----------------------
+Runtime Model
+-------------
 
-The Parallel Runtime Model is the single-runtime model (CUDA Parallel Runtime
-Model), as for GPU applications without MPI in Extrae traces. Its units are
+The Runtime Model is the single-runtime model (CUDA runtime), as for GPU
+applications without MPI in Extrae traces. Its units are
 the Host units and the physical devices, as in MPI+GPU applications (see
 `Hybrid Load Balance`_): the useful time of a Host unit is
 :math:`UsefulHost_h`, and the useful time of a device is the flattened time
@@ -3042,16 +3043,20 @@ overlap on different streams. The dominant kernels can then be profiled with
 Nsight Compute to confirm the cause.
 
 
-Example: combining Device metrics and GPU hardware counters
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Example: combining Device metrics and the Complementary Metrics
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The GPU hardware-counter metrics complement the Device metrics of the
+The Complementary Metrics complement the Device metrics of the
 Heterogeneous Model. The Device metrics first identify where efficiency is
-being lost, while the hardware counters provide additional information about
-how the GPU resources are exercised during Graphics/Compute Engine activity.
+being lost, while the Complementary Metrics show how the GPU resources are
+exercised, how the work grows with the workload, and where the Host time
+goes.
 
-The following example compares two vLLM executions on the same GPU
-configuration: T1 uses batch size 1 and T2 uses batch size 256.
+The following example compares two vLLM executions (Llama-3.1-Minitron-4B
+Width, one NVTX request region ``rep0_full``) on the same GPU: T1 uses batch
+size 1 and T2 batch size 256, analyzed with ``--workload 1,256``. The same
+executions are shown in the report figures of :ref:`chapter 7
+<fig-report-gpu-hardware-counters>`.
 
 The Device metrics reported by BasicAnalysis are shown in
 :numref:`fig-device-global-efficiency`.
@@ -3065,88 +3070,83 @@ The Device metrics reported by BasicAnalysis are shown in
 
    Device metrics of the Heterogeneous Model.
 
-T1 shows very low Device Parallel Efficiency (12.55%). Device Load Balance
-is 100%, while Device Communication Efficiency is 47.16% and Device
-Orchestration Efficiency is only 26.62%. The main loss on the device side is
-therefore associated with keeping the device supplied with useful
-computation rather than with imbalance between devices.
+T1 has a Device Parallel Efficiency of 55.89%. Device Load Balance is 100%
+and Device Communication Efficiency 99.90%, so the loss is in Device
+Orchestration Efficiency (55.95%): the GPU waits for work during almost half
+of the execution. In T2, Device Orchestration Efficiency rises to 98.46% and
+Device Parallel Efficiency to 98.41%: the larger batch keeps the GPU
+supplied with work.
 
-In T2, Device Parallel Efficiency improves substantially to 54.56%.
-Device Communication Efficiency increases to 88.09% and Device
-Orchestration Efficiency to 61.94%, while Device Load Balance remains at
-100%. The larger batch therefore keeps the device supplied with useful
-computation more effectively.
+Device Computation Scalability is 3672% in T2: T2 processes 256 times the
+workload of T1 with 6.97 times its kernel time (12.259 s instead of
+1.759 s), so each unit of workload needs about 36.7 times less device time.
+The unscaled value, 14.34%, is the ratio of the kernel times. With the
+workload correction, Device Global Efficiency also exceeds 100% (3614%); see
+:ref:`gpu-assessment-indicators` for how the work grows.
 
-However, Device Global Efficiency decreases from 12.55% to 6.46%, because
-Device Computation Scalability falls from 100% in the reference execution T1
-to 11.85% in T2: T2 spends about 8.4 times more useful device computation
-time than T1. The two executions use the same resources but different problem
-sizes, so this value compares amounts of work rather than measuring a scaling
-experiment. It does not by itself indicate a loss of efficiency; it shows
-that the device computation time grows with the batch size, and the hardware
-counters can be used to characterize how the GPU resources are exercised
-during this computation.
+.. _fig-report-cm-usage-intensity:
 
-.. _fig-gpu-hw-sms-utilization:
+.. figure:: images/report-cm-usage-intensity.png
+   :width: 70%
+   :align: center
+   :alt: GPU Usage Over the Execution and Compute and Memory Intensity tables for two vLLM executions
 
-.. figure:: images/efficiency_table_device_hwc_matplot.png
-   :width: 65%
+   Complementary Metrics: GPU Usage Over the Execution and Compute and
+   Memory Intensity.
+
+.. _fig-report-cm-sm-utilization:
+
+.. figure:: images/report-cm-sm-utilization.png
+   :width: 70%
    :align: center
    :alt: SM Utilization, SM Coverage, and SM Issue Efficiency for two vLLM executions
 
-   SM Utilization and its decomposition.
+   Complementary Metrics: SM Utilization Efficiency.
 
-.. _fig-gpu-indicators:
+:numref:`fig-report-cm-usage-intensity` shows the first two tables of the
+Complementary Metrics view. As a consistency check, GPU Active (60.08% and
+99.74%) is close to the kernel time over the elapsed time (1.759 s of
+3.146 s, 55.9%, in T1) and moves in the same direction as Device
+Orchestration Efficiency, although the two metrics are measured differently.
 
-.. figure:: images/table_device_hwc_indicators_matplot.png
-   :width: 75%
-   :align: center
-   :alt: GPU hardware-counter performance indicators for two vLLM executions
+:numref:`fig-report-cm-sm-utilization` shows SM Utilization and its
+decomposition. SM Utilization increases from 2.57% to 10.16%, with both
+factors improving. Following the `Diagnostic workflow`_, with the values
+relative to GPU activity:
 
-   Complementary GPU hardware-counter performance indicators.
-
-:numref:`fig-gpu-hw-sms-utilization` shows SM Utilization and its
-decomposition, and :numref:`fig-gpu-indicators` the complementary
-indicators. As a consistency check, GPU Active increases from 15.10% to
-55.72%, in the same direction as Device Parallel Efficiency, although the two
-metrics characterize different aspects of the execution.
-
-SM Utilization increases from 2.56% to 10.80%, with both factors improving.
-Following the `Diagnostic workflow`_:
-
-**1. SM Coverage.** SM Coverage increases from 46.43% to 94.42%. In T1, about
+**1. SM Coverage.** SM Coverage increases from 48.41% to 95.12%. In T1, about
 half of the SM capacity is inactive while the Graphics/Compute Engine is
 active, which suggests that the kernels of batch size 1 do not expose enough
 parallel work for the available SMs. In T2, the work is distributed over
 almost all the SM capacity, so SM Coverage no longer limits SM Utilization.
 
-**2. SM Issue Efficiency.** SM Issue Efficiency increases from 5.51% to
-11.44%, but remains low in both executions. In T2, the work is broadly
+**2. SM Issue Efficiency.** SM Issue Efficiency increases from 5.31% to
+10.69%, but remains low in both executions. In T2, the work is broadly
 distributed while the active SMs spend most of their activity without
 issuing instructions, so the next steps investigate why.
 
 **3. Achieved Occupancy.** Achieved Occupancy increases only moderately,
-from 14.97% to 19.51%. Low occupancy together with low SM Issue Efficiency
+from 14.34% to 18.21%. Low occupancy together with low SM Issue Efficiency
 suggests that the active SMs may not contain enough resident warps to hide
 execution or memory latency. The grid and block dimensions, registers per
 thread, and shared memory per block of the dominant kernels should be
 inspected to determine what limits the number of resident warps.
 
-**4. DRAM activity.** DRAM Read Bandwidth is already high in T1 (66.33%) and
-increases only slightly in T2 (71.65%), while DRAM Write Bandwidth increases
-from 2.90% to 8.39%. What grows with the batch size is the time during which
+**4. DRAM activity.** DRAM Read Bandwidth is already high in T1 (70.00%) and
+increases only slightly in T2 (75.79%), while DRAM Write Bandwidth increases
+from 1.61% to 6.86%. What grows with the batch size is the time during which
 the GPU is active (GPU Active), not the read bandwidth during that time. The
 device-memory system is used intensively during GPU-active periods in both
 executions, so device-memory behavior is also a relevant hypothesis for the
 limited instruction issue. It does not by itself demonstrate that the
 execution is memory-bandwidth bound.
 
-**5. Tensor Core Activity.** Tensor Core Activity increases from 2.30% to
-34.28%. Batch size 1 makes little use of the Tensor Core pipelines, whereas
+**5. Tensor Core Activity.** Tensor Core Activity increases from 1.98% to
+29.85%. Batch size 1 makes little use of the Tensor Core pipelines, whereas
 batch size 256 uses them substantially, which is consistent with the larger
 matrix operations of a larger batch.
 
-**6. GPC Clock.** The average GPC Clock decreases from 1905 MHz to 1734 MHz.
+**6. GPC Clock.** The average GPC Clock decreases from 1930 MHz to 1760 MHz.
 The executions use the same GPU model, so the lower frequency may contribute
 to the performance of T2, but it does not by itself demonstrate power or
 thermal throttling.
@@ -3154,6 +3154,18 @@ thermal throttling.
 The workflow therefore leads to two hypotheses for T2: too few resident warps
 to hide latency, and intensive device-memory activity. Both should be
 investigated for the dominant kernels.
+
+The other two tables of the view complete the picture. **Work Growth with the
+Workload** (:numref:`fig-report-gpu-hardware-counters`) shows that every
+measured quantity grows less than the workload (256×): the kernel time
+6.97×, SM Issue Activity 26.0×, DRAM read volume 7.12×, DRAM write volume
+28.1×, and Tensor Core Activity 98.9×, the quantity that grows most with the
+batch. **Where the Host Time Goes**
+(:numref:`fig-report-complementary-sm-host`) explains the orchestration
+loss of T1: 86.16% of the Host time is outside CUDA calls and 12.87% in
+kernel launches, so the Host does not submit work fast enough. In T2, 64.27%
+of the Host time is in synchronization calls (mostly
+``cudaEventSynchronize``): the Host waits for the GPU, which is busy.
 
 As the last step of the `Diagnostic workflow`_, the dominant kernels of T2
 can be located in Paraver by correlating their execution intervals with the
@@ -3190,7 +3202,7 @@ three different bases, each answering a different question:
    * - Percentages over Kernel Time
      - integral / kernel time :math:`G`
      - How do the kernels use the GPU while they run?
-   * - Microarchitectural Resource Utilization
+   * - Device Hardware Counter Metrics
        (:ref:`gpu-hardware-counter-metrics`)
      - integral / GR Active integral
      - How are the GPU resources used while the GPU is active?
@@ -3347,7 +3359,7 @@ on the OpenMP efficiency model introduced by TALP and provide an isolated
 view of the OpenMP execution.
 
 These metrics must not be confused with the derived OpenMP contribution of
-the Parallel Runtime Model described in `MPI+OpenMP Runtime Contribution`_.
+the Runtime Model described in `MPI+OpenMP Runtime Contribution`_.
 That contribution quantifies the multiplicative contribution of OpenMP to
 the application-level efficiency decomposition.
 
@@ -3727,10 +3739,10 @@ OpenMP-related efficiency loss:
   factors are limiting the efficiency of the OpenMP execution.
 
 For MPI+OpenMP applications, this runtime-specific view complements the
-OpenMP contribution reported by the Parallel Runtime Model. The two views
+OpenMP contribution reported by the Runtime Model. The two views
 address different performance questions:
 
-* The **Parallel Runtime Model** quantifies the OpenMP contribution within
+* The **Runtime Model** quantifies the OpenMP contribution within
   the application-level multiplicative efficiency decomposition.
 
 * The **OpenMP Runtime-Specific Analysis** characterizes the OpenMP execution
