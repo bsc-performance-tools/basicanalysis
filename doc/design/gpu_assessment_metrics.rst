@@ -72,9 +72,22 @@ to Kernel Time* (instead of *during kernels*), Host Time Outside CUDA Calls
 (instead of *framework*), in CUDA Memory Calls and in CUDA Graph Management
 Calls. SMs Active is averaged over all the SMs, in the same samples as GR
 Active (checked on the vLLM Width traces); DRAM bandwidth above 100% may come
-from traffic outside graphics/compute engine activity. The row labels of
-the report (``gpuassessment.py``, ``interactiveplots.py``) still use the
-previous names.
+from traffic outside graphics/compute engine activity. The labels of the
+report, the standard output and the CSV files follow these names since
+57ed5ab (a test keeps them equal to ``definitions.yaml``).
+
+2026-12-05, new layout of the view (proposal
+*BasicAnalysis_Complementary_Metrics_Design*, phase 2): the order of the
+sections follows the analysis, not the order agreed on 2026-11-30. Numbered
+sections, each with a title, an analytical question and a "Read:" line:
+1 GPU Execution Characterization (context), 2 SM Utilization (efficiency
+table, diagnostic path, trend), 3 GPU Resource Activity (selector Both /
+Kernel time / GPU activity), 4 Device Workload and Scalability (two or more
+traces; selector Ratios / Scalability, the scalability view adds the Device
+Computation Scalability of the model), 5 Host Time Decomposition. The
+printable report has no selectors (both normalizations and the ratios).
+Next phases: 3 stacked Host bar and CUDA call breakdown (the call counts
+need a new cfg), 4 links from the model factors to the evidence.
 
 Implemented on ``feature/gpu-assessment-metrics`` (2026-12-01, see the
 release notes). Also from the meeting, not done yet: the hybrid approach

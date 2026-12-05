@@ -3195,23 +3195,23 @@ three different bases, each answering a different question:
      - integral / GR Active integral
      - How are the GPU resources used while the GPU is active?
 
-In the report, each table answers one question and holds one kind of
-quantity (see :ref:`complementary-metrics-view`):
+In the report (see :ref:`complementary-metrics-view`), these indicators
+are shown in the sections of the Complementary Metrics view:
 
-* **How much more work than the reference?** The **work ratios**
+* **GPU Resource Activity**: for each unit, in % of its cycles (SM Issue
+  Activity, Tensor Core Activity) or of the peak sustained DRAM bandwidth
+  (read, write), relative to kernel time and relative to GPU activity.
+* **Device Workload and Scalability**: the **work ratios**
   :math:`I / I_{ref}` (and :math:`G / G_{ref}` for the kernel time), shown
-  as 26.0×, next to the **Workload** row :math:`W / W_{ref}` (the workload
-  ratio, the device ratio with weak scaling, or 1 with strong scaling).
-  They carry the same information as the scalabilities: scalability =
-  workload ratio / work ratio. For the DRAM counters, the ratio is the ratio of the bytes; for
-  the compute counters, of the time with the unit active. The ratios are
-  valid only when all the executions ran on the same GPU model.
-* **How intensely do the kernels use the GPU units?** For each unit, in % of
-  its cycles (SM Issue Activity, Tensor Core Activity) or of the peak
-  sustained DRAM bandwidth (read, write), relative to kernel time and
-  relative to GPU activity.
-* **Is the GPU kept busy?** Kernel Time, GPU Active, Achieved Occupancy and
-  GPC Clock.
+  as 26.0×, next to the **Workload Ratio** :math:`W / W_{ref}` (the
+  workload ratio, the device ratio with weak scaling, or 1 with strong
+  scaling), or, in the other view, the scalabilities. They carry the same
+  information: scalability = workload ratio / work ratio. For the DRAM
+  counters, the ratio is the ratio of the bytes; for the compute counters,
+  of the time with the unit active. The ratios are valid only when all the
+  executions ran on the same GPU model.
+* **GPU Execution Characterization**: Kernel Time, GPU Active, Achieved
+  Occupancy and GPC Clock.
 
 The CSV files and the standard output keep the three groups by base
 (scalabilities, percentages over kernel time, averages while the GPU is

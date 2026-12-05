@@ -8,6 +8,7 @@ import os
 import math
 import json
 import html
+from collections import OrderedDict
 
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -881,86 +882,141 @@ KERNEL_PCT_ORDER = list(gpuassessment.mod_kernel_pct_doc)
 HOST_CALLS_ORDER = list(gpuassessment.mod_host_calls_doc)
 WORK_RATIO_ORDER = list(gpuassessment.mod_work_ratio_doc)
 
-# Complementary Metrics: one question per table, each table with one kind of
-# quantity. (name, question = heading, table label, "Read:" line, groups);
-# groups = [(group label or None, [(metric key, row label)])].
-COMPLEMENTARY_TYPE_TABLES = [
-    ("work_ratio", "How much more work than the reference?",
-     "Work (\u00d7 reference)",
-     "Read: how many times the work of the reference each execution does "
-     "(I / I_ref, from the GPU hardware counters integrated over the whole "
-     "execution). Compare each row with the Workload row: equal = the work "
-     "grows as the workload; lower = each unit of workload needs less of it "
-     "(the work is amortized); higher = it needs more. Valid only when all "
-     "the executions ran on the same GPU model.",
-     [(None, [
-         ("dev_workload_ratio", "Workload Ratio"),
-         ("dev_kernel_time_ratio", "Kernel Time Ratio"),
-         ("dev_sm_issue_ratio", "SM Issue Activity Ratio"),
-         ("dev_tensor_ratio", "Tensor Core Activity Ratio"),
-         ("dev_dram_read_ratio", "DRAM Read Volume Ratio"),
-         ("dev_dram_write_ratio", "DRAM Write Volume Ratio"),
-     ])]),
-    ("intensity", "How intensely do the kernels use the GPU units?",
-     "Use of the GPU units (%)",
-     "Read: the activity of each unit integrated over the analyzed "
-     "execution, in % of its cycles (compute) or of the peak sustained DRAM "
-     "bandwidth (memory), relative to kernel time (integral / kernel time) "
-     "and relative to GPU activity (integral / GR Active integral). Closer "
-     "to 100% = the unit is closer to its limit; the unit nearest to its "
-     "limit is a candidate for investigation, not a confirmed bottleneck. "
-     "DRAM traffic outside compute activity, including copy-engine "
-     "transfers, can give values above 100%; they do not imply that the "
-     "peak sustained bandwidth was exceeded.",
-     [("Compute: SM Issue Activity (% of cycles)", [
-         ("dev_sm_issue_kernel_pct", "Relative to kernel time"),
-         ("dev_hwc_sm_utilization",
-          "Relative to GPU activity (= SM Utilization, see below)"),
-     ]),
-      ("Compute: Tensor Core Activity (% of cycles)", [
-          ("dev_tensor_kernel_pct", "Relative to kernel time"),
-          ("dev_hwc_tensor_activity", "Relative to GPU activity"),
-      ]),
-      ("Memory: DRAM Read Bandwidth (% of peak sustained rate)", [
-          ("dev_dram_read_kernel_pct", "Relative to kernel time"),
-          ("dev_hwc_dram_read", "Relative to GPU activity"),
-      ]),
-      ("Memory: DRAM Write Bandwidth (% of peak sustained rate)", [
-          ("dev_dram_write_kernel_pct", "Relative to kernel time"),
-          ("dev_hwc_dram_write", "Relative to GPU activity"),
-      ])]),
-    ("activity", "Is the GPU kept busy?",
-     "GPU activity",
-     "Read: the kernel time, the fraction of the execution with the GPU "
-     "active (GPU Active, compare it with the kernel time / elapsed time), "
-     "the warps resident on the SMs (Achieved Occupancy, run average) and "
-     "the clock. Low GPU Active = the GPU waits for work (see the Device "
-     "Orchestration Efficiency and the Host time split).",
-     [(None, [
-         ("dev_kernel_time", "Kernel Time"),
-         ("dev_hwc_gpu_active", "GPU Active (HW counters)"),
-         ("dev_hwc_achieved_occupancy", "Achieved Occupancy (run average)"),
-         ("dev_hwc_gpc_clock", "GPC Clock"),
-     ])]),
-]
-
-SM_TABLE_QUESTION = "Do the SMs issue instructions while the GPU is active?"
-SM_TABLE_READ = (
-    "Read: an efficiency (higher is better). SM Utilization = SM Coverage "
-    "(are the SMs given work?) \u00d7 SM Issue Efficiency (do the active SMs "
-    "issue an instruction every cycle, or do their warps wait?). Low SM "
-    "Coverage = not enough parallel work (few blocks per kernel); low SM "
-    "Issue Efficiency = the warps of the active SMs wait (memory, latency, "
-    "dependencies). Follow the Diagnostic path below."
-)
-HOST_CALLS_QUESTION = "Where do the Host units spend their time?"
-HOST_CALLS_READ = (
-    "Read: time of the Host units (one per process with GPU streams) "
-    "outside CUDA calls and in each group of CUDA calls, in % of the Host "
-    "time; the parts add up to 100%. A low Device Orchestration Efficiency "
-    "with a large share outside CUDA calls means that the devices wait "
-    "for the host to launch the next kernels."
-)
+# Complementary Metrics, in the order of the analysis
+# (doc/design/gpu_assessment_metrics.rst, 2026-12-05): what the GPU did, the
+# SM model, how intensely the units were used, how the work grows with the
+# workload, and where the Host time goes. Each section has a title, an
+# analytical question and a "Read:" line. Indicator tables:
+# groups = [(group label or None, [(metric key, row label[, normalization])])];
+# the normalization ("kernel" or "gpu") is used by the selector of section 3.
+COMPLEMENTARY_SECTIONS = OrderedDict([
+    ("characterization", {
+        "title": "GPU Execution Characterization",
+        "question": "What did the GPUs do during the execution?",
+        "read": (
+            "Read: Kernel Time is summed across the devices; GPU Active is "
+            "averaged over the execution time and the devices with sampled "
+            "counters (compare it with kernel time / elapsed time); Achieved "
+            "Occupancy is relative to active SM activity (run average, not "
+            "per kernel); GPC Clock is weighted by GPU activity. Higher is "
+            "not necessarily better. Low GPU Active = the GPU waits for work "
+            "(see the Device Orchestration Efficiency and the Host Time "
+            "Decomposition)."),
+        "table_label": "GPU execution",
+        "groups": [(None, [
+            ("dev_kernel_time", "Kernel Time"),
+            ("dev_hwc_gpu_active", "GPU Active (HW counters)"),
+            ("dev_hwc_achieved_occupancy", "Achieved Occupancy (run average)"),
+            ("dev_hwc_gpc_clock", "GPC Clock"),
+        ])],
+    }),
+    ("sm", {
+        "title": "SM Utilization",
+        "question": "Do the SMs issue instructions while the GPU is active?",
+        "read": (
+            "Read: an efficiency (higher is better; 100% is a theoretical "
+            "reference, not a target for every workload). SM Utilization = "
+            "SM Coverage (are the SMs given work?) \u00d7 SM Issue Efficiency "
+            "(do the active SMs issue an instruction every cycle, or do their "
+            "warps wait?). Low SM Coverage = not enough parallel work (grid "
+            "size, kernel tails); low SM Issue Efficiency = the warps of the "
+            "active SMs wait (occupancy, memory, latency, dependencies). "
+            "Follow the Diagnostic path below."),
+    }),
+    ("activity", {
+        "title": "GPU Resource Activity",
+        "question": "How intensely do the kernels use the GPU units?",
+        "read": (
+            "Read: the activity of each unit integrated over the analyzed "
+            "execution, in % of its cycles (compute) or of the peak "
+            "sustained DRAM bandwidth (memory), relative to kernel time "
+            "(integral / kernel time) and relative to GPU activity "
+            "(integral / GR Active integral); the selector shows one "
+            "normalization or both. Closer to 100% = the unit is closer to "
+            "its limit; the unit nearest to its limit is a candidate for "
+            "investigation, not a confirmed bottleneck. DRAM traffic outside "
+            "compute activity, including copy-engine transfers, can give "
+            "values above 100%; they do not imply that the peak sustained "
+            "bandwidth was exceeded."),
+        "table_label": "Use of the GPU units (%)",
+        "groups": [
+            ("Compute: SM Issue Activity (% of cycles)", [
+                ("dev_sm_issue_kernel_pct", "Relative to kernel time",
+                 "kernel"),
+                ("dev_hwc_sm_utilization",
+                 "Relative to GPU activity (= SM Utilization)", "gpu"),
+            ]),
+            ("Compute: Tensor Core Activity (% of cycles)", [
+                ("dev_tensor_kernel_pct", "Relative to kernel time",
+                 "kernel"),
+                ("dev_hwc_tensor_activity", "Relative to GPU activity",
+                 "gpu"),
+            ]),
+            ("Memory: DRAM Read Bandwidth (% of peak sustained rate)", [
+                ("dev_dram_read_kernel_pct", "Relative to kernel time",
+                 "kernel"),
+                ("dev_hwc_dram_read", "Relative to GPU activity", "gpu"),
+            ]),
+            ("Memory: DRAM Write Bandwidth (% of peak sustained rate)", [
+                ("dev_dram_write_kernel_pct", "Relative to kernel time",
+                 "kernel"),
+                ("dev_hwc_dram_write", "Relative to GPU activity", "gpu"),
+            ]),
+        ],
+    }),
+    ("workload", {
+        "title": "Device Workload and Scalability",
+        "question": "How much more work than the reference?",
+        "read": (
+            "Read: two views of the same comparison with the reference "
+            "(first trace). Ratios: how many times the work of the "
+            "reference each execution does (I / I_ref, from the GPU hardware "
+            "counters integrated over the whole execution); compare each row "
+            "with the Workload Ratio, not with 1\u00d7: equal = the work "
+            "grows as the workload; lower = the work is amortized; higher = "
+            "each unit of workload needs more. Scalability = Workload Ratio "
+            "/ ratio: 100% = proportional change; below 100% = more of that "
+            "work per unit of workload than the reference; above 100% = "
+            "less. Valid only when all the executions ran on the same GPU "
+            "model; Tensor Core and SM issue activity are time with the unit "
+            "active, not operation counts."),
+        "ratio_label": "Work (\u00d7 reference)",
+        "ratio_groups": [(None, [
+            ("dev_workload_ratio", "Workload Ratio"),
+            ("dev_kernel_time_ratio", "Kernel Time Ratio"),
+            ("dev_sm_issue_ratio", "SM Issue Activity Ratio"),
+            ("dev_tensor_ratio", "Tensor Core Activity Ratio"),
+            ("dev_dram_read_ratio", "DRAM Read Volume Ratio"),
+            ("dev_dram_write_ratio", "DRAM Write Volume Ratio"),
+        ])],
+        "scalability_label": "Scalability (%)",
+        "scalability_groups": [(None, [
+            ("dev_workload_ratio", "Workload Ratio"),
+            ("dev_comp_scale", "Device Computation Scalability"),
+            ("dev_comp_scale_unscaled",
+             "Device Computation Scalability (unscaled)"),
+            ("dev_sm_issue_work_scale", "SM Issue Activity Scalability"),
+            ("dev_tensor_work_scale", "Tensor Core Activity Scalability"),
+            ("dev_dram_read_scale", "DRAM Read Volume Scalability"),
+            ("dev_dram_write_scale", "DRAM Write Volume Scalability"),
+        ])],
+    }),
+    ("host_calls", {
+        "title": "Host Time Decomposition",
+        "question": "Where do the Host units spend their time?",
+        "read": (
+            "Read: time of the Host units (one per process with GPU streams) "
+            "outside CUDA calls and in each group of CUDA calls, in % of the "
+            "Host time (H \u00d7 T); the parts add up to 100%. The time "
+            "outside CUDA calls is the Host useful time (equal to the Host "
+            "Parallel Efficiency without MPI), not necessarily productive "
+            "computation; the time in CUDA calls is not the duration of the "
+            "device operations. A low Device Orchestration Efficiency with a "
+            "large share outside CUDA calls means that the devices wait for "
+            "the host to launch the next kernels."),
+        "table_label": "Host time (%)",
+    }),
+])
 
 GPU_ASSESSMENT_UNITS = {
     key: ("s" if key == "dev_kernel_time" else "%")
@@ -2598,10 +2654,12 @@ def _build_indicator_card_html(factors, metric_keys, metric_info, trace_list,
     if not keys:
         return ""
 
-    lines = [
-        "<h3 class='gpu-assessment-heading'>{}</h3>".format(html.escape(header)),
-        _gpu_assessment_read_html(intro),
-    ]
+    lines = []
+    if header:
+        lines.append("<h3 class='gpu-assessment-heading'>{}</h3>".format(
+            html.escape(header)))
+    if intro:
+        lines.append(_gpu_assessment_read_html(intro))
     lines += [
         "<div class='metric-table-card gpu-assessment-card' "
         "data-export-name='{}'>".format(html.escape(export_name, quote=True)),
@@ -2663,7 +2721,8 @@ def _gpu_assessment_read_html(text):
 
 def _build_grouped_indicator_card_html(groups, sources, trace_list,
                                        trace_labels, section_id, header,
-                                       intro, export_name, table_label=None):
+                                       intro, export_name, table_label=None,
+                                       card_class=""):
     """Card with a table of indicators grouped in blocks (no efficiency
     colours). groups: [(group label or None, [(metric key, row label)])];
     sources: {metric key: factors}. Rows without a value in any trace and
@@ -2675,13 +2734,16 @@ def _build_grouped_indicator_card_html(groups, sources, trace_list,
 
     def metric_info(key):
         return (GPU_ASSESSMENT_METRIC_INFO.get(key)
-                or DEVICE_HWC_METRIC_INFO.get(key) or {})
+                or DEVICE_HWC_METRIC_INFO.get(key)
+                or TALP_METRIC_INFO.get(key) or {})
 
     shown = []
     for group_label, rows in groups:
         kept = [
-            (key, row_label) for key, row_label in rows
-            if any(available(_read_metric(sources.get(key) or {}, key, trace))
+            (row[0], row[1], row[2] if len(row) > 2 else None)
+            for row in rows
+            if any(available(_read_metric(sources.get(row[0]) or {}, row[0],
+                                          trace))
                    for trace in trace_list)
         ]
         if kept:
@@ -2690,11 +2752,17 @@ def _build_grouped_indicator_card_html(groups, sources, trace_list,
         return ""
 
     columns = len(trace_labels) + 1
-    lines = [
-        "<h3 class='gpu-assessment-heading'>{}</h3>".format(html.escape(header)),
-        _gpu_assessment_read_html(intro),
-        "<div class='metric-table-card gpu-assessment-card' "
-        "data-export-name='{}'>".format(html.escape(export_name, quote=True)),
+    lines = []
+    if header:
+        lines.append("<h3 class='gpu-assessment-heading'>{}</h3>".format(
+            html.escape(header)))
+    if intro:
+        lines.append(_gpu_assessment_read_html(intro))
+    lines += [
+        "<div class='metric-table-card gpu-assessment-card {}' "
+        "data-export-name='{}'>".format(
+            html.escape(card_class, quote=True),
+            html.escape(export_name, quote=True)),
         "<div class='efficiency-table-wrapper'>",
         "<table class='metric-table device-hwc-indicators "
         "gpu-assessment-indicators'>",
@@ -2712,11 +2780,12 @@ def _build_grouped_indicator_card_html(groups, sources, trace_list,
                 "style='text-align:left; font-weight:700; "
                 "background:#f3f6fa;'>{}</td></tr>".format(
                     columns, html.escape(group_label)))
-        for metric_key, row_label in rows:
+        for metric_key, row_label, normalization in rows:
             info = metric_info(metric_key)
             full_label = _clean_metric_label(info.get("label", metric_key))
             indent = " style='padding-left:22px;'" if group_label else ""
-            lines.append("<tr>")
+            lines.append("<tr class='cm-norm-{}'>".format(normalization)
+                         if normalization else "<tr>")
             lines.append(
                 "<td class='metric-name' title='{}'{}>{}</td>".format(
                     html.escape(info.get("meaning", ""), quote=True),
@@ -2731,6 +2800,8 @@ def _build_grouped_indicator_card_html(groups, sources, trace_list,
                     continue
                 if metric_key in DEVICE_HWC_METRIC_INFO:
                     text = _format_device_hwc_indicator(metric_key, value)
+                elif metric_key in TALP_METRIC_INFO:
+                    text = "{0:.2f}%".format(value)
                 else:
                     text = gpuassessment.format_value(metric_key, value)
                     if metric_key == "dev_kernel_time":
@@ -2879,58 +2950,76 @@ def _build_device_hwc_guidance_html():
 
         <p>
             These metrics complement the Heterogeneous Model; they are not
-            factors of it. Each table answers one question, and the
-            <strong>Read:</strong> line under it says how to read its
-            values:
+            factors of it. The sections follow the order of the analysis;
+            each one has an analytical question and a
+            <strong>Read:</strong> line that says how to read its values:
         </p>
 
         <ol>
             <li>
-                <strong>How much more work than the reference?</strong>
-                How many times the work of the reference each execution does
-                (\u00d7), from the GPU hardware counters integrated over the
-                whole execution. Compare each row with the Workload row.
+                <strong>GPU Execution Characterization</strong>: what the
+                GPUs did (Kernel Time, GPU Active, Achieved Occupancy, GPC
+                Clock), the context of the next sections.
             </li>
             <li>
-                <strong>How intensely do the kernels use the GPU
-                units?</strong> The use of each unit in % of its cycles
-                (compute) or of the peak DRAM bandwidth (memory), relative
-                to kernel time and relative to GPU activity.
-            </li>
-            <li>
-                <strong>Is the GPU kept busy?</strong> Kernel time, GPU
-                Active, Achieved Occupancy and clock.
-            </li>
-            <li>
-                <strong>Do the SMs issue instructions while the GPU is
-                active?</strong> SM Utilization = SM Coverage \u00d7 SM Issue
+                <strong>SM Utilization</strong> = SM Coverage \u00d7 SM Issue
                 Efficiency, the only efficiency of the view (higher is
-                better); then the <strong>Diagnostic path</strong>.
+                better), with the <strong>Diagnostic path</strong>.
             </li>
             <li>
-                <strong>Where do the Host units spend their time?</strong>
-                The Host time split.
+                <strong>GPU Resource Activity</strong>: the activity of each
+                unit relative to kernel time and relative to GPU activity
+                (selector: both or one normalization).
+            </li>
+            <li>
+                <strong>Device Workload and Scalability</strong> (two or more
+                executions): the work compared with the reference, as ratios
+                (\u00d7) or as scalabilities (%), next to the Workload Ratio.
+            </li>
+            <li>
+                <strong>Host Time Decomposition</strong>: where the Host
+                units spend their time (outside CUDA calls and in each group
+                of CUDA calls).
             </li>
         </ol>
 
         <p>
             The other values are indicators: higher is not necessarily
-            better. The CSV files keep the scalabilities
-            (<code>device_work_metrics.csv</code>) and the percentages over
-            kernel time (<code>device_kernel_time_metrics.csv</code>).
+            better, so they are shown in one neutral colour. The CSV files
+            keep the scalabilities (<code>device_work_metrics.csv</code>) and
+            the values relative to kernel time
+            (<code>device_kernel_time_metrics.csv</code>).
         </p>
     """ + _build_metric_interaction_hint_html() + """
     </details>
     """
 
 
+def _cm_switch_html(options):
+    """Segmented selector of a switchable card; options = [(mode, label)],
+    the first one active (it is the initial data-cm-mode of the card)."""
+
+    buttons = []
+    for index, (mode, label) in enumerate(options):
+        buttons.append(
+            "<button type='button' class='cm-switch-button{}' "
+            "aria-pressed='{}' onclick=\"cmSetMode(this, '{}')\">{}</button>"
+            .format(" active" if index == 0 else "",
+                    "true" if index == 0 else "false",
+                    html.escape(mode, quote=True), html.escape(label)))
+    return ("<div class='cm-switch' role='group'>" + "".join(buttons)
+            + "</div>")
+
+
 def _build_complementary_cards(metrics_result, trace_list, trace_labels,
-                               section_id):
-    """Indicator cards of the Complementary Metrics view, one question per
-    table (COMPLEMENTARY_TYPE_TABLES): work ratios (x reference), use of the
-    GPU units (%, compute and memory), GPU activity, and the Host time split.
-    Returns ({name: html}, [gpuassessment metric keys of the cards shown]);
-    a card without values is "".
+                               section_id, printable=False):
+    """Tables of the indicator sections of the Complementary Metrics view
+    (COMPLEMENTARY_SECTIONS, without their headings): characterization,
+    activity (with a selector of the normalization), workload (Ratios and
+    Scalability views, with two or more traces) and host_calls. The
+    printable report has no selectors: it shows both normalizations and the
+    ratios. Returns ({name: html}, [metric keys shown]); a section without
+    values is "".
     """
 
     sources = {}
@@ -2940,22 +3029,66 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         sources[key] = metrics_result.get("work_ratio_factors") or {}
     for key in KERNEL_PCT_ORDER:
         sources[key] = metrics_result.get("kernel_pct_factors") or {}
+    sources["dev_comp_scale"] = metrics_result.get("device_factors") or {}
     if _has_device_hwc_metrics(metrics_result, trace_list):
         for key in DEVICE_HWC_CHAIN_ORDER + DEVICE_HWC_INDICATOR_ORDER:
             sources[key] = metrics_result.get("device_hwc_factors") or {}
 
-    cards = {}
     keys = []
-    for name, header, table_label, intro, groups in COMPLEMENTARY_TYPE_TABLES:
-        cards[name] = _build_grouped_indicator_card_html(
-            groups, sources, trace_list, trace_labels,
-            section_id=section_id, header=header, intro=intro,
-            export_name="complementary-" + name, table_label=table_label,
-        )
-        if cards[name]:
-            keys += [key for _label, rows in groups for key, _row in rows
-                     if key in GPU_ASSESSMENT_METRIC_INFO and key not in keys]
 
+    def card(name, groups, table_label, card_class=""):
+        html_card = _build_grouped_indicator_card_html(
+            groups, sources, trace_list, trace_labels,
+            section_id=section_id, header=None, intro=None,
+            export_name="complementary-" + name, table_label=table_label,
+            card_class=card_class,
+        )
+        if html_card:
+            for _label, rows in groups:
+                for row in rows:
+                    if row[0] not in keys and (
+                            row[0] in GPU_ASSESSMENT_METRIC_INFO
+                            or row[0] in TALP_METRIC_INFO):
+                        keys.append(row[0])
+        return html_card
+
+    cards = {}
+    spec = COMPLEMENTARY_SECTIONS["characterization"]
+    cards["characterization"] = card(
+        "characterization", spec["groups"], spec["table_label"])
+
+    spec = COMPLEMENTARY_SECTIONS["activity"]
+    activity = card("activity", spec["groups"], spec["table_label"])
+    if activity and not printable:
+        activity = (
+            "<div class='cm-switchable' data-cm-mode='both'>"
+            + _cm_switch_html([("both", "Both"),
+                               ("kernel", "Kernel time"),
+                               ("gpu", "GPU activity")])
+            + activity + "</div>")
+    cards["activity"] = activity
+
+    spec = COMPLEMENTARY_SECTIONS["workload"]
+    workload = ""
+    if len(trace_list) > 1:
+        ratios = card("work-ratio", spec["ratio_groups"], spec["ratio_label"],
+                      card_class="cm-view-ratios")
+        if printable:
+            workload = ratios
+        else:
+            scalability = card("work-scalability",
+                               spec["scalability_groups"],
+                               spec["scalability_label"],
+                               card_class="cm-view-scalability")
+            if ratios or scalability:
+                workload = (
+                    "<div class='cm-switchable' data-cm-mode='ratios'>"
+                    + _cm_switch_html([("ratios", "Ratios"),
+                                       ("scalability", "Scalability")])
+                    + ratios + scalability + "</div>")
+    cards["workload"] = workload
+
+    spec = COMPLEMENTARY_SECTIONS["host_calls"]
     cards["host_calls"] = _build_indicator_card_html(
         metrics_result.get("host_calls_factors") or {},
         HOST_CALLS_ORDER,
@@ -2963,14 +3096,36 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         trace_list,
         trace_labels,
         section_id=section_id,
-        header=HOST_CALLS_QUESTION,
-        intro=HOST_CALLS_READ,
-        table_label="Host time split (%)",
+        header=None,
+        intro=None,
+        table_label=spec["table_label"],
         export_name="complementary-host-calls",
     )
     if cards["host_calls"]:
         keys += HOST_CALLS_ORDER
     return cards, keys
+
+
+def _complementary_sections_html(bodies):
+    """Numbered sections of the Complementary Metrics view, in the order of
+    COMPLEMENTARY_SECTIONS; bodies = {name: html}, empty ones are left out
+    and do not take a number."""
+
+    parts = []
+    number = 0
+    for name, spec in COMPLEMENTARY_SECTIONS.items():
+        body = bodies.get(name) or ""
+        if not body:
+            continue
+        number += 1
+        parts.append(
+            "<div class='cm-section' data-cm-section='{name}'>"
+            "<h3 class='gpu-assessment-heading'>{number}. {title}</h3>"
+            "<p class='cm-question'>{question}</p>{read}{body}</div>".format(
+                name=name, number=number, title=html.escape(spec["title"]),
+                question=html.escape(spec["question"]),
+                read=_gpu_assessment_read_html(spec["read"]), body=body))
+    return "\n".join(parts)
 
 
 def _has_complementary_metrics(metrics_result, trace_list):
@@ -2993,12 +3148,11 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
                               trace_column_description=""):
     """Build the Complementary Metrics view (section id device-hwc).
 
-    One question per table: work ratios (How much more work than the
-    reference?), use of the GPU units (How intensely do the kernels use the
-    GPU units?), GPU activity (Is the GPU kept busy?), SM Utilization
-    Efficiency (Do the SMs issue instructions while the GPU is active?),
-    diagnostic path, trend, and Host time split last (Where do the Host
-    units spend their time?).
+    Numbered sections in the order of the analysis (COMPLEMENTARY_SECTIONS):
+    GPU Execution Characterization, SM Utilization (efficiency table,
+    diagnostic path, trend), GPU Resource Activity (normalization selector),
+    Device Workload and Scalability (Ratios / Scalability) and Host Time
+    Decomposition.
     """
 
     device_hwc_factors = metrics_result.get("device_hwc_factors") or {}
@@ -3036,12 +3190,22 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         metric_knowledge,
         indicator_units=DEVICE_HWC_INDICATOR_UNITS,
     ))
-    if card_keys:
+    assessment_keys = [key for key in card_keys
+                       if key in GPU_ASSESSMENT_METRIC_INFO]
+    model_keys = [key for key in card_keys
+                  if key not in GPU_ASSESSMENT_METRIC_INFO]
+    if assessment_keys:
         info_data.update(json.loads(_metric_info_json(
-            card_keys,
+            assessment_keys,
             GPU_ASSESSMENT_METRIC_INFO,
             metric_knowledge,
             indicator_units=GPU_ASSESSMENT_UNITS,
+        )))
+    if model_keys:
+        info_data.update(json.loads(_metric_info_json(
+            model_keys,
+            TALP_METRIC_INFO,
+            metric_knowledge,
         )))
     info_json = json.dumps(info_data)
 
@@ -3127,21 +3291,63 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         .device-hwc-analysis .device-hwc-indicators td:first-child {{
             font-size: var(--metric-font-size, clamp(15px, 0.9vw, 18px));
         }}
+        /* Sections of the view: title, analytical question, Read: line. */
+        .device-hwc-analysis .cm-section {{
+            margin-bottom: 26px;
+        }}
+        .device-hwc-analysis .cm-question {{
+            margin: 0 0 4px;
+            font-style: italic;
+            color: #34495e;
+        }}
+        /* Selectors (normalization; Ratios / Scalability). */
+        .device-hwc-analysis .cm-switch {{
+            display: inline-flex;
+            margin: 2px 0 8px;
+            border: 1px solid #b9cbe0;
+            border-radius: 4px;
+            overflow: hidden;
+        }}
+        .device-hwc-analysis .cm-switch-button {{
+            border: 0;
+            border-right: 1px solid #b9cbe0;
+            background: #ffffff;
+            color: #245887;
+            padding: 4px 14px;
+            font: inherit;
+            font-size: 13px;
+            cursor: pointer;
+        }}
+        .device-hwc-analysis .cm-switch-button:last-child {{
+            border-right: 0;
+        }}
+        .device-hwc-analysis .cm-switch-button.active {{
+            background: #245887;
+            color: #ffffff;
+        }}
+        .device-hwc-analysis [data-cm-mode="kernel"] tr.cm-norm-gpu,
+        .device-hwc-analysis [data-cm-mode="gpu"] tr.cm-norm-kernel,
+        .device-hwc-analysis [data-cm-mode="ratios"] .cm-view-scalability,
+        .device-hwc-analysis [data-cm-mode="scalability"] .cm-view-ratios {{
+            display: none;
+        }}
         </style>
+        <script>
+        function cmSetMode(button, mode) {{
+            const box = button.closest("[data-cm-mode]");
+            if (!box) {{
+                return;
+            }}
+            box.setAttribute("data-cm-mode", mode);
+            box.querySelectorAll(".cm-switch-button").forEach(function (b) {{
+                const active = b === button;
+                b.classList.toggle("active", active);
+                b.setAttribute("aria-pressed", active ? "true" : "false");
+            }});
+        }}
+        </script>
 
-        {work_ratio_html}
-
-        {intensity_html}
-
-        {activity_html}
-
-        {sm_table_html}
-
-        {patterns_html}
-
-        {trend_html}
-
-        {host_calls_html}
+        {sections_html}
 
         {efficiency_scale_html}
 
@@ -3155,10 +3361,10 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
             trace_column_description,
             quote=True,
         ),
-        sm_table_html=(
-            """
-        <h3 class='gpu-assessment-heading'>{question}</h3>
-        {read_html}
+        sections_html=_complementary_sections_html(dict(
+            cards,
+            sm=(
+                """
         <div
             class="metric-table-card"
             data-efficiency-export
@@ -3167,19 +3373,13 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         >
             {table}
         </div>
-            """.format(
-                columns=html.escape(trace_column_description, quote=True),
-                table=table_html,
-                question=html.escape(SM_TABLE_QUESTION),
-                read_html=_gpu_assessment_read_html(SM_TABLE_READ),
-            ) if table_html else ""
-        ),
-        work_ratio_html=cards["work_ratio"],
-        intensity_html=cards["intensity"],
-        activity_html=cards["activity"],
-        patterns_html=_build_device_hwc_patterns_html() if has_hwc else "",
-        trend_html=trend_html,
-        host_calls_html=cards["host_calls"],
+                """.format(
+                    columns=html.escape(trace_column_description, quote=True),
+                    table=table_html,
+                ) + _build_device_hwc_patterns_html() + trend_html
+                if table_html else ""
+            ),
+        )),
         efficiency_scale_html=(
             _build_efficiency_scale_html() if has_hwc else ""
         ),
@@ -3216,7 +3416,8 @@ def _build_printable_device_hwc_section(metrics_result, trace_list,
         )
 
     cards, _keys = _build_complementary_cards(
-        metrics_result, trace_list, trace_labels, "print-device-hwc")
+        metrics_result, trace_list, trace_labels, "print-device-hwc",
+        printable=True)
 
     def block(content):
         if not content:
@@ -3248,34 +3449,19 @@ def _build_printable_device_hwc_section(metrics_result, trace_list,
             <code>{trace_column_description}</code>
         </p>
 
-        {work_ratio_html}
-
-        {intensity_html}
-
-        {activity_html}
-
-        {table_html}
-
-        {patterns_html}
-
-        {host_calls_html}
+        {sections_html}
     </section>
     """.format(
         section_number=section_number,
-        patterns_html=_build_device_hwc_patterns_html() if has_hwc else "",
         scope_note_html=(
             _build_device_hwc_scope_note_html() if has_hwc else ""
         ),
         trace_column_description=html.escape(trace_column_description),
-        table_html=(
-            "<h3 class='gpu-assessment-heading'>{}</h3>{}".format(
-                html.escape(SM_TABLE_QUESTION),
-                _gpu_assessment_read_html(SM_TABLE_READ))
-            + block(table_html) if table_html else ""),
-        work_ratio_html=cards["work_ratio"],
-        intensity_html=cards["intensity"],
-        activity_html=cards["activity"],
-        host_calls_html=cards["host_calls"],
+        sections_html=_complementary_sections_html(dict(
+            cards,
+            sm=(block(table_html) + _build_device_hwc_patterns_html()
+                if table_html else ""),
+        )),
     )
 
 
@@ -15679,7 +15865,10 @@ def _build_basicanalysis_printable_report_html(
                 DEVICE_HWC_METRIC_INFO,
             )
         _, complementary_keys = _build_complementary_cards(
-            metrics_result, trace_list, trace_labels, "print-device-hwc")
+            metrics_result, trace_list, trace_labels, "print-device-hwc",
+            printable=True)
+        complementary_keys = [key for key in complementary_keys
+                              if key in GPU_ASSESSMENT_METRIC_INFO]
         if complementary_keys:
             _collect_metric_reference(
                 metric_reference,

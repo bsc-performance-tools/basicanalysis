@@ -299,6 +299,18 @@
   *While the GPU is active*, *Host Time Outside CUDA Calls* instead of
   *Outside CUDA calls (framework)*). A test keeps the labels equal to the
   names of `definitions.yaml`. The values do not change.
+- Complementary Metrics view in the order of the analysis, with numbered
+  sections, each with an analytical question and a **Read:** line: **1. GPU
+  Execution Characterization** (Kernel Time, GPU Active, Achieved Occupancy,
+  GPC Clock), **2. SM Utilization** (SM Utilization, SM Coverage, SM Issue
+  Efficiency, Diagnostic path, trend), **3. GPU Resource Activity** (each
+  unit relative to kernel time and relative to GPU activity, with a selector
+  Both / Kernel time / GPU activity), **4. Device Workload and Scalability**
+  (two or more executions; selector Ratios / Scalability, the second view
+  with the Device Computation Scalability and the counter scalabilities)
+  and **5. Host Time Decomposition**. The printable report has the same
+  sections without selectors. The CSV files, the standard output and the
+  values do not change.
 - nsys2prv traces: the report no longer shows the Runtime Model (Application
   Efficiency and the Hybrid levels), in the interactive views, the
   printable report, and the Scaling view (Global and Parallel Efficiency
