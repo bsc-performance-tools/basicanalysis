@@ -1698,17 +1698,14 @@ metrics:
           engine is active.
     interpretation:
       low: >
-        The available SM instruction-issue capacity is underutilized
-        during graphics/compute engine activity. This can result
-        from limited SM Coverage, low SM Issue Efficiency, or both.
+        SM issue capacity is underused while the GPU is active, from low
+        SM Coverage, low SM Issue Efficiency, or both.
       high: >
-        A large fraction of the available SM instruction-issue
-        capacity is utilized, indicating extensive SM activity
-        and effective instruction issue within active SMs.
-        This does not necessarily imply high computational throughput.
+        Most SM issue capacity is used while the GPU is active; this
+        does not imply high computational throughput.
       above_100: >
-        Values above 100% are not expected and may indicate
-        measurement, aggregation, or normalization inconsistencies.
+        Not expected: check the measurement, aggregation or
+        normalization.
     typical_causes:
       - Insufficient parallelism or too few thread blocks to keep all SMs active
       - Uneven work distribution across SMs or kernel tail effects
@@ -1716,11 +1713,13 @@ metrics:
       - Memory access stalls that prevent active warps from issuing instructions
       - Instruction dependencies or execution pipeline limitations
     next_steps:
-      - Inspect SM Coverage and SM Issue Efficiency to identify the limiting component.
-      - If SM Coverage is low, inspect kernel parallelism, grid size, work distribution, and kernel tail effects.
-      - If SM Issue Efficiency is low, inspect occupancy, memory behavior, and sources of instruction stalls.
-      - Inspect DRAM Bandwidth to assess possible memory bandwidth saturation.
-      - Inspect Tensor Core Activity only for kernels expected to use Tensor Cores.
+      - >
+        Check which factor is low: SM Coverage (kernel parallelism, grid
+        size, tail effects) or SM Issue Efficiency (occupancy, memory
+        behavior, stalls).
+      - >
+        Check DRAM Bandwidth for memory saturation, and Tensor Core
+        Activity only for kernels expected to use Tensor Cores.
     children:
       - dev_hwc_sm_coverage
       - dev_hwc_sm_issue_eff
@@ -1753,27 +1752,26 @@ metrics:
           engine is active.
     interpretation:
       low: >
-        A significant fraction of the available SMs remains inactive
-        during GPU activity. This may indicate insufficient parallelism,
-        uneven work distribution, or kernel tail effects.
+        Many SMs stay idle while the GPU is active: insufficient
+        parallelism, uneven work or kernel tail effects.
       high: >
-        Most of the available SMs are active during GPU activity,
-        indicating extensive use of the SMs. This does not necessarily
-        imply high occupancy or effective instruction issue.
+        Most SMs are active; this does not imply high occupancy or
+        effective instruction issue.
       above_100: >
-        Values above 100% are not expected and may indicate measurement,
-        aggregation, or normalization inconsistencies.
+        Not expected: check the measurement, aggregation or
+        normalization.
     typical_causes:
       - Small grids with insufficient thread blocks to activate all SMs
       - Kernel tail effects, where only a few thread blocks remain active near kernel completion
       - Uneven workload across thread blocks, causing some SMs to become inactive earlier
       - Work decomposition that exposes insufficient parallelism to the GPU
     next_steps:
-      - Identify the kernels contributing most to the total kernel execution time.
-      - Inspect kernel grid dimensions (Kernel GrdX/Y/Z events) and compute the total number of thread blocks (GrdX × GrdY × GrdZ).
-      - Compare the number of thread blocks with the number of SMs to identify kernels with insufficient parallelism.
-      - Inspect the temporal evolution of the SMs Active counter to identify periods of low SM activity.
-      - Check for kernel tail effects and uneven workload across thread blocks.
+      - >
+        For the kernels with the most time, compare their thread blocks
+        (GrdX × GrdY × GrdZ events) with the number of SMs.
+      - >
+        Check the SMs Active counter over time for phases of low
+        activity, tail effects and uneven work across blocks.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -1802,17 +1800,14 @@ metrics:
           warp in flight, averaged across all SMs.
     interpretation:
       low: >
-        A significant fraction of the instruction-issue capacity
-        of active SMs is underutilized. This may indicate insufficient
-        eligible warps, execution stalls, or uneven activity across
-        SM sub-partitions.
+        Active SMs often issue no instruction: too few eligible warps,
+        stalls, or uneven sub-partition activity.
       high: >
-        A large fraction of the instruction-issue capacity of active
-        SMs is utilized, indicating effective instruction issue.
-        This does not necessarily imply high computational throughput.
+        Active SMs issue instructions in most cycles; this does not
+        imply high computational throughput.
       above_100: >
-        Values above 100% are not expected and may indicate measurement,
-        aggregation, or normalization inconsistencies.
+        Not expected: check the measurement, aggregation or
+        normalization.
     typical_causes:
       - Memory latency that leaves resident warps waiting for data
       - Insufficient resident warps to hide instruction or memory latency
@@ -1821,12 +1816,12 @@ metrics:
       - Execution resource limitations that prevent instruction issue
       - Uneven warp activity across SM sub-partitions
     next_steps:
-      - Identify the kernels contributing most to the total kernel execution time.
-      - Inspect the temporal evolution of SM Issue and SMs Active counters to identify periods of low instruction-issue utilization.
-      - Inspect Achieved Occupancy to assess whether limited resident warp availability may reduce latency hiding.
-      - If Achieved Occupancy is low, inspect thread block configuration, register usage, and shared memory usage.
-      - Inspect DRAM Bandwidth to assess whether memory bandwidth saturation may limit performance.
-      - Inspect eligible warps, warp stall reasons, and execution pipeline activity, when available, to identify instruction-issue limitations.
+      - >
+        Check Achieved Occupancy (if low: block size, registers, shared
+        memory) and DRAM Bandwidth (memory saturation).
+      - >
+        For the kernels with the most time, use Nsight Compute for
+        eligible warps, stall reasons and pipeline use.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -1853,38 +1848,21 @@ metrics:
         T: Duration of the analyzed execution interval
     interpretation:
       reading: >
-        This is an activity indicator rather than a measure of GPU
-        efficiency. Unlike the indicators normalized by GPU activity,
-        it is normalized by the execution runtime. Compare it with
-        the fraction of execution time covered by GPU kernels to
-        assess the consistency between hardware counter measurements
-        and recorded kernel activity. GPU idle periods and their
-        impact on application performance are assessed using the
-        Device metrics of the Heterogeneous Model.
+        Activity, not efficiency, over the whole run. It should be close
+        to kernel time / elapsed time; GPU idle time and its cost are
+        measured by the Device metrics of the Heterogeneous Model.
       low: >
-        The GPU graphics/compute engines are active during a relatively
-        small fraction of the execution.
+        The GPU is active during a small part of the execution.
       high: >
-        The GPU graphics/compute engines are active during a relatively
-        large fraction of the execution. This does not necessarily
+        The GPU is active during most of the execution; this does not
         imply efficient GPU execution.
     next_steps:
       - >
-        Compare GPU Active with the fraction of execution time covered
-        by GPU kernels.
+        Compare it with kernel time / elapsed time; a large difference
+        points to sampling, device coverage or conversion issues.
       - >
-        If a large discrepancy is observed, check sampling resolution,
-        device coverage, analysis intervals, counter semantics, and
-        trace conversion.
-      - >
-        Inspect GPU activity across individual devices to identify
-        differences that may be hidden by the average.
-      - >
-        Use the Device metrics of the Heterogeneous Model to assess
-        GPU idle periods and their impact on application performance.
-      - >
-        Inspect SM Utilization to characterize instruction-issue
-        activity during GPU-active periods.
+        Use Device Orchestration Efficiency for the cost of the idle
+        time, and SM Utilization for what happens while active.
     children: []
     availability: >
       Only for nsys2prv traces with sampled GPU metrics (Metrics GPU<n>
@@ -1916,19 +1894,15 @@ metrics:
           warp in flight, averaged across all SMs.
     interpretation:
       reading: >
-        Higher occupancy does not necessarily imply better performance.
-        Low occupancy may limit the ability to hide instruction or
-        memory latency, particularly when SM Issue Efficiency is also
-        low. Kernels with sufficient instruction-level parallelism can
-        perform well at lower occupancy. This is an execution-level
-        average and should be distinguished from the per-kernel achieved
-        occupancy reported by tools such as Nsight Compute.
+        Higher is not necessarily better: low occupancy matters when SM
+        Issue Efficiency is also low (less latency hiding). Run average,
+        not the per-kernel value of Nsight Compute.
       low: >
-        A relatively small fraction of the available warp slots
-        is occupied by resident warps within active SMs.
+        A small part of the warp slots of active SMs holds resident
+        warps.
       high: >
-        A relatively large fraction of the available warp slots
-        is occupied by resident warps within active SMs.
+        A large part of the warp slots of active SMs holds resident
+        warps.
     typical_causes:
       - High register usage per thread limiting the number of resident warps or blocks
       - High shared-memory usage per block limiting the number of resident blocks
@@ -1937,12 +1911,12 @@ metrics:
       - Insufficient concurrent work to populate the active SMs
       - Kernel tail effects reducing the number of resident warps
     next_steps:
-      - Compare Achieved Occupancy with SM Issue Efficiency to assess whether limited warp residency may affect instruction issue.
-      - Identify the kernels contributing most to the total kernel execution time.
-      - Inspect the temporal evolution of occupancy to identify differences across kernels and execution phases.
-      - Inspect kernel grid and block dimensions to assess the amount of concurrent work.
-      - Inspect Kernel Registers/Thread and Shared Memory events for resource limits that may restrict resident blocks or warps.
-      - Profile dominant kernels with Nsight Compute to analyze theoretical occupancy, per-kernel achieved occupancy, and warp eligibility.
+      - >
+        Compare it with SM Issue Efficiency; if both are low, check
+        block size, Registers/Thread and Shared Memory events of the
+        dominant kernels.
+      - >
+        Use Nsight Compute for theoretical and per-kernel occupancy.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -1968,25 +1942,20 @@ metrics:
           engine is active.
     interpretation:
       reading: >
-        This indicator is workload dependent. Low activity is expected
-        for workloads that do not use Tensor Core operations or use them
-        during only a small fraction of GPU activity. For workloads
-        expected to benefit from Tensor Cores, low activity may motivate
-        further analysis of the relevant kernels. High activity does
-        not necessarily imply high computational throughput.
+        Workload dependent: low is expected without Tensor Core
+        operations. High activity does not imply high throughput.
       low: >
-        Tensor Core pipeline activity is relatively low during
-        GPU activity.
+        Tensor Core pipelines are seldom active while the GPU is active.
       high: >
-        Tensor Core pipeline activity is relatively high during
-        GPU activity.
+        Tensor Core pipelines are often active while the GPU is active.
     next_steps:
-      - For workloads expected to use Tensor Cores, identify the dominant kernels and verify that they perform Tensor Core-eligible operations.
-      - Inspect the temporal evolution of Tensor Core Activity together with GPU kernel execution events.
-      - Check the numerical precision and data types used by these kernels (e.g. FP16, BF16, TF32 where appropriate).
-      - Check whether the matrix dimensions and data layouts are suitable for Tensor Core execution.
-      - For library-based matrix operations, verify that the selected library routines and configuration enable Tensor Core execution.
-      - Profile relevant kernels with Nsight Compute to investigate Tensor Core instruction execution and potential performance limitations.
+      - >
+        If Tensor Cores are expected, check that the dominant kernels
+        use eligible precisions (FP16, BF16, TF32), shapes and library
+        routines.
+      - >
+        Use Nsight Compute on those kernels for Tensor Core instruction
+        use.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -2013,43 +1982,25 @@ metrics:
           engine is active.
     interpretation:
       reading: >
-        This indicator is workload dependent. High values may indicate
-        intensive use of the device memory system relative to GPU
-        activity, but do not necessarily imply a memory bandwidth
-        limitation. Interpret it together with DRAM Write Bandwidth,
-        SM Issue Efficiency, and the expected memory behavior of
-        the workload. Low bandwidth does not exclude memory latency
-        limitations. DRAM traffic outside graphics/compute engine
-        activity, such as traffic generated by independent copy
-        engines, also contributes to this indicator.
+        Workload dependent. High values show intensive memory use but
+        not necessarily a bandwidth limit; low values do not exclude
+        latency limits. Read it with DRAM Write Bandwidth and SM Issue
+        Efficiency.
       low: >
-        DRAM read bandwidth is relatively low after normalization
-        by GPU activity.
+        Low DRAM read bandwidth while the GPU is active.
       high: >
-        DRAM read bandwidth is relatively high after normalization
-        by GPU activity.
+        High DRAM read bandwidth while the GPU is active.
       above_100: >
-        Values above 100% may result from DRAM read traffic
-        outside GPU graphics/compute engine activity, including
-        transfers performed by independent copy engines.
-        Such values do not imply that the hardware-specific
-        peak sustained DRAM read bandwidth has been exceeded.
+        Possible from DRAM read traffic outside GPU graphics/compute
+        engine activity, such as copy-engine transfers; the peak
+        bandwidth is not exceeded.
     next_steps:
       - >
-        Compare DRAM Read and Write Bandwidth with SM Issue
-        Efficiency to assess potential memory-related limitations.
+        If SM Issue Efficiency is also low, profile the dominant kernels
+        with Nsight Compute (bandwidth, latency, caches).
       - >
-        Inspect the temporal evolution of DRAM Read Bandwidth
-        together with GPU kernel execution and memory transfer
-        events.
-      - >
-        Identify and profile the dominant kernels with Nsight Compute
-        to investigate memory bandwidth, latency, and memory
-        hierarchy behavior.
-      - >
-        If memory bandwidth is confirmed as a limitation, investigate
-        data reuse, memory access patterns, cache behavior, and
-        opportunities to reduce DRAM traffic.
+        If bandwidth is the limit, look at data reuse, access patterns
+        and ways to reduce DRAM traffic.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -2076,43 +2027,25 @@ metrics:
           engine is active.
     interpretation:
       reading: >
-        This indicator is workload dependent. High values may indicate
-        intensive use of the device memory system relative to GPU
-        activity, but do not necessarily imply a memory bandwidth
-        limitation. Interpret it together with DRAM Read Bandwidth,
-        SM Issue Efficiency, and the expected memory behavior of
-        the workload. Low bandwidth does not exclude memory latency
-        limitations. DRAM traffic outside graphics/compute engine
-        activity, such as traffic generated by independent copy
-        engines, also contributes to this indicator.
+        Workload dependent. High values show intensive memory use but
+        not necessarily a bandwidth limit; low values do not exclude
+        latency limits. Read it with DRAM Read Bandwidth and SM Issue
+        Efficiency.
       low: >
-        DRAM write bandwidth is relatively low after normalization
-        by GPU activity.
+        Low DRAM write bandwidth while the GPU is active.
       high: >
-        DRAM write bandwidth is relatively high after normalization
-        by GPU activity.
+        High DRAM write bandwidth while the GPU is active.
       above_100: >
-        Values above 100% may result from DRAM write traffic
-        outside GPU graphics/compute engine activity, including
-        transfers performed by independent copy engines.
-        Such values do not imply that the hardware-specific
-        peak sustained DRAM write bandwidth has been exceeded.
+        Possible from DRAM write traffic outside GPU graphics/compute
+        engine activity, such as copy-engine transfers; the peak
+        bandwidth is not exceeded.
     next_steps:
       - >
-        Compare DRAM Read and Write Bandwidth with SM Issue
-        Efficiency to assess potential memory-related limitations.
+        If SM Issue Efficiency is also low, profile the dominant kernels
+        with Nsight Compute (bandwidth, latency, caches).
       - >
-        Inspect the temporal evolution of DRAM Write Bandwidth
-        together with GPU kernel execution and memory transfer
-        events.
-      - >
-        Identify and profile the dominant kernels with Nsight Compute
-        to investigate memory bandwidth, latency, and memory
-        hierarchy behavior.
-      - >
-        If memory bandwidth is confirmed as a limitation, investigate
-        data reuse, memory access patterns, cache behavior, and
-        opportunities to reduce DRAM traffic.
+        If bandwidth is the limit, look at intermediate data, access
+        patterns and ways to reduce DRAM traffic.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -2138,31 +2071,20 @@ metrics:
           engine is active.
     interpretation:
       reading: >
-        This indicator is workload and system dependent. Clock
-        frequency is not a performance quality measure, and higher
-        frequency does not necessarily imply better application
-        performance. It is most useful when comparing executions
-        on the same GPU model and under comparable system conditions.
+        Not a quality measure: a higher clock does not imply better
+        performance. Useful to compare executions on the same GPU model
+        and conditions.
       low: >
-        A relatively low activity-weighted GPC clock frequency
-        is observed.
+        Low clock frequency while the GPU is active.
       high: >
-        A relatively high activity-weighted GPC clock frequency
-        is observed.
+        High clock frequency while the GPU is active.
     next_steps:
       - >
-        Compare GPC Clock across executions on the same GPU model
-        and under comparable system conditions. An unexpectedly
-        lower clock frequency may help explain performance differences.
+        Compare it across executions on the same GPU model; an
+        unexpectedly lower clock can explain a slowdown.
       - >
-        Inspect the temporal evolution of GPC Clock together with
-        GPU activity and kernel execution events to identify frequency
-        variations across kernels and execution phases.
-      - >
-        If an unexpectedly low clock frequency is observed, inspect
-        GPU clock, power, temperature, and clock event reasons
-        (e.g. with nvidia-smi) to determine whether power, thermal,
-        or configured clock limits are involved.
+        If it is low, check power, temperature and clock event reasons
+        (for example with nvidia-smi).
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -2191,28 +2113,19 @@ metrics:
           Number of devices.
     interpretation:
       reading: >
-        This is an absolute aggregate time, not an efficiency
-        measure. It depends on the workload and kernel execution
-        performance. Since kernel times are summed across devices,
-        it may exceed the elapsed execution time. It is the basis
-        for Device Computation Scalability (G_ref / G).
+        Absolute time, not an efficiency. Summed across devices, so it
+        can exceed the elapsed time. It is the basis of Device
+        Computation Scalability (G_ref / G).
       low: >
-        A relatively small total time is spent executing compute
-        kernels across the devices.
+        Little total time in compute kernels across the devices.
       high: >
-        A relatively large total time is spent executing compute
-        kernels across the devices.
+        Much total time in compute kernels across the devices.
     next_steps:
       - >
-        Compare total kernel time across executions using
-        Device Computation Scalability.
+        Compare it across executions with Device Computation
+        Scalability, taking the workload into account.
       - >
-        Interpret changes in total kernel time together with
-        changes in the workload.
-      - >
-        Inspect individual device kernel times and Device Load
-        Balance to assess the distribution of computation
-        across devices.
+        Check the kernel time per device and Device Load Balance.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2241,25 +2154,17 @@ metrics:
           in the reference execution.
     interpretation:
       reading: >
-        This indicator compares total kernel time between executions
-        without accounting for changes in workload. A value of 100%
-        indicates that total kernel time remains unchanged relative
-        to the reference. Multiplying this indicator by the workload
-        ratio gives the Device Computation Scalability. It should
-        not be interpreted as an efficiency measure.
+        Kernel time of the reference / kernel time, without the
+        workload: 100% = same kernel time. Times the Workload Ratio, it
+        gives Device Computation Scalability. Not an efficiency.
       low: >
-        Values below 100% indicate that the total kernel time
-        is greater than in the reference execution.
+        Below 100%: more total kernel time than the reference.
       high: >
-        Values above 100% indicate that the total kernel time
-        is smaller than in the reference execution.
+        Above 100%: less total kernel time than the reference.
     next_steps:
       - >
-        Compare this indicator with the workload ratio to assess
-        how total kernel time changes relative to the workload.
-      - >
-        Use Device Computation Scalability to compare kernel
-        execution performance per unit of workload.
+        Use Device Computation Scalability to compare the kernel time
+        per unit of workload.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2294,39 +2199,23 @@ metrics:
           scaling.
     interpretation:
       reading: >
-        A value of 100% indicates that integrated Tensor Core
-        activity grows proportionally to the workload. Values
-        below 100% indicate an increase in activity per unit of
-        workload relative to the reference; values above 100%
-        indicate a decrease. The ratio of integrated Tensor Core
-        activity (I_Tensor / I_Tensor_ref) is obtained by dividing
-        the workload ratio by this indicator expressed as a fraction.
-        Integrated activity can serve as a proxy for Tensor Core
-        work under comparable hardware and clock conditions,
-        but it does not directly measure the number of operations.
-        Higher values do not necessarily imply better performance.
+        100% = Tensor Core activity grows as the workload; below = more
+        activity per unit of workload, above = less. Active cycles, not
+        operations (same GPU and clock assumed). Higher is not
+        necessarily better.
       low: >
-        Values below 100% indicate greater integrated Tensor Core
-        activity per unit of workload than in the reference execution.
+        Below 100%: more Tensor Core activity per unit of workload than
+        the reference.
       high: >
-        Values above 100% indicate lower integrated Tensor Core
-        activity per unit of workload than in the reference execution.
+        Above 100%: less Tensor Core activity per unit of workload than
+        the reference.
     next_steps:
       - >
-        Compare it with Device Computation Scalability to assess
-        whether integrated Tensor Core activity grows proportionally
-        to total kernel time.
+        Compare it with Device Computation Scalability and the GPC Clock
+        of each execution.
       - >
-        Compare Tensor Core Activity across executions to investigate
-        changes in Tensor Core pipeline activity relative to GPU
-        graphics/compute engine activity.
-      - >
-        Compare GPC Clock and GPU models across executions to assess
-        the comparability of the integrated activity measurements.
-      - >
-        Inspect the kernel composition, numerical precision, and
-        kernel implementations across executions. Libraries may
-        select different matrix kernels for different problem sizes.
+        Check kernel composition and precision: libraries may select
+        different kernels for different problem sizes.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2362,46 +2251,23 @@ metrics:
           scaling.
     interpretation:
       reading: >
-        A value of 100% indicates that DRAM read volume changes
-        proportionally to the workload. Values below 100%
-        indicate an increase in read volume per unit of workload
-        relative to the reference; values above 100% indicate
-        a decrease. The ratio of integrated DRAM Read Bandwidth
-        (I_Read / I_Read_ref) is obtained by dividing the workload
-        ratio by this indicator expressed as a fraction.
-        Interpretation in terms of data volume assumes comparable
-        hardware-specific bandwidth reference rates across
-        executions. DRAM traffic generated outside compute kernel
-        execution also contributes to this indicator.
-        Higher values do not necessarily imply better performance.
+        100% = DRAM read volume grows as the workload; below = more per
+        unit of workload, above = less. Assumes the same peak bandwidth;
+        includes traffic outside kernels. Higher is not necessarily
+        better.
       low: >
-        Values below 100% indicate greater DRAM read volume
-        per unit of workload than in the reference execution,
-        assuming comparable bandwidth reference rates.
+        Below 100%: more DRAM read volume per unit of workload than the
+        reference.
       high: >
-        Values above 100% indicate lower DRAM read volume
-        per unit of workload than in the reference execution,
-        assuming comparable bandwidth reference rates.
+        Above 100%: less DRAM read volume per unit of workload than the
+        reference.
     next_steps:
       - >
-        Compare it with Device Computation Scalability to assess
-        whether DRAM read traffic grows proportionally to total
-        kernel time.
+        Compare it with Device Computation Scalability and DRAM Write
+        Volume Scalability.
       - >
-        Compare DRAM Read and Write Volume Scalability to
-        investigate changes in device memory traffic per unit
-        of workload.
-      - >
-        Inspect the DRAM bandwidth indicators to assess the
-        intensity of device memory traffic across executions.
-      - >
-        Inspect the temporal evolution of DRAM Read Bandwidth
-        together with GPU kernel execution and memory transfer
-        events to investigate the origin of changes in traffic.
-      - >
-        Investigate changes in kernel implementations, data
-        reuse, memory access patterns, and cache behavior that
-        may explain differences in DRAM read volume.
+        Check changes in kernels, data reuse, access patterns and
+        caches.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2437,46 +2303,23 @@ metrics:
           scaling.
     interpretation:
       reading: >
-        A value of 100% indicates that DRAM write volume changes
-        proportionally to the workload. Values below 100%
-        indicate an increase in write volume per unit of workload
-        relative to the reference; values above 100% indicate
-        a decrease. The ratio of integrated DRAM Write Bandwidth
-        (I_Write / I_Write_ref) is obtained by dividing the workload
-        ratio by this indicator expressed as a fraction.
-        Interpretation in terms of data volume assumes comparable
-        hardware-specific bandwidth reference rates across
-        executions. DRAM traffic generated outside compute kernel
-        execution also contributes to this indicator.
-        Higher values do not necessarily imply better performance.
+        100% = DRAM write volume grows as the workload; below = more per
+        unit of workload, above = less. Assumes the same peak bandwidth;
+        includes traffic outside kernels. Higher is not necessarily
+        better.
       low: >
-        Values below 100% indicate greater DRAM write volume
-        per unit of workload than in the reference execution,
-        assuming comparable bandwidth reference rates.
+        Below 100%: more DRAM write volume per unit of workload than the
+        reference.
       high: >
-        Values above 100% indicate lower DRAM write volume
-        per unit of workload than in the reference execution,
-        assuming comparable bandwidth reference rates.
+        Above 100%: less DRAM write volume per unit of workload than the
+        reference.
     next_steps:
       - >
-        Compare it with Device Computation Scalability to assess
-        whether DRAM write traffic grows proportionally to total
-        kernel time.
+        Compare it with Device Computation Scalability and DRAM Read
+        Volume Scalability.
       - >
-        Compare DRAM Read and Write Volume Scalability to
-        investigate changes in device memory traffic per unit
-        of workload.
-      - >
-        Inspect the DRAM bandwidth indicators to assess the
-        intensity of device memory traffic across executions.
-      - >
-        Inspect the temporal evolution of DRAM Write Bandwidth
-        together with GPU kernel execution and memory transfer
-        events to investigate the origin of changes in traffic.
-      - >
-        Investigate changes in kernel implementations, intermediate
-        data storage, memory access patterns, and cache behavior
-        that may explain differences in DRAM write volume.
+        Check changes in kernels, intermediate data, access patterns and
+        caches.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2513,44 +2356,23 @@ metrics:
           scaling.
     interpretation:
       reading: >
-        A value of 100% indicates that integrated instruction-issue
-        activity changes proportionally to the workload. Values
-        below 100% indicate an increase in activity per unit of
-        workload relative to the reference; values above 100%
-        indicate a decrease. The ratio of integrated instruction-issue
-        activity (I_Issue / I_Issue_ref) is obtained by dividing
-        the workload ratio by this indicator expressed as a fraction.
-        Integrated activity can serve as a proxy for the number
-        of instructions issued under comparable GPU architecture,
-        clock frequency, and instruction-issue semantics, but it
-        does not directly measure the amount of computational work.
-        Higher values do not necessarily imply better performance.
+        100% = instruction-issue activity grows as the workload; below =
+        more per unit of workload, above = less. Proxy for instructions
+        issued on the same GPU and clock, not for work done. Higher is
+        not necessarily better.
       low: >
-        Values below 100% indicate greater integrated instruction-issue
-        activity per unit of workload than in the reference execution.
+        Below 100%: more instruction-issue activity per unit of workload
+        than the reference.
       high: >
-        Values above 100% indicate lower integrated instruction-issue
-        activity per unit of workload than in the reference execution.
+        Above 100%: less instruction-issue activity per unit of workload
+        than the reference.
     next_steps:
       - >
-        Compare it with Device Computation Scalability to assess
-        whether integrated instruction-issue activity grows
-        proportionally to total kernel time.
+        Compare it with Device Computation Scalability, SM Utilization
+        and the GPC Clock of each execution.
       - >
-        Compare SM Utilization, SM Coverage, and SM Issue Efficiency
-        across executions to investigate changes in instruction-issue
-        activity relative to GPU activity.
-      - >
-        Compare GPC Clock and GPU models across executions to assess
-        the comparability of the integrated activity measurements.
-      - >
-        Inspect the kernel composition and kernel implementations
-        across executions to investigate changes in instruction-issue
-        activity.
-      - >
-        Profile relevant kernels with Nsight Compute to investigate
-        instruction counts, instruction mix, and potential execution
-        limitations.
+        Check kernel composition; use Nsight Compute for instruction
+        counts and mix.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2579,27 +2401,18 @@ metrics:
           Device workload of the reference execution.
     interpretation:
       reading: >
-        The workload ratio is determined from the Device workload
-        specified with --workload, the device ratio with weak
-        scaling, or 1 with strong scaling. It provides the
-        comparison baseline for the other ratio indicators.
-        A measured quantity whose ratio equals the workload
-        ratio changes proportionally to the workload.
-        This indicator is not a measure of performance.
+        Workload of each execution relative to the reference: from
+        --workload, the device ratio with weak scaling, or 1 with strong
+        scaling. The baseline for the other ratios; not a performance
+        measure.
       low: >
-        Values below 1 indicate a smaller workload than in
-        the reference execution.
+        Below 1: smaller workload than the reference.
       high: >
-        Values above 1 indicate a larger workload than in
-        the reference execution.
+        Above 1: larger workload than the reference.
     next_steps:
       - >
-        Verify that the workload ratio represents the intended
-        scaling experiment.
-      - >
-        Compare the other ratio indicators with the Workload
-        Ratio to assess whether the measured quantities change
-        proportionally to the workload.
+        Check that it matches the intended scaling experiment, then
+        compare the other ratios with it.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2628,37 +2441,22 @@ metrics:
           in the reference execution.
     interpretation:
       reading: >
-        Compare this indicator with the Workload Ratio.
-        Equal values indicate that total kernel time changes
-        proportionally to the workload. Values below the
-        Workload Ratio indicate a decrease in kernel time per
-        unit of workload relative to the reference; values
-        above it indicate an increase.
-        Device Computation Scalability is obtained by dividing
-        the Workload Ratio by the Kernel Time Ratio.
+        Equal to the Workload Ratio = kernel time grows as the workload;
+        below = less kernel time per unit of workload, above = more.
+        Workload Ratio / this ratio = Device Computation Scalability.
       low: >
-        Values below the Workload Ratio indicate that less
-        total kernel time is spent per unit of workload than
-        in the reference execution.
+        Below the Workload Ratio: less kernel time per unit of workload
+        than the reference.
       high: >
-        Values above the Workload Ratio indicate that more
-        total kernel time is spent per unit of workload than
-        in the reference execution.
+        Above the Workload Ratio: more kernel time per unit of workload
+        than the reference.
     next_steps:
       - >
-        Compare the Kernel Time Ratio with the Workload Ratio
-        to assess whether total kernel time changes
-        proportionally to the workload.
+        Compare it with the SM Issue, Tensor Core and DRAM ratios: does
+        the kernel time follow the activity or the memory traffic?
       - >
-        Compare it with the SM Issue Activity Ratio, Tensor
-        Core Activity Ratio, and DRAM Read and Write Volume
-        Ratios to investigate whether changes in kernel time
-        are accompanied by changes in computational activity
-        or memory traffic.
-      - >
-        Inspect the kernel composition and individual kernel
-        execution times across executions to investigate the
-        origin of changes in total kernel time.
+        Check the kernel composition and the time of the individual
+        kernels.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2688,47 +2486,22 @@ metrics:
           reference execution, summed across devices.
     interpretation:
       reading: >
-        Compare this indicator with the Workload Ratio.
-        Equal values indicate that integrated instruction-issue
-        activity changes proportionally to the workload.
-        Values below the Workload Ratio indicate a decrease
-        in activity per unit of workload relative to the
-        reference; values above it indicate an increase.
-        SM Issue Activity Scalability is obtained by dividing
-        the Workload Ratio by this indicator.
-        Interpretation in terms of the number of instructions
-        issued assumes comparable GPU architecture, clock
-        frequency, and instruction-issue semantics.
-        Lower values do not necessarily imply better performance.
+        Equal to the Workload Ratio = instruction-issue activity grows
+        as the workload; below = less per unit of workload, above =
+        more. Proxy for instructions issued on the same GPU and clock.
+        Lower is not necessarily better.
       low: >
-        Values below the Workload Ratio indicate lower integrated
-        instruction-issue activity per unit of workload than
-        in the reference execution.
+        Below the Workload Ratio: less instruction-issue activity per
+        unit of workload than the reference.
       high: >
-        Values above the Workload Ratio indicate greater integrated
-        instruction-issue activity per unit of workload than
-        in the reference execution.
+        Above the Workload Ratio: more instruction-issue activity per
+        unit of workload than the reference.
     next_steps:
       - >
-        Compare the SM Issue Activity Ratio with the Workload
-        Ratio to assess whether integrated instruction-issue
-        activity changes proportionally to the workload.
+        Compare it with the Kernel Time Ratio and the GPC Clock of each
+        execution.
       - >
-        Compare it with the Kernel Time Ratio to assess whether
-        integrated instruction-issue activity changes
-        proportionally to total kernel time.
-      - >
-        Inspect SM Utilization, SM Coverage, and SM Issue
-        Efficiency to investigate changes in instruction-issue
-        activity relative to GPU activity.
-      - >
-        Compare GPC Clock and GPU models across executions
-        to assess the comparability of the integrated activity
-        measurements.
-      - >
-        Inspect changes in kernel composition, kernel
-        implementations, and instruction mix that may explain
-        differences in instruction-issue activity.
+        Check kernel composition and instruction mix (Nsight Compute).
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2758,52 +2531,22 @@ metrics:
           reference execution, summed across devices.
     interpretation:
       reading: >
-        Compare this indicator with the Workload Ratio.
-        Equal values indicate that Tensor Core activity changes
-        proportionally to the workload. Values below the
-        Workload Ratio indicate a decrease in activity per unit
-        of workload relative to the reference; values above it
-        indicate an increase.
-        Tensor Core Activity Scalability is obtained by dividing
-        the Workload Ratio by this indicator.
-        Interpretation in terms of active cycles assumes
-        comparable GPU architecture and clock frequency.
-        Tensor Core activity does not directly measure the
-        number of arithmetic operations performed.
-        Lower values do not necessarily imply better performance.
+        Equal to the Workload Ratio = Tensor Core activity grows as the
+        workload; below = less per unit of workload, above = more.
+        Active cycles, not operations (same GPU and clock assumed).
+        Lower is not necessarily better.
       low: >
-        Values below the Workload Ratio indicate lower total
-        Tensor Core activity per unit of workload than in the
-        reference execution.
+        Below the Workload Ratio: less Tensor Core activity per unit of
+        workload than the reference.
       high: >
-        Values above the Workload Ratio indicate greater total
-        Tensor Core activity per unit of workload than in the
-        reference execution.
+        Above the Workload Ratio: more Tensor Core activity per unit of
+        workload than the reference.
     next_steps:
       - >
-        Compare the Tensor Core Activity Ratio with the Workload
-        Ratio to assess whether Tensor Core activity changes
-        proportionally to the workload.
+        Compare it with the Kernel Time Ratio, the DRAM ratios and the
+        GPC Clock of each execution.
       - >
-        Compare it with the Kernel Time Ratio to assess whether
-        Tensor Core activity changes proportionally to total
-        kernel time.
-      - >
-        Compare it with the DRAM Read and Write Volume Ratios
-        to investigate changes in the relationship between
-        Tensor Core activity and device memory traffic.
-      - >
-        Inspect Tensor Core Activity across executions to
-        investigate changes in Tensor Core pipeline activity
-        relative to GPU activity.
-      - >
-        Compare GPC Clock and GPU models across executions
-        to assess the comparability of the integrated activity
-        measurements.
-      - >
-        Inspect changes in kernel composition, numerical
-        precision, and kernel implementations that may explain
-        differences in Tensor Core activity.
+        Check kernel composition and precision across executions.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2834,52 +2577,23 @@ metrics:
           execution, summed across devices.
     interpretation:
       reading: >
-        Compare this indicator with the Workload Ratio.
-        Equal values indicate that DRAM read volume changes
-        proportionally to the workload. Values below the
-        Workload Ratio indicate a decrease in read volume
-        per unit of workload relative to the reference;
-        values above it indicate an increase.
-        DRAM Read Volume Scalability is obtained by dividing
-        the Workload Ratio by this indicator.
-        Interpretation in terms of data volume assumes the
-        same hardware-specific bandwidth reference rates
-        across devices and executions.
-        DRAM traffic generated outside compute kernel
-        execution also contributes to this indicator.
-        Lower values do not necessarily imply better performance.
+        Equal to the Workload Ratio = DRAM read volume grows as the
+        workload; below = less per unit of workload, above = more.
+        Assumes the same peak bandwidth; includes traffic outside
+        kernels. Lower is not necessarily better.
       low: >
-        Values below the Workload Ratio indicate lower DRAM
-        read volume per unit of workload than in the reference
-        execution, assuming the same bandwidth reference rates.
+        Below the Workload Ratio: less DRAM read volume per unit of
+        workload than the reference.
       high: >
-        Values above the Workload Ratio indicate greater DRAM
-        read volume per unit of workload than in the reference
-        execution, assuming the same bandwidth reference rates.
+        Above the Workload Ratio: more DRAM read volume per unit of
+        workload than the reference.
     next_steps:
       - >
-        Compare the DRAM Read Volume Ratio with the Workload
-        Ratio to assess whether DRAM read volume changes
-        proportionally to the workload.
+        Compare it with the Kernel Time, SM Issue, Tensor Core and DRAM
+        Write ratios.
       - >
-        Compare it with the Kernel Time Ratio to assess whether
-        DRAM read traffic changes proportionally to total
-        kernel time.
-      - >
-        Compare it with the SM Issue Activity Ratio and Tensor
-        Core Activity Ratio to investigate changes in the
-        relationship between computational activity and
-        memory read traffic.
-      - >
-        Compare it with the DRAM Write Volume Ratio to
-        investigate changes in device memory traffic.
-      - >
-        Inspect the DRAM Read Bandwidth indicators to assess
-        changes in memory traffic intensity across executions.
-      - >
-        Investigate changes in kernel implementations, data
-        reuse, memory access patterns, and cache behavior
-        that may explain differences in DRAM read volume.
+        Check changes in kernels, data reuse, access patterns and
+        caches.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2910,53 +2624,23 @@ metrics:
           execution, summed across devices.
     interpretation:
       reading: >
-        Compare this indicator with the Workload Ratio.
-        Equal values indicate that DRAM write volume changes
-        proportionally to the workload. Values below the
-        Workload Ratio indicate a decrease in write volume
-        per unit of workload relative to the reference;
-        values above it indicate an increase.
-        DRAM Write Volume Scalability is obtained by dividing
-        the Workload Ratio by this indicator.
-        Interpretation in terms of data volume assumes the
-        same hardware-specific bandwidth reference rates
-        across devices and executions.
-        DRAM traffic generated outside compute kernel
-        execution also contributes to this indicator.
-        Lower values do not necessarily imply better performance.
+        Equal to the Workload Ratio = DRAM write volume grows as the
+        workload; below = less per unit of workload, above = more.
+        Assumes the same peak bandwidth; includes traffic outside
+        kernels. Lower is not necessarily better.
       low: >
-        Values below the Workload Ratio indicate lower DRAM
-        write volume per unit of workload than in the reference
-        execution, assuming the same bandwidth reference rates.
+        Below the Workload Ratio: less DRAM write volume per unit of
+        workload than the reference.
       high: >
-        Values above the Workload Ratio indicate greater DRAM
-        write volume per unit of workload than in the reference
-        execution, assuming the same bandwidth reference rates.
+        Above the Workload Ratio: more DRAM write volume per unit of
+        workload than the reference.
     next_steps:
       - >
-        Compare the DRAM Write Volume Ratio with the Workload
-        Ratio to assess whether DRAM write volume changes
-        proportionally to the workload.
+        Compare it with the Kernel Time, SM Issue, Tensor Core and DRAM
+        Read ratios.
       - >
-        Compare it with the Kernel Time Ratio to assess whether
-        DRAM write traffic changes proportionally to total
-        kernel time.
-      - >
-        Compare it with the SM Issue Activity Ratio and Tensor
-        Core Activity Ratio to investigate changes in the
-        relationship between computational activity and
-        memory write traffic.
-      - >
-        Compare it with the DRAM Read Volume Ratio to
-        investigate changes in device memory traffic.
-      - >
-        Inspect the DRAM Write Bandwidth indicators to assess
-        changes in memory traffic intensity across executions.
-      - >
-        Investigate changes in kernel implementations,
-        intermediate data storage, memory access patterns,
-        and cache behavior that may explain differences in
-        DRAM write volume.
+        Check changes in kernels, intermediate data, access patterns and
+        caches.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2987,47 +2671,24 @@ metrics:
           Heterogeneous Model.
     interpretation:
       reading: >
-        This indicator characterizes Tensor Core pipeline
-        activity relative to total compute kernel time.
-        When Tensor Core activity outside compute kernels
-        is negligible, it approximates the average pipeline
-        activity during kernel execution.
-        Its interpretation depends on the computational
-        characteristics of the workload.
-        Low values are expected for workloads that do not
-        use Tensor Core operations.
-        High values indicate intensive use of Tensor Core
-        pipelines but do not necessarily imply high
-        computational throughput.
+        Average Tensor Core activity during the kernels, if activity
+        outside kernels is negligible. Low is expected without Tensor
+        Core operations; high does not imply high throughput.
       low: >
-        Tensor Core pipeline activity is relatively low
-        with respect to total compute kernel time.
+        Low Tensor Core activity relative to kernel time.
       high: >
-        Tensor Core pipeline activity is relatively high
-        with respect to total compute kernel time.
+        High Tensor Core activity relative to kernel time.
       above_100: >
-        Values above 100% may result from Tensor Core activity
-        outside recorded compute kernel intervals, hardware
-        counter sampling effects, or inconsistencies between
-        counter measurements and recorded kernel events.
-        Such values do not imply that Tensor Core pipeline
-        activity exceeds its hardware limit.
+        Possible from activity outside the recorded kernels, sampling
+        effects or counter/event mismatches; the hardware limit is not
+        exceeded.
     next_steps:
       - >
-        Compare this indicator with Tensor Core Activity
-        normalized by GPU activity to assess the effect
-        of the different normalization factors.
+        Compare it with the value relative to GPU activity: a large
+        difference means activity outside kernels.
       - >
-        Inspect the temporal evolution of the Tensor Active
-        counter together with compute kernel events to
-        identify kernels with Tensor Core activity.
-      - >
-        For workloads expected to use Tensor Cores, inspect
-        the numerical precision, library routines, and
-        implementations of the dominant kernels.
-      - >
-        Use Nsight Compute for a more detailed analysis
-        of Tensor Core utilization in individual kernels.
+        If Tensor Cores are expected, check precision and library
+        routines of the dominant kernels (Nsight Compute).
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -3059,51 +2720,24 @@ metrics:
           Heterogeneous Model.
     interpretation:
       reading: >
-        This indicator characterizes DRAM read traffic
-        intensity relative to total compute kernel time.
-        When DRAM read traffic outside compute kernels is
-        negligible, it approximates the average DRAM read
-        bandwidth during kernel execution.
-        Its interpretation depends on the memory access
-        characteristics of the workload.
-        High values may indicate intensive use of memory
-        bandwidth but do not necessarily imply bandwidth
-        saturation during kernel execution.
-        Low values do not exclude memory latency limitations.
+        Average DRAM read bandwidth during the kernels, if traffic
+        outside kernels is negligible. High values do not imply
+        saturation; low values do not exclude latency limits.
       low: >
-        DRAM read traffic intensity is relatively low
-        with respect to total compute kernel time.
+        Low DRAM read bandwidth relative to kernel time.
       high: >
-        DRAM read traffic intensity is relatively high
-        with respect to total compute kernel time.
+        High DRAM read bandwidth relative to kernel time.
       above_100: >
-        Values above 100% may result from DRAM read traffic
-        outside compute kernel intervals, including memory
-        transfers performed by independent copy engines,
-        hardware counter sampling effects, or inconsistencies
-        between counter measurements and recorded kernel events.
-        Such values do not necessarily imply that the physical
-        DRAM read bandwidth exceeds its peak sustained rate.
+        Possible from traffic outside the kernels (copy-engine
+        transfers), sampling effects or counter/event mismatches; the
+        peak bandwidth is not necessarily exceeded.
     next_steps:
       - >
-        Compare this indicator with DRAM Read Bandwidth
-        normalized by GPU activity to assess the effect
-        of the different normalization factors.
+        Compare it with the value relative to GPU activity and with SM
+        Issue Efficiency.
       - >
-        Compare it with DRAM Write Bandwidth relative to
-        Kernel Time to characterize device memory traffic.
-      - >
-        Compare it with SM Issue Efficiency to investigate
-        potential memory-related limitations.
-      - >
-        Inspect the temporal evolution of DRAM Read Bandwidth
-        together with compute kernel and memory transfer
-        events to distinguish memory traffic during and
-        outside compute kernel execution.
-      - >
-        Use Nsight Compute to investigate memory bandwidth,
-        memory access patterns, data reuse, and cache
-        behavior in the dominant kernels.
+        Check transfers in the trace to separate traffic in and outside
+        kernels; use Nsight Compute on the dominant kernels.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -3134,51 +2768,24 @@ metrics:
           Heterogeneous Model.
     interpretation:
       reading: >
-        This indicator characterizes DRAM write traffic
-        intensity relative to total compute kernel time.
-        When DRAM write traffic outside compute kernels is
-        negligible, it approximates the average DRAM write
-        bandwidth during kernel execution.
-        Its interpretation depends on the memory access
-        characteristics of the workload.
-        High values may indicate intensive use of memory
-        bandwidth but do not necessarily imply bandwidth
-        saturation during kernel execution.
-        Low values do not exclude memory latency limitations.
+        Average DRAM write bandwidth during the kernels, if traffic
+        outside kernels is negligible. High values do not imply
+        saturation; low values do not exclude latency limits.
       low: >
-        DRAM write traffic intensity is relatively low
-        with respect to total compute kernel time.
+        Low DRAM write bandwidth relative to kernel time.
       high: >
-        DRAM write traffic intensity is relatively high
-        with respect to total compute kernel time.
+        High DRAM write bandwidth relative to kernel time.
       above_100: >
-        Values above 100% may result from DRAM write traffic
-        outside compute kernel intervals, including memory
-        transfers performed by independent copy engines,
-        hardware counter sampling effects, or inconsistencies
-        between counter measurements and recorded kernel events.
-        Such values do not necessarily imply that the physical
-        DRAM write bandwidth exceeds its peak sustained rate.
+        Possible from traffic outside the kernels (copy-engine
+        transfers), sampling effects or counter/event mismatches; the
+        peak bandwidth is not necessarily exceeded.
     next_steps:
       - >
-        Compare this indicator with DRAM Write Bandwidth
-        normalized by GPU activity to assess the effect
-        of the different normalization factors.
+        Compare it with the value relative to GPU activity and with SM
+        Issue Efficiency.
       - >
-        Compare it with DRAM Read Bandwidth relative to
-        Kernel Time to characterize device memory traffic.
-      - >
-        Compare it with SM Issue Efficiency to investigate
-        potential memory-related limitations.
-      - >
-        Inspect the temporal evolution of DRAM Write Bandwidth
-        together with compute kernel and memory transfer
-        events to distinguish memory traffic during and
-        outside compute kernel execution.
-      - >
-        Use Nsight Compute to investigate memory bandwidth,
-        memory access patterns, intermediate data storage,
-        and cache behavior in the dominant kernels.
+        Check transfers in the trace to separate traffic in and outside
+        kernels; use Nsight Compute on the dominant kernels.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -3210,49 +2817,25 @@ metrics:
           Heterogeneous Model.
     interpretation:
       reading: >
-        This indicator characterizes SM instruction-issue
-        activity relative to total compute kernel time.
-        When instruction-issue activity outside compute kernels
-        is negligible, it approximates the average instruction-issue
-        activity during kernel execution.
-        Low values may indicate insufficient SM coverage,
-        limited availability of eligible warps, or execution
-        stalls.
-        High values indicate intensive instruction-issue
-        activity but do not necessarily imply high
-        computational throughput.
+        Average instruction-issue activity during the kernels, if
+        activity outside kernels is negligible. Low values: low SM
+        coverage, few eligible warps or stalls; high values do not imply
+        high throughput.
       low: >
-        SM instruction-issue activity is relatively low
-        with respect to total compute kernel time.
+        Low instruction-issue activity relative to kernel time.
       high: >
-        SM instruction-issue activity is relatively high
-        with respect to total compute kernel time.
+        High instruction-issue activity relative to kernel time.
       above_100: >
-        Values above 100% may result from instruction-issue
-        activity outside recorded compute kernel intervals,
-        hardware counter sampling effects, or inconsistencies
-        between counter measurements and recorded kernel events.
-        Such values do not imply that instruction-issue
-        activity exceeds its hardware limit.
+        Possible from activity outside the recorded kernels, sampling
+        effects or counter/event mismatches; the hardware limit is not
+        exceeded.
     next_steps:
       - >
-        Compare this indicator with SM Utilization to assess
-        the effect of the different normalization factors.
+        Compare it with SM Utilization (relative to GPU activity), then
+        check SM Coverage, SM Issue Efficiency and Achieved Occupancy.
       - >
-        Inspect SM Coverage and SM Issue Efficiency to
-        distinguish between limited SM activity and limited
-        instruction issue within active SMs.
-      - >
-        Inspect the temporal evolution of the SM Issue counter
-        together with compute kernel events to identify
-        kernels with low instruction-issue activity.
-      - >
-        Compare with Achieved Occupancy to investigate
-        potential limitations in latency hiding.
-      - >
-        Use Nsight Compute to investigate eligible warps,
-        instruction mix, execution stalls, and execution
-        resource limitations in the dominant kernels.
+        Use Nsight Compute on the dominant kernels for eligible warps,
+        stalls and instruction mix.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -3284,46 +2867,24 @@ metrics:
           Duration of the analyzed execution interval.
     interpretation:
       reading: >
-        This indicator is part of the Host Time Decomposition
-        based on CUDA API activity available in nsys2prv traces.
-        Time outside CUDA calls may include application
-        computation, framework operations, interpreter activity,
-        I/O, and waiting periods not captured by CUDA events.
-        These activities cannot be distinguished using the
-        recorded CUDA calls alone.
-        For traces without MPI, this time corresponds to Host
-        useful time according to the Heterogeneous Model, and
-        the indicator equals Host Parallel Efficiency when
-        the same time accounting is used.
-        The five CUDA call categories provide a decomposition
-        of the corresponding Host Parallel Efficiency loss.
+        Time of the Host units outside CUDA calls: application,
+        framework or interpreter work, I/O, or waits not seen as CUDA
+        calls. Without MPI it equals Host Parallel Efficiency; the CUDA
+        call groups split its loss.
       low: >
-        A large fraction of Host time is spent in CUDA calls.
-        Inspect the CUDA call categories to identify the
-        operations that contribute most to this time.
+        Much of the Host time is in CUDA calls: see which groups and
+        calls take it.
       high: >
-        A large fraction of Host time is spent outside CUDA
-        calls. When Device Orchestration Efficiency is low,
-        investigate whether Host activity between kernel
-        launches contributes to Device idle periods.
+        Most of the Host time is outside CUDA calls. With low Device
+        Orchestration Efficiency, the Host work between launches may
+        leave the Device idle.
     next_steps:
       - >
-        Inspect the Host Time Decomposition to identify
-        the CUDA call categories that account for the
-        remaining Host time.
+        With low Device Orchestration Efficiency, check in Paraver
+        whether the gaps between launches match Device idle time.
       - >
-        Compare this indicator with Device Orchestration
-        Efficiency to investigate potential limitations
-        in Host-Device interaction.
-      - >
-        Inspect the temporal relationship between CUDA calls
-        and Device kernel execution using Paraver to identify
-        Host activity associated with Device idle periods.
-      - >
-        If Host-side kernel submission overhead is identified
-        as a performance limitation, consider CUDA graphs
-        or kernel fusion to reduce the frequency of kernel
-        submissions and associated Host activity.
+        If submission is the limit, consider CUDA graphs or kernel
+        fusion.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -3352,41 +2913,21 @@ metrics:
           Duration of the analyzed execution interval.
     interpretation:
       reading: >
-        This indicator is part of the Host Time Decomposition
-        based on CUDA API activity available in nsys2prv traces.
-        It characterizes the fraction of Host time spent
-        submitting kernels and CUDA graphs for execution
-        on the Device.
-        High values may result from frequent kernel launches
-        or expensive launch calls.
-        The impact on application performance depends on
-        the extent to which kernel submission overlaps
-        Device computation.
+        Time of the Host units launching kernels and CUDA graphs:
+        frequent launches or expensive calls. It matters when the
+        launches do not keep ahead of the Device.
       low: >
-        A small fraction of Host time is spent in kernel
-        and CUDA graph launch calls.
+        Little Host time in launch calls.
       high: >
-        A large fraction of Host time is spent in kernel
-        and CUDA graph launch calls. This may indicate
-        significant kernel submission overhead.
+        Much Host time in launch calls: possible kernel submission
+        overhead.
     next_steps:
       - >
-        Inspect the number and duration of kernel and CUDA
-        graph launch calls to distinguish frequent launches
-        from expensive individual calls.
+        Check the number and mean duration of the launch calls (CUDA
+        call breakdown) and Device Orchestration Efficiency.
       - >
-        Compare this indicator with Device Orchestration
-        Efficiency to investigate whether kernel submission
-        limits Device performance.
-      - >
-        Inspect the temporal relationship between kernel
-        launch calls and Device kernel execution using
-        Paraver to identify potential submission delays
-        and Device idle periods.
-      - >
-        If frequent launches of short kernels are identified
-        as a performance limitation, consider kernel fusion
-        or CUDA graphs to reduce kernel submission overhead.
+        If many short kernels are launched, consider kernel fusion or
+        CUDA graphs.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -3417,52 +2958,22 @@ metrics:
           Duration of the analyzed execution interval.
     interpretation:
       reading: >
-        This indicator is part of the Host Time Decomposition
-        based on CUDA API activity available in nsys2prv traces.
-        It characterizes the fraction of Host time spent
-        synchronizing with the Device or querying the
-        completion of Device operations.
-        High values may result from long waiting periods
-        in blocking synchronization calls or frequent
-        synchronization and completion queries.
-        Synchronization time does not necessarily represent
-        a performance limitation, since the Device may
-        perform useful computation during this time.
-        Its impact on application performance depends on
-        the synchronization requirements and the opportunities
-        for overlapping Host and Device activity.
+        Time of the Host units waiting for the Device or querying its
+        completion. Not necessarily a loss: the Device may be computing
+        meanwhile.
       low: >
-        A small fraction of Host time is spent in CUDA
-        synchronization and completion query calls.
+        Little Host time in synchronization calls.
       high: >
-        A large fraction of Host time is spent in CUDA
-        synchronization and completion query calls.
-        This may indicate long waiting periods or frequent
-        synchronization operations.
+        Much Host time in synchronization calls: long waits or frequent
+        synchronization.
     next_steps:
       - >
-        Inspect the number and duration of synchronization
-        and completion query calls to distinguish frequent
-        calls from long waiting periods.
+        Check the number and mean duration of the calls (CUDA call
+        breakdown) to tell frequent calls from long waits.
       - >
-        Compare this indicator with Device Efficiency and
-        Device Orchestration Efficiency to investigate
-        the relationship between Host synchronization
-        and Device performance.
-      - >
-        Inspect the temporal relationship between CUDA
-        synchronization calls and Device activity using
-        Paraver to determine whether synchronization
-        overlaps useful Device computation or contributes
-        to Device idle periods.
-      - >
-        Investigate whether synchronization operations
-        are required by application data dependencies
-        or unnecessarily restrict Host-Device overlap.
-      - >
-        If unnecessary synchronization is identified,
-        consider asynchronous operations and event-based
-        dependencies to improve Host-Device overlap.
+        In Paraver, check whether the waits overlap Device work; if not
+        required by data dependencies, consider asynchronous operations
+        and events.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -3494,45 +3005,21 @@ metrics:
           Duration of the analyzed execution interval.
     interpretation:
       reading: >
-        This indicator is part of the Host Time Decomposition
-        based on CUDA API activity available in nsys2prv traces.
-        It characterizes the fraction of Host time spent
-        managing memory and issuing memory operations.
-        High values may result from frequent memory allocations
-        and deallocations, expensive memory management
-        operations, or blocking memory calls.
-        The time spent in these calls does not necessarily
-        correspond to the duration of the associated Device
-        memory operations, particularly when asynchronous
-        operations are used.
+        Time of the Host units in CUDA memory calls (allocation, copies,
+        sets). With asynchronous operations it is not the duration of
+        the Device transfer.
       low: >
-        A small fraction of Host time is spent in CUDA
-        memory calls.
+        Little Host time in CUDA memory calls.
       high: >
-        A large fraction of Host time is spent in CUDA
-        memory calls. This may indicate significant memory
-        management costs or waiting within memory calls.
+        Much Host time in CUDA memory calls: memory management costs or
+        blocking transfers.
     next_steps:
       - >
-        Inspect the number and duration of individual CUDA
-        memory calls to identify the operations that
-        contribute most to this time.
+        Check the memory calls of the CUDA call breakdown and Device
+        Communication Efficiency.
       - >
-        Compare this indicator with Device Transfer Efficiency
-        and Device Orchestration Efficiency to investigate
-        the impact of memory operations on Device performance.
-      - >
-        Inspect the temporal relationship between CUDA memory
-        calls, Device memory transfers, and compute kernel
-        execution using Paraver.
-      - >
-        If frequent memory allocations and deallocations
-        are identified as a performance limitation, consider
-        reusing allocations or using memory pools.
-      - >
-        If blocking memory transfers limit Host-Device overlap,
-        consider asynchronous transfers and pinned Host
-        memory where appropriate.
+        Reuse allocations or use memory pools; for blocking transfers,
+        consider asynchronous copies with pinned memory.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -3563,45 +3050,22 @@ metrics:
           Duration of the analyzed execution interval.
     interpretation:
       reading: >
-        This indicator is part of the Host Time Decomposition
-        based on CUDA API activity available in nsys2prv traces.
-        It characterizes the fraction of Host time spent
-        managing CUDA graphs.
-        High values may result from frequent graph creation,
-        repeated instantiation, or expensive graph updates.
-        The impact on application performance depends on
-        the extent to which graph management costs are
-        amortized through graph reuse and reductions in
-        kernel submission overhead.
+        Time of the Host units creating, instantiating or updating CUDA
+        graphs. It pays off when graphs are reused and reduce launch
+        overhead.
       low: >
-        A small fraction of Host time is spent in CUDA
-        graph management calls. This may reflect limited
-        use of CUDA graphs or effective graph reuse.
+        Little Host time in CUDA graph management: few graphs or good
+        reuse.
       high: >
-        A large fraction of Host time is spent in CUDA
-        graph management calls. This may indicate frequent
-        graph management operations or expensive individual
-        calls.
+        Much Host time in CUDA graph management: frequent or expensive
+        graph operations.
     next_steps:
       - >
-        Inspect the number and duration of individual CUDA
-        graph management calls to identify the operations
-        that contribute most to this time.
+        Check in Paraver whether graph management happens only at
+        initialization or throughout the run.
       - >
-        Compare this indicator with Host Time in Kernel
-        Launch Calls and Device Orchestration Efficiency
-        to assess the impact of CUDA graph usage on
-        Host-Device interaction.
-      - >
-        Inspect the temporal distribution of graph management
-        and graph launch calls using Paraver to determine
-        whether graph management occurs during initialization
-        or repeatedly throughout the execution.
-      - >
-        If repeated graph creation or instantiation is
-        identified as a performance limitation, investigate
-        opportunities to reuse instantiated CUDA graphs
-        or update existing graphs instead of recreating them.
+        If graphs are created repeatedly, reuse instantiated graphs or
+        update them instead.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -3632,41 +3096,21 @@ metrics:
           Duration of the analyzed execution interval.
     interpretation:
       reading: >
-        This indicator is part of the Host Time Decomposition
-        based on CUDA API activity available in nsys2prv traces.
-        It characterizes the fraction of Host time spent in
-        CUDA operations not covered by the four main CUDA
-        call categories.
-        Since these operations have different functionalities,
-        the interpretation of this indicator requires
-        identifying the individual CUDA calls that contribute
-        most to this time.
+        Time of the Host units in CUDA calls outside the four main
+        groups. Its meaning depends on which calls dominate.
       low: >
-        A small fraction of Host time is spent in CUDA calls
-        outside the four main CUDA call categories.
+        Little Host time in other CUDA calls.
       high: >
-        A large fraction of Host time is spent in CUDA calls
-        outside the four main CUDA call categories.
-        Further analysis is needed to identify the dominant
-        operations and their impact on application performance.
+        Much Host time in other CUDA calls: identify the dominant ones.
     next_steps:
       - >
-        Inspect the individual CUDA call statistics in
-        host_cuda_calls.csv to identify the operations
-        that contribute most to this time.
+        Find the dominant calls in the CUDA call breakdown
+        (host_cuda_call_breakdown.csv), with their number and mean
+        duration.
       - >
-        Inspect the number and duration of the dominant
-        CUDA calls to distinguish frequent operations
-        from expensive individual calls.
-      - >
-        Inspect the temporal distribution of these calls
-        using Paraver to determine whether they occur
-        during initialization, throughout the execution,
-        or during finalization.
-      - >
-        If Device Orchestration Efficiency is low,
-        investigate whether the dominant CUDA calls
-        contribute to Device idle periods.
+        Check in Paraver whether they occur at initialization,
+        throughout the run or at the end, and whether they leave the
+        Device idle.
     children: []
     sources:
       - basicanalysis_gpu_assessment
