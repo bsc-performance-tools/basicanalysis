@@ -2858,8 +2858,8 @@ metrics and with knowledge of the application.
 the Graphics/Compute Engines are active, considering only the devices with
 sampled hardware counters. The activity of the copy engines is not included.
 It is an activity indicator rather than an efficiency
-metric. Unlike the averages while the GPU is active (the rows *While the GPU
-is active* of the table *How intensely do the kernels use the GPU units?* of
+metric. Unlike the values relative to GPU activity (the rows *Relative to
+GPU activity* of the table *How intensely do the kernels use the GPU units?* of
 the report), it is averaged over the execution time.
 
 It can be compared with the fraction of the execution covered by GPU kernels
@@ -3207,10 +3207,10 @@ quantity (see :ref:`complementary-metrics-view`):
   the compute counters, of the time with the unit active. The ratios are
   valid only when all the executions ran on the same GPU model.
 * **How intensely do the kernels use the GPU units?** For each unit, in % of
-  its cycles (instructions issued, Tensor Cores active) or of the peak DRAM
-  bandwidth (read, write), the average during the kernels and while the GPU
-  is active.
-* **Is the GPU kept busy?** Kernel time, GPU Active, Achieved Occupancy and
+  its cycles (SM Issue Activity, Tensor Core Activity) or of the peak
+  sustained DRAM bandwidth (read, write), relative to kernel time and
+  relative to GPU activity.
+* **Is the GPU kept busy?** Kernel Time, GPU Active, Achieved Occupancy and
   GPC Clock.
 
 The CSV files and the standard output keep the three groups by base
@@ -3234,7 +3234,7 @@ device ratio with weak scaling, or 1 with strong scaling):
 
    * - Indicator
      - Definition
-   * - Kernel time (s)
+   * - Kernel Time (s)
      - :math:`G`; available for every GPU trace.
    * - Device Computation Scalability (unscaled)
      - :math:`G_{ref} / G`; only when the Device Computation Scalability is

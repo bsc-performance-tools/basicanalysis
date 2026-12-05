@@ -894,37 +894,40 @@ COMPLEMENTARY_TYPE_TABLES = [
      "(the work is amortized); higher = it needs more. Valid only when all "
      "the executions ran on the same GPU model.",
      [(None, [
-         ("dev_workload_ratio", "Workload"),
-         ("dev_kernel_time_ratio", "Kernel time"),
-         ("dev_sm_issue_ratio", "Instructions issued"),
-         ("dev_tensor_ratio", "Tensor Core active time"),
-         ("dev_dram_read_ratio", "DRAM bytes read"),
-         ("dev_dram_write_ratio", "DRAM bytes written"),
+         ("dev_workload_ratio", "Workload Ratio"),
+         ("dev_kernel_time_ratio", "Kernel Time Ratio"),
+         ("dev_sm_issue_ratio", "SM Issue Activity Ratio"),
+         ("dev_tensor_ratio", "Tensor Core Activity Ratio"),
+         ("dev_dram_read_ratio", "DRAM Read Volume Ratio"),
+         ("dev_dram_write_ratio", "DRAM Write Volume Ratio"),
      ])]),
     ("intensity", "How intensely do the kernels use the GPU units?",
      "Use of the GPU units (%)",
-     "Read: the average use of each unit, in % of its cycles (compute) or "
-     "of the peak DRAM bandwidth (memory), during the kernels (integral / "
-     "kernel time) and while the GPU is active (integral / GR Active "
-     "integral). Closer to 100% = the unit is closer to its limit; the unit "
-     "nearest to its limit is the likely bottleneck. Copies by the copy "
-     "engines outside kernels add DRAM traffic.",
-     [("Compute: instructions issued (% of cycles)", [
-         ("dev_sm_issue_kernel_pct", "During kernels"),
+     "Read: the activity of each unit integrated over the analyzed "
+     "execution, in % of its cycles (compute) or of the peak sustained DRAM "
+     "bandwidth (memory), relative to kernel time (integral / kernel time) "
+     "and relative to GPU activity (integral / GR Active integral). Closer "
+     "to 100% = the unit is closer to its limit; the unit nearest to its "
+     "limit is a candidate for investigation, not a confirmed bottleneck. "
+     "DRAM traffic outside compute activity, including copy-engine "
+     "transfers, can give values above 100%; they do not imply that the "
+     "peak sustained bandwidth was exceeded.",
+     [("Compute: SM Issue Activity (% of cycles)", [
+         ("dev_sm_issue_kernel_pct", "Relative to kernel time"),
          ("dev_hwc_sm_utilization",
-          "While the GPU is active (= SM Utilization, see below)"),
+          "Relative to GPU activity (= SM Utilization, see below)"),
      ]),
-      ("Compute: Tensor Cores active (% of cycles)", [
-          ("dev_tensor_kernel_pct", "During kernels"),
-          ("dev_hwc_tensor_activity", "While the GPU is active"),
+      ("Compute: Tensor Core Activity (% of cycles)", [
+          ("dev_tensor_kernel_pct", "Relative to kernel time"),
+          ("dev_hwc_tensor_activity", "Relative to GPU activity"),
       ]),
-      ("Memory: DRAM read (% of peak bandwidth)", [
-          ("dev_dram_read_kernel_pct", "During kernels"),
-          ("dev_hwc_dram_read", "While the GPU is active"),
+      ("Memory: DRAM Read Bandwidth (% of peak sustained rate)", [
+          ("dev_dram_read_kernel_pct", "Relative to kernel time"),
+          ("dev_hwc_dram_read", "Relative to GPU activity"),
       ]),
-      ("Memory: DRAM write (% of peak bandwidth)", [
-          ("dev_dram_write_kernel_pct", "During kernels"),
-          ("dev_hwc_dram_write", "While the GPU is active"),
+      ("Memory: DRAM Write Bandwidth (% of peak sustained rate)", [
+          ("dev_dram_write_kernel_pct", "Relative to kernel time"),
+          ("dev_hwc_dram_write", "Relative to GPU activity"),
       ])]),
     ("activity", "Is the GPU kept busy?",
      "GPU activity",
@@ -934,7 +937,7 @@ COMPLEMENTARY_TYPE_TABLES = [
      "the clock. Low GPU Active = the GPU waits for work (see the Device "
      "Orchestration Efficiency and the Host time split).",
      [(None, [
-         ("dev_kernel_time", "Kernel time"),
+         ("dev_kernel_time", "Kernel Time"),
          ("dev_hwc_gpu_active", "GPU Active (HW counters)"),
          ("dev_hwc_achieved_occupancy", "Achieved Occupancy (run average)"),
          ("dev_hwc_gpc_clock", "GPC Clock"),
@@ -953,9 +956,9 @@ SM_TABLE_READ = (
 HOST_CALLS_QUESTION = "Where do the Host units spend their time?"
 HOST_CALLS_READ = (
     "Read: time of the Host units (one per process with GPU streams) "
-    "outside CUDA calls (framework) and in each group of CUDA calls, in % "
-    "of the Host time; the parts add up to 100%. A low Device Orchestration "
-    "Efficiency with a large framework share means that the devices wait "
+    "outside CUDA calls and in each group of CUDA calls, in % of the Host "
+    "time; the parts add up to 100%. A low Device Orchestration Efficiency "
+    "with a large share outside CUDA calls means that the devices wait "
     "for the host to launch the next kernels."
 )
 
@@ -2772,8 +2775,8 @@ def _build_device_hwc_scope_note_html():
 
         <p>
             The GPU metrics are sampled by Nsight Systems for the whole GPU
-            (every 100&nbsp;&micro;s by default). The values are averages
-            while the GPU is active: each counter integral is divided by
+            (every 100&nbsp;&micro;s by default). The values are relative
+            to GPU activity: each counter integral is divided by
             the GR Active integral (the GPC clock is weighted by GR Active),
             so idle periods do not contribute and the samples do not need
             to be attributed to kernels. Multiplied by GPU Active, they give
@@ -2891,8 +2894,8 @@ def _build_device_hwc_guidance_html():
             <li>
                 <strong>How intensely do the kernels use the GPU
                 units?</strong> The use of each unit in % of its cycles
-                (compute) or of the peak DRAM bandwidth (memory), during the
-                kernels and while the GPU is active.
+                (compute) or of the peak DRAM bandwidth (memory), relative
+                to kernel time and relative to GPU activity.
             </li>
             <li>
                 <strong>Is the GPU kept busy?</strong> Kernel time, GPU

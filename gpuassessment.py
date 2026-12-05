@@ -12,9 +12,9 @@ scalability of the amount of work measured by the GPU hardware counters
 Computation Scalability. They are indicators next to the model, not
 factors of it.
 
-  Kernel time                    G (sum over devices)
-  Comp. scalability not scaled   G_ref / G
-  <counter> work scalability     I_ref / I x workload ratio
+  Kernel Time                    G (sum over devices)
+  Comp. scalability unscaled     G_ref / G
+  <counter> scalability          I_ref / I x workload ratio
 
 where I is the integral of the counter over the trace (all devices): the
 Tensor Active integral is proportional to the Tensor Core work, the DRAM
@@ -27,16 +27,19 @@ kernel time, the average of each counter during the kernels (decided with
 the POP assessment team on 2026-11-30, next to the averages over the time
 with the GPU active of the hardware counter view):
 
-  <counter> during kernels       I / G
+  <counter> relative to Kernel Time   I / G
 
 The counters are sampled for the whole GPU and are about 0 when the GPU is
 idle, so the integral over the trace is the integral during the kernels;
 copies by the copy engines outside kernels add DRAM traffic.
 
 Host time split (nsys2prv traces): the time of the host units inside each
-group of CUDA calls (kernel launches, synchronization, memory, CUDA graphs,
-other), and outside CUDA calls (the framework: Python, the inference
+group of CUDA calls (kernel launches, synchronization, CUDA memory, CUDA
+graph management, other), and outside CUDA calls (Python, the inference
 engine, the application), in % of the host time.
+
+The labels of the tables below are the names of metrics/definitions.yaml
+(tests/test_gpu_assessment.py checks it).
 """
 
 from __future__ import print_function, division
@@ -73,21 +76,21 @@ host_calls_raw_data_doc = OrderedDict(
 )
 
 mod_host_calls_doc = OrderedDict([
-    ('host_time_framework', 'Outside CUDA calls (framework)'),
-    ('host_time_launch', 'Kernel launch calls'),
-    ('host_time_sync', 'Synchronization calls'),
-    ('host_time_memory', 'Memory calls'),
-    ('host_time_graph', 'CUDA graph calls'),
-    ('host_time_other', 'Other CUDA calls'),
+    ('host_time_framework', 'Host Time Outside CUDA Calls'),
+    ('host_time_launch', 'Host Time in Kernel Launch Calls'),
+    ('host_time_sync', 'Host Time in Synchronization Calls'),
+    ('host_time_memory', 'Host Time in CUDA Memory Calls'),
+    ('host_time_graph', 'Host Time in CUDA Graph Management Calls'),
+    ('host_time_other', 'Host Time in Other CUDA Calls'),
 ])
 
 mod_device_work_doc = OrderedDict([
-    ('dev_kernel_time', 'Kernel time (sec)'),
-    ('dev_comp_scale_unscaled', 'Device Computation scalability (not scaled)'),
-    ('dev_tensor_work_scale', 'Tensor Core work scalability'),
-    ('dev_dram_read_scale', 'DRAM read volume scalability'),
-    ('dev_dram_write_scale', 'DRAM write volume scalability'),
-    ('dev_sm_issue_work_scale', 'SM issue work scalability'),
+    ('dev_kernel_time', 'Kernel Time (s)'),
+    ('dev_comp_scale_unscaled', 'Device Computation Scalability (unscaled)'),
+    ('dev_tensor_work_scale', 'Tensor Core Activity Scalability'),
+    ('dev_dram_read_scale', 'DRAM Read Volume Scalability'),
+    ('dev_dram_write_scale', 'DRAM Write Volume Scalability'),
+    ('dev_sm_issue_work_scale', 'SM Issue Activity Scalability'),
 ])
 
 # Counter integral (raw data key) of each work scalability.
@@ -103,12 +106,12 @@ DEVICE_WORK_INTEGRALS = OrderedDict([
 # read against the expected ratio (the workload ratio). Not in the CSV files
 # nor the standard output, which keep the scalabilities.
 mod_work_ratio_doc = OrderedDict([
-    ('dev_workload_ratio', 'Workload'),
-    ('dev_kernel_time_ratio', 'Kernel time'),
-    ('dev_sm_issue_ratio', 'Instructions issued'),
-    ('dev_tensor_ratio', 'Tensor Core active time'),
-    ('dev_dram_read_ratio', 'DRAM bytes read'),
-    ('dev_dram_write_ratio', 'DRAM bytes written'),
+    ('dev_workload_ratio', 'Workload Ratio'),
+    ('dev_kernel_time_ratio', 'Kernel Time Ratio'),
+    ('dev_sm_issue_ratio', 'SM Issue Activity Ratio'),
+    ('dev_tensor_ratio', 'Tensor Core Activity Ratio'),
+    ('dev_dram_read_ratio', 'DRAM Read Volume Ratio'),
+    ('dev_dram_write_ratio', 'DRAM Write Volume Ratio'),
 ])
 
 WORK_RATIO_INTEGRALS = OrderedDict([
@@ -120,10 +123,10 @@ WORK_RATIO_INTEGRALS = OrderedDict([
 
 # Average of each counter during the kernels (counter integral / kernel time).
 mod_kernel_pct_doc = OrderedDict([
-    ('dev_tensor_kernel_pct', 'Tensor Core activity during kernels'),
-    ('dev_dram_read_kernel_pct', 'DRAM read bandwidth during kernels'),
-    ('dev_dram_write_kernel_pct', 'DRAM write bandwidth during kernels'),
-    ('dev_sm_issue_kernel_pct', 'SM issue activity during kernels'),
+    ('dev_tensor_kernel_pct', 'Tensor Core Activity relative to Kernel Time'),
+    ('dev_dram_read_kernel_pct', 'DRAM Read Bandwidth relative to Kernel Time'),
+    ('dev_dram_write_kernel_pct', 'DRAM Write Bandwidth relative to Kernel Time'),
+    ('dev_sm_issue_kernel_pct', 'SM Issue Activity relative to Kernel Time'),
 ])
 
 KERNEL_PCT_INTEGRALS = OrderedDict([
@@ -413,8 +416,8 @@ TABLES = {
     },
     'kernel_pct': {
         'doc': mod_kernel_pct_doc,
-        'title': (' Percentages over kernel time: average of the GPU hardware '
-                  'counters during the kernels\n (counter integral / kernel '
+        'title': (' Percentages over kernel time: GPU hardware counters '
+                  'relative to kernel time\n (counter integral / kernel '
                   'time, in % as the counter):'),
         'csv': 'device_kernel_time_metrics.csv',
         'csv_title': 'Percentages over Kernel Time',
@@ -422,7 +425,7 @@ TABLES = {
     'host_calls': {
         'doc': mod_host_calls_doc,
         'title': (' Host time split: time of the Host units outside CUDA calls '
-                  '(framework) and in each group\n of CUDA calls, in % of the '
+                  'and in each group\n of CUDA calls, in % of the '
                   'Host time:'),
         'csv': 'host_cuda_calls.csv',
         'csv_title': 'Host Time Split',

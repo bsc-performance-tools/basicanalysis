@@ -291,6 +291,14 @@
   Issue Activity Scalability and Ratio, DRAM Read/Write Volume Ratio,
   percentages *relative to Kernel Time*, Host Time Outside CUDA Calls, in
   CUDA Memory Calls and in CUDA Graph Management Calls.
+- Complementary Metrics labels follow the reviewed definitions in the report,
+  the standard output and the first column of `device_work_metrics.csv`,
+  `device_kernel_time_metrics.csv` and `host_cuda_calls.csv` (for example
+  *SM Issue Activity Ratio* instead of *Instructions issued*, *Relative to
+  kernel time* and *Relative to GPU activity* instead of *During kernels* and
+  *While the GPU is active*, *Host Time Outside CUDA Calls* instead of
+  *Outside CUDA calls (framework)*). A test keeps the labels equal to the
+  names of `definitions.yaml`. The values do not change.
 - nsys2prv traces: the report no longer shows the Runtime Model (Application
   Efficiency and the Hybrid levels), in the interactive views, the
   printable report, and the Scaling view (Global and Parallel Efficiency

@@ -321,16 +321,18 @@ this order:
 
 * **How much more work than the reference?** (several executions): how
   many times the work of the reference each execution does (×): workload,
-  kernel time, instructions issued, Tensor Core active time, DRAM bytes read
-  and written (see :ref:`gpu-assessment-indicators`). Each row is read
+  kernel time, SM issue activity, Tensor Core activity, DRAM read and write
+  volume (Workload Ratio, Kernel Time Ratio, SM Issue Activity Ratio, Tensor
+  Core Activity Ratio, DRAM Read and Write Volume Ratio) (see :ref:`gpu-assessment-indicators`). Each row is read
   against the Workload row: equal, the work grows as the workload; lower,
   the work is amortized; higher, each unit of workload needs more.
 * **How intensely do the kernels use the GPU units?** For each unit, the
-  average use during the kernels (integral / kernel time) and while the GPU
-  is active (integral / GR Active integral), in % of its cycles (compute:
-  instructions issued, Tensor Cores active) or of the peak DRAM bandwidth
-  (memory: read, write). The row of the instructions issued while the GPU is
-  active is SM Utilization.
+  activity relative to kernel time (integral / kernel time) and relative to
+  GPU activity (integral / GR Active integral), in % of its cycles (compute:
+  SM Issue Activity, Tensor Core Activity) or of the peak sustained DRAM
+  bandwidth (memory: DRAM Read and Write Bandwidth). The row of SM Issue
+  Activity relative to GPU activity is SM Utilization. DRAM values above
+  100% can come from copy-engine transfers outside compute activity.
 * **Is the GPU kept busy?** The kernel time, GPU Active (averaged over the
   execution time, a consistency check with the kernel events), Achieved
   Occupancy (run average, not per kernel), and GPC Clock.
@@ -357,7 +359,7 @@ with:
 * A trend plot of SM Utilization and its factors when several executions are
   analyzed.
 * **Where do the Host units spend their time?** (Host time split), at the end: the time of the Host units outside CUDA
-  calls (framework) and in each group of CUDA calls (*nsys2prv* traces). The
+  calls and in each group of CUDA calls (*nsys2prv* traces). The
   host threads that are not Host units are not shown in the report; they are
   listed in the standard output.
 
@@ -365,8 +367,9 @@ As in the other views, click any value to open its Metric Details. Without
 GPU hardware counters (for example Extrae CUDA traces), the view shows only
 kernel time and, for *nsys2prv* traces, the Host time split.
 
-The hardware counter values are averages while the GPU is active (GR Active), except GPU
-Active itself. They are not part of the multiplicative efficiency model and are
+The hardware counter values in the rows *Relative to GPU activity* are
+divided by the GR Active integral; GPU Active itself is averaged over the
+execution time. They are not part of the multiplicative efficiency model and are
 not valid per kernel. See :ref:`gpu-hardware-counter-metrics` for their
 definitions.
 

@@ -305,5 +305,27 @@ class FormatTest(unittest.TestCase):
                          'Non-Avail')
 
 
+class LabelsFollowDefinitionsTest(unittest.TestCase):
+    """The table labels (report, standard output, CSV files) are the names
+    of metrics/definitions.yaml."""
+
+    def test_labels_are_definition_names(self):
+        import yaml
+        path = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), 'metrics', 'definitions.yaml')
+        with open(path) as handle:
+            metrics = yaml.safe_load(handle)['metrics']
+        docs = (gpuassessment.mod_device_work_doc,
+                gpuassessment.mod_work_ratio_doc,
+                gpuassessment.mod_kernel_pct_doc,
+                gpuassessment.mod_host_calls_doc)
+        for doc in docs:
+            for key, label in doc.items():
+                expected = metrics[key]['name']
+                if key == 'dev_kernel_time':
+                    expected += ' (s)'
+                self.assertEqual(label, expected, key)
+
+
 if __name__ == '__main__':
     unittest.main()

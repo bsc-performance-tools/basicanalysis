@@ -4316,7 +4316,7 @@ def print_device_hwc_table(device_hwc_factors, trace_list, trace_processes,
 
     print('\n Overview of the Device hardware counter metrics (GPU metrics sampled '
           'by Nsight Systems,')
-    print(' averages while the GPU is active; not part of the Host/Device model):')
+    print(' relative to GPU activity; not part of the Host/Device model):')
     print(''.ljust(len(line), '='))
     print(line)
     print(''.ljust(len(line), '='))

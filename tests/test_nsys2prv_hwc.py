@@ -359,7 +359,7 @@ class HwcOutputTests(unittest.TestCase):
             "'dev_tensor_kernel_pct'", "'dev_hwc_tensor_activity'",
             "'dev_dram_read_kernel_pct'", "'dev_hwc_dram_read'")]
         self.assertEqual(rows, sorted(rows))
-        self.assertLess(use.index('>Memory: DRAM read'), rows[2])
+        self.assertLess(use.index('>Memory: DRAM Read Bandwidth'), rows[2])
         ratios = body[body.index('>How much more'):body.index('>How intensely')]
         self.assertIn("'dev_dram_read_ratio'", ratios)
         self.assertNotIn('%', ratios.split('</thead>')[1])
