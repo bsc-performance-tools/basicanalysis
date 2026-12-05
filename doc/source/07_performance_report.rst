@@ -314,11 +314,25 @@ explain how to read it.
 .. figure:: images/report-gpu-hardware-counters.png
    :width: 70%
    :align: center
-   :alt: BasicAnalysis Complementary Metrics view
+   :alt: BasicAnalysis Complementary Metrics view: GPU usage, compute and memory intensity, work growth
 
-   Complementary Metrics.
+   Complementary Metrics (vLLM Llama-3.1-Minitron-4B Width, batch size 1
+   and 256, ``--workload 1,256``): GPU Usage Over the Execution, Compute
+   and Memory Intensity and Work Growth with the Workload.
 
-The view, shown in :numref:`fig-report-gpu-hardware-counters`, includes:
+.. _fig-report-complementary-sm-host:
+
+.. figure:: images/report-complementary-sm-host.png
+   :width: 70%
+   :align: center
+   :alt: BasicAnalysis Complementary Metrics view: SM utilization and Host time
+
+   Complementary Metrics (same executions): SM Utilization Efficiency with
+   its trend, and Where the Host Time Goes with the CUDA call breakdown
+   (collapsed).
+
+The view, shown in :numref:`fig-report-gpu-hardware-counters` and
+:numref:`fig-report-complementary-sm-host`, includes:
 
 1. **GPU Usage Over the Execution**: how busy the GPUs were and in what
    conditions: Kernel Time, GPU Active (averaged over the execution time, a
