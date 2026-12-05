@@ -1680,55 +1680,52 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: compound_efficiency
-    definition: >
-      Measures the utilization of the available SM instruction-issue
-      capacity during GPU graphics/compute engine activity. It combines
-      the extent of SM activity (SM Coverage) with the instruction-issue
-      utilization of active SMs (SM Issue Efficiency).
+    definition: >-
+      SM instruction-issue activity during GPU graphics/compute engine activity,
+      combining SM Coverage and SM Issue Efficiency.
     formula:
       text: SM_Util = SM_Coverage × SM_Issue_Eff = integral(SM_Issue) / integral(GR_Active)
-      latex: SM\_Util = SM\_Coverage \times SM\_IssueEff = \frac{\int SM^{Issue}\,dt}{\int GR^{Active}\,dt}
+      latex: SM\_Util = SM\_Coverage \times SM\_IssueEff = \frac{\int SM^{Issue}\,dt}{\int
+        GR^{Active}\,dt}
       variables:
-        SM_Issue: >
-          Percentage of cycles during which an SM sub-partition
-          issues an instruction, averaged across all SM
-          sub-partitions.
-        GR_Active: >
-          Percentage of cycles during which the GPU graphics/compute
-          engine is active.
+        SM_Issue: >-
+          Percentage of cycles during which an SM sub-partition issues an instruction,
+          averaged across all SM sub-partitions.
+        GR_Active: >-
+          Percentage of cycles during which the GPU graphics/compute engine is active.
     interpretation:
-      low: >
-        SM issue capacity is underused while the GPU is active, from low
-        SM Coverage, low SM Issue Efficiency, or both.
-      high: >
-        Most SM issue capacity is used while the GPU is active; this
-        does not imply high computational throughput.
-      above_100: >
-        Not expected: check the measurement, aggregation or
-        normalization.
+      low: >-
+        Low SM Coverage, low SM Issue Efficiency, or both limit instruction-issue
+        activity.
+      high: >-
+        Extensive SM activity and effective instruction issue, not necessarily high
+        computational throughput.
+      above_100: >-
+        Values above 100% are not expected and may indicate measurement, aggregation,
+        or normalization inconsistencies.
     typical_causes:
-      - Insufficient parallelism or too few thread blocks to keep all SMs active
-      - Uneven work distribution across SMs or kernel tail effects
-      - Insufficient resident warps to hide latency
-      - Memory access stalls that prevent active warps from issuing instructions
-      - Instruction dependencies or execution pipeline limitations
+      - Insufficient parallelism or too few blocks
+      - Uneven SM work distribution or kernel tails
+      - Too few resident warps to hide latency
+      - Memory stalls
+      - Instruction dependencies or pipeline limits
     next_steps:
-      - >
-        Check which factor is low: SM Coverage (kernel parallelism, grid
-        size, tail effects) or SM Issue Efficiency (occupancy, memory
-        behavior, stalls).
-      - >
-        Check DRAM Bandwidth for memory saturation, and Tensor Core
-        Activity only for kernels expected to use Tensor Cores.
+      - Inspect SM Coverage and SM Issue Efficiency to identify the limiting component.
+      - For low coverage, inspect grid size, parallelism, work distribution and
+        kernel tails.
+      - For low issue efficiency, inspect occupancy, memory behavior and instruction
+        stalls.
+      - Check DRAM Bandwidth for possible saturation.
+      - Inspect Tensor Core Activity only for kernels expected to use Tensor Cores.
     children:
       - dev_hwc_sm_coverage
       - dev_hwc_sm_issue_eff
-    availability: >
-      Available for nsys2prv traces containing the required sampled
-      GPU metrics with compatible normalization and non-zero
-      integrated GR Active. Non-Avail otherwise.
+    availability: >-
+      Available for nsys2prv traces containing the required sampled GPU metrics
+      with compatible normalization and non-zero integrated GR Active. Non-Avail
+      otherwise.
     sources:
-      - basicanalysis_gpu_hwc  
+      - basicanalysis_gpu_hwc
 
   dev_hwc_sm_coverage:
     name: SM Coverage
@@ -1736,46 +1733,42 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: efficiency
-    definition: >
-      Average fraction of the available SMs that are active during
-      GPU graphics/compute engine activity. An SM is considered active
-      when it has at least one warp in flight.
+    definition: >-
+      Average fraction of SMs active during GPU graphics/compute engine activity.
+      An active SM has at least one warp in flight.
     formula:
       text: SM_Coverage = integral(SMs_Active) / integral(GR_Active)
       latex: SM\_Coverage = \frac{\int SMs^{Active}\,dt}{\int GR^{Active}\,dt}
       variables:
-        SMs_Active: >
-          Percentage of cycles during which an SM has at least one
-          warp in flight, averaged across all SMs.
-        GR_Active: >
-          Percentage of cycles during which the GPU graphics/compute
-          engine is active.
+        SMs_Active: >-
+          Percentage of cycles during which an SM has at least one warp in flight,
+          averaged across all SMs.
+        GR_Active: >-
+          Percentage of cycles during which the GPU graphics/compute engine is active.
     interpretation:
-      low: >
-        Many SMs stay idle while the GPU is active: insufficient
-        parallelism, uneven work or kernel tail effects.
-      high: >
-        Most SMs are active; this does not imply high occupancy or
-        effective instruction issue.
-      above_100: >
-        Not expected: check the measurement, aggregation or
-        normalization.
+      low: >-
+        Many SMs remain inactive, possibly due to insufficient parallelism, uneven
+        work or kernel tails.
+      high: >-
+        Most SMs are active, not necessarily with high occupancy or effective instruction
+        issue.
+      above_100: >-
+        Values above 100% are not expected and may indicate measurement, aggregation,
+        or normalization inconsistencies.
     typical_causes:
-      - Small grids with insufficient thread blocks to activate all SMs
-      - Kernel tail effects, where only a few thread blocks remain active near kernel completion
-      - Uneven workload across thread blocks, causing some SMs to become inactive earlier
-      - Work decomposition that exposes insufficient parallelism to the GPU
+      - Small grids with too few blocks
+      - Kernel tails with few remaining blocks
+      - Uneven block workloads
+      - Insufficient parallelism in work decomposition
     next_steps:
-      - >
-        For the kernels with the most time, compare their thread blocks
-        (GrdX × GrdY × GrdZ events) with the number of SMs.
-      - >
-        Check the SMs Active counter over time for phases of low
-        activity, tail effects and uneven work across blocks.
+      - Identify dominant kernels.
+      - Compute grid size (GrdX × GrdY × GrdZ) from Kernel GrdX/Y/Z events and compare
+        with the SM count.
+      - Inspect SMs Active over time for low activity, kernel tails and uneven block
+        workloads.
     children: []
     sources:
       - basicanalysis_gpu_hwc
-
 
   dev_hwc_sm_issue_eff:
     name: SM Issue Efficiency
@@ -1783,45 +1776,42 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: efficiency
-    definition: >
-      Fraction of active-SM activity during which the SM sub-partitions
-      issue instructions. SM activity is measured over SM cycles with at
-      least one warp in flight.
+    definition: >-
+      Instruction-issue activity relative to SM activity (SM cycles with at least
+      one warp in flight).
     formula:
       text: SM_Issue_Eff = integral(SM_Issue) / integral(SMs_Active)
       latex: SM\_Issue\_Eff = \frac{\int SM^{Issue}\,dt}{\int SMs^{Active}\,dt}
       variables:
-        SM_Issue: >
-          Percentage of cycles during which an SM sub-partition
-          issues an instruction, averaged across all SM
-          sub-partitions.
-        SMs_Active: >
-          Percentage of cycles during which an SM has at least one
-          warp in flight, averaged across all SMs.
+        SM_Issue: >-
+          Percentage of cycles during which an SM sub-partition issues an instruction,
+          averaged across all SM sub-partitions.
+        SMs_Active: >-
+          Percentage of cycles during which an SM has at least one warp in flight,
+          averaged across all SMs.
     interpretation:
-      low: >
-        Active SMs often issue no instruction: too few eligible warps,
-        stalls, or uneven sub-partition activity.
-      high: >
-        Active SMs issue instructions in most cycles; this does not
-        imply high computational throughput.
-      above_100: >
-        Not expected: check the measurement, aggregation or
-        normalization.
+      low: >-
+        Low instruction-issue activity relative to SM activity may indicate few
+        eligible warps, stalls or uneven sub-partition activity.
+      high: >-
+        Effective instruction issue within active SMs, not necessarily high computational
+        throughput.
+      above_100: >-
+        Values above 100% are not expected and may indicate measurement, aggregation,
+        or normalization inconsistencies.
     typical_causes:
-      - Memory latency that leaves resident warps waiting for data
-      - Insufficient resident warps to hide instruction or memory latency
-      - Instruction dependencies that prevent warps from becoming eligible to issue
-      - Synchronization or control-flow effects that reduce warp eligibility
-      - Execution resource limitations that prevent instruction issue
+      - Memory latency
+      - Too few resident warps to hide latency
+      - Instruction dependencies
+      - Synchronization or control-flow effects
+      - Execution resource limits
       - Uneven warp activity across SM sub-partitions
     next_steps:
-      - >
-        Check Achieved Occupancy (if low: block size, registers, shared
-        memory) and DRAM Bandwidth (memory saturation).
-      - >
-        For the kernels with the most time, use Nsight Compute for
-        eligible warps, stall reasons and pipeline use.
+      - Identify dominant kernels and inspect SM Issue and SMs Active over time.
+      - Check Achieved Occupancy for limited latency hiding; if low, inspect block
+        configuration, registers and shared memory.
+      - Check DRAM Bandwidth for possible saturation.
+      - Inspect eligible warps, stall reasons and pipeline activity when available.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -1832,43 +1822,43 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: performance_indicator
-    definition: >
-      Average fraction of the execution time during which the GPU
-      graphics/compute engines are active, considering only devices
-      with sampled hardware counters. Activity of the independent
-      GPU copy engines is not included.
+    definition: >-
+      Average fraction of execution time with active GPU graphics/compute engines,
+      across devices with sampled counters. Excludes independent copy engines.
     formula:
       text: GPU_Active = sum_d integral(GR_Active_d) / (N × T)
       latex: GPU\_Active = \frac{\sum_d \int GR^{Active}_d\,dt}{N \cdot T}
       variables:
-        GR_Active_d: >
-          Percentage of cycles during which the graphics/compute
-          engine of device d is active.
-        N: Number of devices with sampled hardware counters
-        T: Duration of the analyzed execution interval
+        GR_Active_d: >-
+          Percentage of cycles during which the graphics/compute engine of device
+          d is active.
+        N: >-
+          Number of devices with sampled hardware counters
+        T: >-
+          Duration of the analyzed execution interval
     interpretation:
-      reading: >
-        Activity, not efficiency, over the whole run. It should be close
-        to kernel time / elapsed time; GPU idle time and its cost are
-        measured by the Device metrics of the Heterogeneous Model.
-      low: >
-        The GPU is active during a small part of the execution.
-      high: >
-        The GPU is active during most of the execution; this does not
-        imply efficient GPU execution.
+      reading: >-
+        Runtime-normalized activity, not efficiency. Compare with recorded kernel
+        activity for consistency; use the Heterogeneous Model to assess the impact
+        of GPU idle time.
+      low: >-
+        GPU engines are active for a small fraction of execution.
+      high: >-
+        GPU engines are active for a large fraction of execution, not necessarily
+        efficiently.
     next_steps:
-      - >
-        Compare it with kernel time / elapsed time; a large difference
-        points to sampling, device coverage or conversion issues.
-      - >
-        Use Device Orchestration Efficiency for the cost of the idle
-        time, and SM Utilization for what happens while active.
+      - Compare GPU Active with the fraction of runtime covered by kernels.
+      - For large discrepancies, check sampling, device coverage, analysis intervals,
+        counter semantics and trace conversion.
+      - Inspect individual devices for differences hidden by the average.
+      - Use Device metrics to assess idle-time impact and SM Utilization to assess
+        instruction issue.
     children: []
-    availability: >
-      Only for nsys2prv traces with sampled GPU metrics (Metrics GPU<n>
-      threads); Non-Avail otherwise.
+    availability: >-
+      Only for nsys2prv traces with sampled GPU metrics (Metrics GPU<n> threads);
+      Non-Avail otherwise.
     sources:
-      - basicanalysis_gpu_hwc  
+      - basicanalysis_gpu_hwc
 
   dev_hwc_achieved_occupancy:
     name: Achieved Occupancy (run average)
@@ -1876,131 +1866,123 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: performance_indicator
-    definition: >
-      Average ratio of the number of resident compute warps to the
-      maximum number of resident warps supported by an SM, considering
-      only active SMs. It is an execution-level indicator rather than
-      a per-kernel occupancy measurement.
+    definition: >-
+      Run-average resident compute warps as a fraction of the architectural maximum,
+      considering only active SMs.
     formula:
       text: AchievedOcc = integral(Warps_in_Flight) / integral(SMs_Active)
       latex: AchievedOcc = \frac{\int Warps^{Flight}\,dt}{\int SMs^{Active}\,dt}
       variables:
-        Warps_in_Flight: >
-          Number of resident compute warps expressed as a percentage
-          of the maximum number of resident warps supported by an SM,
+        Warps_in_Flight: >-
+          Number of resident compute warps expressed as a percentage of the maximum
+          number of resident warps supported by an SM, averaged across all SMs.
+        SMs_Active: >-
+          Percentage of cycles during which an SM has at least one warp in flight,
           averaged across all SMs.
-        SMs_Active: >
-          Percentage of cycles during which an SM has at least one
-          warp in flight, averaged across all SMs.
     interpretation:
-      reading: >
-        Higher is not necessarily better: low occupancy matters when SM
-        Issue Efficiency is also low (less latency hiding). Run average,
-        not the per-kernel value of Nsight Compute.
-      low: >
-        A small part of the warp slots of active SMs holds resident
-        warps.
-      high: >
-        A large part of the warp slots of active SMs holds resident
-        warps.
+      reading: >-
+        Low occupancy may limit latency hiding, especially with low SM Issue Efficiency.
+        Sufficient instruction-level parallelism can compensate. Higher occupancy
+        is not necessarily better; this is not per-kernel occupancy.
+      low: >-
+        Few warp slots are occupied within active SMs.
+      high: >-
+        Many warp slots are occupied within active SMs.
     typical_causes:
-      - High register usage per thread limiting the number of resident warps or blocks
-      - High shared-memory usage per block limiting the number of resident blocks
-      - Thread block configuration limiting the number of resident warps
-      - Architectural limits on resident blocks or threads per SM
-      - Insufficient concurrent work to populate the active SMs
-      - Kernel tail effects reducing the number of resident warps
+      - High register usage per thread
+      - High shared-memory usage per block
+      - Restrictive block configuration
+      - Architectural limits on resident blocks or threads
+      - Insufficient concurrent work
+      - Kernel tails
     next_steps:
-      - >
-        Compare it with SM Issue Efficiency; if both are low, check
-        block size, Registers/Thread and Shared Memory events of the
-        dominant kernels.
-      - >
-        Use Nsight Compute for theoretical and per-kernel occupancy.
+      - Compare with SM Issue Efficiency for possible latency-hiding limitations.
+      - Identify dominant kernels and inspect occupancy over time.
+      - Check grid/block dimensions, Kernel Registers/Thread and Shared Memory events
+        for residency limits.
+      - Use Nsight Compute for theoretical and achieved per-kernel occupancy and
+        warp eligibility.
     children: []
     sources:
       - basicanalysis_gpu_hwc
-  
+
   dev_hwc_tensor_activity:
     name: Tensor Core Activity
     short_name: Tensor
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: performance_indicator
-    definition: >
-      Average activity of the Tensor Core pipelines during GPU
-      graphics/compute engine activity.
+    definition: >-
+      Average Tensor Core pipeline activity during GPU graphics/compute engine activity.
     formula:
       text: Tensor = integral(Tensor_Active) / integral(GR_Active)
       latex: Tensor = \frac{\int Tensor^{Active}\,dt}{\int GR^{Active}\,dt}
       variables:
-        Tensor_Active: >
-          Percentage of cycles during which the Tensor Core pipelines
-          are active, averaged across the corresponding hardware units.
-        GR_Active: >
-          Percentage of cycles during which the GPU graphics/compute
-          engine is active.
+        Tensor_Active: >-
+          Percentage of cycles during which the Tensor Core pipelines are active,
+          averaged across the corresponding hardware units.
+        GR_Active: >-
+          Percentage of cycles during which the GPU graphics/compute engine is active.
     interpretation:
-      reading: >
-        Workload dependent: low is expected without Tensor Core
-        operations. High activity does not imply high throughput.
-      low: >
-        Tensor Core pipelines are seldom active while the GPU is active.
-      high: >
-        Tensor Core pipelines are often active while the GPU is active.
+      reading: >-
+        Workload dependent: low activity is expected without Tensor Core operations
+        or when they occupy little GPU time. Investigate low activity when Tensor
+        Cores are expected; high activity does not guarantee high throughput.
+      low: >-
+        Low Tensor Core pipeline activity during GPU activity.
+      high: >-
+        High Tensor Core pipeline activity during GPU activity.
     next_steps:
-      - >
-        If Tensor Cores are expected, check that the dominant kernels
-        use eligible precisions (FP16, BF16, TF32), shapes and library
-        routines.
-      - >
-        Use Nsight Compute on those kernels for Tensor Core instruction
-        use.
+      - Identify dominant kernels expected to use Tensor Cores and verify eligible
+        operations.
+      - Inspect Tensor Core Activity alongside kernel events.
+      - Check precision (FP16, BF16, TF32), matrix dimensions, layouts and library
+        configuration.
+      - Use Nsight Compute to investigate Tensor Core instructions and limitations.
     children: []
     sources:
       - basicanalysis_gpu_hwc
-  
+
   dev_hwc_dram_read:
     name: DRAM Read Bandwidth
     short_name: DRAM Read
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: performance_indicator
-    definition: >
-      DRAM read bandwidth expressed as a percentage of the
-      hardware-specific peak sustained rate and normalized by
-      GPU graphics/compute engine activity.
+    definition: >-
+      DRAM read bandwidth (% of hardware-specific peak sustained rate), normalized
+      by GPU graphics/compute engine activity.
     formula:
       text: DRAM_Read = integral(DRAM_Read_BW) / integral(GR_Active)
       latex: DRAM\_Read = \frac{\int DRAM^{Read}\,dt}{\int GR^{Active}\,dt}
       variables:
-        DRAM_Read_BW: >
-          DRAM read throughput reported by NVIDIA as a percentage
-          of the hardware-specific peak sustained rate.
-        GR_Active: >
-          Percentage of cycles during which the GPU graphics/compute
-          engine is active.
+        DRAM_Read_BW: >-
+          DRAM read throughput reported by NVIDIA as a percentage of the hardware-specific
+          peak sustained rate.
+        GR_Active: >-
+          Percentage of cycles during which the GPU graphics/compute engine is active.
     interpretation:
-      reading: >
-        Workload dependent. High values show intensive memory use but
-        not necessarily a bandwidth limit; low values do not exclude
-        latency limits. Read it with DRAM Write Bandwidth and SM Issue
-        Efficiency.
-      low: >
-        Low DRAM read bandwidth while the GPU is active.
-      high: >
-        High DRAM read bandwidth while the GPU is active.
-      above_100: >
-        Possible from DRAM read traffic outside GPU graphics/compute
-        engine activity, such as copy-engine transfers; the peak
-        bandwidth is not exceeded.
+      reading: >-
+        Workload dependent. High values suggest intensive memory use, not necessarily
+        bandwidth limitation; low values do not exclude latency. Includes traffic
+        outside GPU activity, including copy engines. Interpret with DRAM Write
+        Bandwidth and SM Issue Efficiency.
+      low: >-
+        Low DRAM read bandwidth relative to GPU activity.
+      high: >-
+        High DRAM read bandwidth relative to GPU activity.
+      above_100: >-
+        Traffic outside GPU graphics/compute engine activity, including independent
+        copy engines, may produce values above 100%. This does not imply that peak
+        sustained DRAM read bandwidth was exceeded.
     next_steps:
-      - >
-        If SM Issue Efficiency is also low, profile the dominant kernels
-        with Nsight Compute (bandwidth, latency, caches).
-      - >
-        If bandwidth is the limit, look at data reuse, access patterns
-        and ways to reduce DRAM traffic.
+      - Compare DRAM Read/Write Bandwidth and SM Issue Efficiency for memory-related
+        limitations.
+      - Inspect DRAM Read Bandwidth alongside kernel and transfer events.
+      - Profile dominant kernels with Nsight Compute for bandwidth, latency and
+        memory hierarchy behavior.
+      - If bandwidth limited, inspect data reuse, access patterns, caches and opportunities
+        to reduce traffic.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -2011,41 +1993,40 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: performance_indicator
-    definition: >
-      DRAM write bandwidth expressed as a percentage of the
-      hardware-specific peak sustained rate and normalized by
-      GPU graphics/compute engine activity.
+    definition: >-
+      DRAM write bandwidth (% of hardware-specific peak sustained rate), normalized
+      by GPU graphics/compute engine activity.
     formula:
       text: DRAM_Write = integral(DRAM_Write_BW) / integral(GR_Active)
       latex: DRAM\_Write = \frac{\int DRAM^{Write}\,dt}{\int GR^{Active}\,dt}
       variables:
-        DRAM_Write_BW: >
-          DRAM write throughput reported by NVIDIA as a percentage
-          of the hardware-specific peak sustained rate.
-        GR_Active: >
-          Percentage of cycles during which the GPU graphics/compute
-          engine is active.
+        DRAM_Write_BW: >-
+          DRAM write throughput reported by NVIDIA as a percentage of the hardware-specific
+          peak sustained rate.
+        GR_Active: >-
+          Percentage of cycles during which the GPU graphics/compute engine is active.
     interpretation:
-      reading: >
-        Workload dependent. High values show intensive memory use but
-        not necessarily a bandwidth limit; low values do not exclude
-        latency limits. Read it with DRAM Read Bandwidth and SM Issue
-        Efficiency.
-      low: >
-        Low DRAM write bandwidth while the GPU is active.
-      high: >
-        High DRAM write bandwidth while the GPU is active.
-      above_100: >
-        Possible from DRAM write traffic outside GPU graphics/compute
-        engine activity, such as copy-engine transfers; the peak
-        bandwidth is not exceeded.
+      reading: >-
+        Workload dependent. High values suggest intensive memory use, not necessarily
+        bandwidth limitation; low values do not exclude latency. Includes traffic
+        outside GPU activity, including copy engines. Interpret with DRAM Read Bandwidth
+        and SM Issue Efficiency.
+      low: >-
+        Low DRAM write bandwidth relative to GPU activity.
+      high: >-
+        High DRAM write bandwidth relative to GPU activity.
+      above_100: >-
+        Traffic outside GPU graphics/compute engine activity, including independent
+        copy engines, may produce values above 100%. This does not imply that peak
+        sustained DRAM write bandwidth was exceeded.
     next_steps:
-      - >
-        If SM Issue Efficiency is also low, profile the dominant kernels
-        with Nsight Compute (bandwidth, latency, caches).
-      - >
-        If bandwidth is the limit, look at intermediate data, access
-        patterns and ways to reduce DRAM traffic.
+      - Compare DRAM Read/Write Bandwidth and SM Issue Efficiency for memory-related
+        limitations.
+      - Inspect DRAM Write Bandwidth alongside kernel and transfer events.
+      - Profile dominant kernels with Nsight Compute for bandwidth, latency and
+        memory hierarchy behavior.
+      - If bandwidth limited, inspect intermediate data storage, access patterns,
+        caches and opportunities to reduce traffic.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -2056,76 +2037,64 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: performance_indicator
-    definition: >
-      Average GPC (Graphics Processing Cluster) clock frequency
-      weighted by GPU graphics/compute engine activity.
+    definition: >-
+      Average GPC (Graphics Processing Cluster) clock frequency weighted by GPU
+      graphics/compute engine activity.
     formula:
       text: Clock = integral(GPC_Clock × GR_Active) / integral(GR_Active)
       latex: Clock = \frac{\int f_{GPC} \cdot GR^{Active}\,dt}{\int GR^{Active}\,dt}
       variables:
-        GPC_Clock: >
-          GPC (Graphics Processing Cluster) clock frequency,
-          recorded in Hz by nsys2prv.
-        GR_Active: >
-          Percentage of cycles during which the GPU graphics/compute
-          engine is active.
+        GPC_Clock: >-
+          GPC (Graphics Processing Cluster) clock frequency, recorded in Hz by nsys2prv.
+        GR_Active: >-
+          Percentage of cycles during which the GPU graphics/compute engine is active.
     interpretation:
-      reading: >
-        Not a quality measure: a higher clock does not imply better
-        performance. Useful to compare executions on the same GPU model
-        and conditions.
-      low: >
-        Low clock frequency while the GPU is active.
-      high: >
-        High clock frequency while the GPU is active.
+      reading: >-
+        Workload and system dependent; higher frequency does not guarantee better
+        performance. Compare the same GPU model under comparable conditions.
+      low: >-
+        Low activity-weighted GPC frequency.
+      high: >-
+        High activity-weighted GPC frequency.
     next_steps:
-      - >
-        Compare it across executions on the same GPU model; an
-        unexpectedly lower clock can explain a slowdown.
-      - >
-        If it is low, check power, temperature and clock event reasons
-        (for example with nvidia-smi).
+      - Compare frequencies on the same GPU model under comparable conditions.
+      - Inspect clock frequency alongside GPU activity and kernel events.
+      - For unexpectedly low frequency, check power, temperature and clock event
+        reasons (e.g. nvidia-smi).
     children: []
     sources:
       - basicanalysis_gpu_hwc
 
-  
   dev_kernel_time:
     name: Kernel Time
     short_name: Kernel time
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Total time spent executing compute kernels, summed across
-      all devices, corresponding to the Device useful time G
-      in the Heterogeneous Model, expressed in seconds.
+    definition: >-
+      Total compute kernel time across devices, in seconds (Device useful time G
+      in the Heterogeneous Model).
     formula:
       text: Kernel time = sum over devices of the time in compute kernels
       latex: G = \sum_{i=1}^{N} G_i
       variables:
-        G_i: >
-          Time spent executing compute kernels on device i,
-          excluding memory copies and communication kernels.
-          Overlapping compute kernels on the same device are
-          counted only once.
-        N: >
+        G_i: >-
+          Time spent executing compute kernels on device i, excluding memory copies
+          and communication kernels. Overlapping compute kernels on the same device
+          are counted only once.
+        N: >-
           Number of devices.
     interpretation:
-      reading: >
-        Absolute time, not an efficiency. Summed across devices, so it
-        can exceed the elapsed time. It is the basis of Device
-        Computation Scalability (G_ref / G).
-      low: >
-        Little total time in compute kernels across the devices.
-      high: >
-        Much total time in compute kernels across the devices.
+      reading: >-
+        Aggregate time, not efficiency; depends on workload and kernel performance.
+        May exceed elapsed runtime. Basis for Device Computation Scalability.
+      low: >-
+        Less aggregate compute kernel time.
+      high: >-
+        More aggregate compute kernel time.
     next_steps:
-      - >
-        Compare it across executions with Device Computation
-        Scalability, taking the workload into account.
-      - >
-        Check the kernel time per device and Device Load Balance.
+      - Compare kernel time and Device Computation Scalability across workloads.
+      - Inspect individual device kernel times and Device Load Balance.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2136,35 +2105,28 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Ratio of the total kernel time of the reference execution to
-      that of the current execution, without accounting for changes
-      in workload. It is shown only when Device Computation
-      Scalability includes a workload correction (user-defined
-      workload or weak scaling).
+    definition: >-
+      Reference-to-current total kernel time ratio without workload correction.
+      Shown only for workload-corrected Device Computation Scalability.
     formula:
       text: Comp. scal. unscaled = G_ref / G
       latex: \mathrm{CS_{unscaled}} = \frac{G_{ref}}{G}
       variables:
-        G: >
-          Total compute kernel time summed across all devices
-          in the current execution.
-        G_ref: >
-          Total compute kernel time summed across all devices
-          in the reference execution.
+        G: >-
+          Total compute kernel time summed across all devices in the current execution.
+        G_ref: >-
+          Total compute kernel time summed across all devices in the reference execution.
     interpretation:
-      reading: >
-        Kernel time of the reference / kernel time, without the
-        workload: 100% = same kernel time. Times the Workload Ratio, it
-        gives Device Computation Scalability. Not an efficiency.
-      low: >
-        Below 100%: more total kernel time than the reference.
-      high: >
-        Above 100%: less total kernel time than the reference.
+      reading: >-
+        100% means unchanged kernel time. Multiply by the Workload Ratio to obtain
+        Device Computation Scalability; this is not an efficiency.
+      low: >-
+        Below 100%: greater total kernel time than the reference.
+      high: >-
+        Above 100%: smaller total kernel time than the reference.
     next_steps:
-      - >
-        Use Device Computation Scalability to compare the kernel time
-        per unit of workload.
+      - Compare with the Workload Ratio to assess changes in kernel time.
+      - Use Device Computation Scalability for comparison per unit of workload.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2175,47 +2137,44 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Scalability of the integrated Tensor Core pipeline activity
-      across devices, relative to the reference execution and
-      accounting for changes in workload. It complements Device
-      Computation Scalability but is not a factor of the
-      Heterogeneous Model.
+    definition: >-
+      Scalability of total Tensor Core pipeline activity across devices relative
+      to the reference, accounting for workload changes. Complements Device Computation
+      Scalability, but is not a model factor.
     formula:
       text: Tensor activity scal. = (I_Tensor_ref / I_Tensor) x workload ratio
-      latex: \mathrm{Tensor~activity~scal.} = \frac{I_{Tensor,ref}}{I_{Tensor}} \cdot \frac{W}{W_{ref}}
+      latex: \mathrm{Tensor~activity~scal.} = \frac{I_{Tensor,ref}}{I_{Tensor}}
+        \cdot \frac{W}{W_{ref}}
       variables:
-        I_Tensor: >
-          Integral of the Tensor Active counter over the analyzed
-          execution interval, summed across devices. It represents
-          accumulated Tensor Core pipeline activity rather than
-          the number of arithmetic operations performed.
-        I_Tensor_ref: >
-          Integrated Tensor Core pipeline activity of the
-          reference execution, summed across devices.
-        workload ratio: >
-          W / W_ref: the --workload ratio of the Device domain,
-          the device ratio with weak scaling, or 1 with strong
-          scaling.
+        I_Tensor: >-
+          Integral of Tensor Active over the analyzed interval, summed across devices.
+          Proportional to active cycles under comparable hardware and clock conditions,
+          not an operation count.
+        I_Tensor_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
+        workload ratio: >-
+          W / W_ref: Device --workload ratio, device ratio for weak scaling, or
+          1 for strong scaling.
     interpretation:
-      reading: >
-        100% = Tensor Core activity grows as the workload; below = more
-        activity per unit of workload, above = less. Active cycles, not
-        operations (same GPU and clock assumed). Higher is not
-        necessarily better.
-      low: >
-        Below 100%: more Tensor Core activity per unit of workload than
+      reading: >-
+        100% means proportional scaling. Workload Ratio divided by this indicator
+        (as a fraction) gives the activity or volume ratio. Activity is a proxy
+        for Tensor Core work under comparable hardware and clock conditions, not
+        an operation count. Higher is not necessarily better.
+      low: >-
+        Below 100%: more Tensor Core pipeline activity per unit of workload than
         the reference.
-      high: >
-        Above 100%: less Tensor Core activity per unit of workload than
+      high: >-
+        Above 100%: less Tensor Core pipeline activity per unit of workload than
         the reference.
     next_steps:
-      - >
-        Compare it with Device Computation Scalability and the GPC Clock
-        of each execution.
-      - >
-        Check kernel composition and precision: libraries may select
-        different kernels for different problem sizes.
+      - Compare with Device Computation Scalability to assess proportionality to
+        kernel time.
+      - Compare Tensor Core Activity normalized by GPU activity.
+      - Check GPC Clock and GPU models for comparability.
+      - Inspect kernel composition, precision and implementations; libraries may
+        select different kernels for different sizes.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2227,47 +2186,44 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Scalability of the volume of data read from DRAM across
-      devices, relative to the reference execution and accounting
-      for changes in workload. It complements Device Computation
-      Scalability but is not a factor of the Heterogeneous Model.
+    definition: >-
+      Scalability of total DRAM read volume across devices relative to the reference,
+      accounting for workload changes. Complements Device Computation Scalability,
+      but is not a model factor.
     formula:
       text: DRAM read scal. = (I_Read_ref / I_Read) x workload ratio
       latex: \mathrm{DRAM~read~scal.} = \frac{I_{Read,ref}}{I_{Read}} \cdot \frac{W}{W_{ref}}
       variables:
-        I_Read: >
-          Integral of the DRAM Read Bandwidth counter over the
-          analyzed execution interval, summed across devices.
-          It is proportional to the volume of data read from
-          DRAM when the hardware-specific bandwidth reference
-          is the same across devices.
-        I_Read_ref: >
-          Integrated DRAM Read Bandwidth of the reference
-          execution, summed across devices.
-        workload ratio: >
-          W / W_ref: the --workload ratio of the Device domain,
-          the device ratio with weak scaling, or 1 with strong
-          scaling.
+        I_Read: >-
+          Integral of DRAM Read Bandwidth over the analyzed interval, summed across
+          devices. Proportional to data volume when bandwidth reference rates are
+          equal across devices.
+        I_Read_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
+        workload ratio: >-
+          W / W_ref: Device --workload ratio, device ratio for weak scaling, or
+          1 for strong scaling.
     interpretation:
-      reading: >
-        100% = DRAM read volume grows as the workload; below = more per
-        unit of workload, above = less. Assumes the same peak bandwidth;
-        includes traffic outside kernels. Higher is not necessarily
-        better.
-      low: >
-        Below 100%: more DRAM read volume per unit of workload than the
-        reference.
-      high: >
-        Above 100%: less DRAM read volume per unit of workload than the
-        reference.
+      reading: >-
+        100% means proportional scaling. Workload Ratio divided by this indicator
+        (as a fraction) gives the activity or volume ratio. Volume interpretation
+        assumes the same hardware-specific bandwidth reference rates across devices
+        and executions. Includes traffic outside compute kernels. Higher is not
+        necessarily better.
+      low: >-
+        Below 100%: more DRAM read volume per unit of workload than the reference,
+        assuming equal bandwidth reference rates.
+      high: >-
+        Above 100%: less DRAM read volume per unit of workload than the reference,
+        assuming equal bandwidth reference rates.
     next_steps:
-      - >
-        Compare it with Device Computation Scalability and DRAM Write
-        Volume Scalability.
-      - >
-        Check changes in kernels, data reuse, access patterns and
-        caches.
+      - Compare with Device Computation Scalability to assess proportionality to
+        kernel time.
+      - Compare DRAM Read and Write Volume Scalability and bandwidth indicators.
+      - Inspect DRAM Read Bandwidth alongside kernel and transfer events.
+      - Investigate kernel implementations, data reuse, access patterns and cache
+        behavior.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2279,47 +2235,44 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Scalability of the volume of data written to DRAM across
-      devices, relative to the reference execution and accounting
-      for changes in workload. It complements Device Computation
-      Scalability but is not a factor of the Heterogeneous Model.
+    definition: >-
+      Scalability of total DRAM write volume across devices relative to the reference,
+      accounting for workload changes. Complements Device Computation Scalability,
+      but is not a model factor.
     formula:
       text: DRAM write scal. = (I_Write_ref / I_Write) x workload ratio
       latex: \mathrm{DRAM~write~scal.} = \frac{I_{Write,ref}}{I_{Write}} \cdot \frac{W}{W_{ref}}
       variables:
-        I_Write: >
-          Integral of the DRAM Write Bandwidth counter over the
-          analyzed execution interval, summed across devices.
-          It is proportional to the volume of data written to
-          DRAM when the hardware-specific bandwidth reference
-          is the same across devices.
-        I_Write_ref: >
-          Integrated DRAM Write Bandwidth of the reference
-          execution, summed across devices.
-        workload ratio: >
-          W / W_ref: the --workload ratio of the Device domain,
-          the device ratio with weak scaling, or 1 with strong
-          scaling.
+        I_Write: >-
+          Integral of DRAM Write Bandwidth over the analyzed interval, summed across
+          devices. Proportional to data volume when bandwidth reference rates are
+          equal across devices.
+        I_Write_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
+        workload ratio: >-
+          W / W_ref: Device --workload ratio, device ratio for weak scaling, or
+          1 for strong scaling.
     interpretation:
-      reading: >
-        100% = DRAM write volume grows as the workload; below = more per
-        unit of workload, above = less. Assumes the same peak bandwidth;
-        includes traffic outside kernels. Higher is not necessarily
-        better.
-      low: >
-        Below 100%: more DRAM write volume per unit of workload than the
-        reference.
-      high: >
-        Above 100%: less DRAM write volume per unit of workload than the
-        reference.
+      reading: >-
+        100% means proportional scaling. Workload Ratio divided by this indicator
+        (as a fraction) gives the activity or volume ratio. Volume interpretation
+        assumes the same hardware-specific bandwidth reference rates across devices
+        and executions. Includes traffic outside compute kernels. Higher is not
+        necessarily better.
+      low: >-
+        Below 100%: more DRAM write volume per unit of workload than the reference,
+        assuming equal bandwidth reference rates.
+      high: >-
+        Above 100%: less DRAM write volume per unit of workload than the reference,
+        assuming equal bandwidth reference rates.
     next_steps:
-      - >
-        Compare it with Device Computation Scalability and DRAM Read
-        Volume Scalability.
-      - >
-        Check changes in kernels, intermediate data, access patterns and
-        caches.
+      - Compare with Device Computation Scalability to assess proportionality to
+        kernel time.
+      - Compare DRAM Read and Write Volume Scalability and bandwidth indicators.
+      - Inspect DRAM Write Bandwidth alongside kernel and transfer events.
+      - Investigate kernel implementations, intermediate data storage, access patterns
+        and cache behavior.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2331,48 +2284,42 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Scalability of the integrated instruction-issue activity
-      across devices, relative to the reference execution and
-      accounting for changes in workload. It complements Device
-      Computation Scalability but is not a factor of the
-      Heterogeneous Model.
+    definition: >-
+      Scalability of total SM instruction-issue activity across devices relative
+      to the reference, accounting for workload changes. Complements Device Computation
+      Scalability, but is not a model factor.
     formula:
       text: SM issue scal. = (I_Issue_ref / I_Issue) x workload ratio
       latex: \mathrm{SM~issue~scal.} = \frac{I_{Issue,ref}}{I_{Issue}} \cdot \frac{W}{W_{ref}}
       variables:
-        I_Issue: >
-          Integral of the SM Issue counter over the analyzed
-          execution interval, summed across devices. It represents
-          accumulated instruction-issue activity and can serve
-          as a proxy for the number of instructions issued under
-          comparable hardware and clock conditions.
-        I_Issue_ref: >
-          Integrated instruction-issue activity of the
-          reference execution, summed across devices.
-        workload ratio: >
-          W / W_ref: the --workload ratio of the Device domain,
-          the device ratio with weak scaling, or 1 with strong
-          scaling.
+        I_Issue: >-
+          Integral of SM Issue over the analyzed interval, summed across devices.
+          Proxy for issued instructions under comparable hardware and clock conditions.
+        I_Issue_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
+        workload ratio: >-
+          W / W_ref: Device --workload ratio, device ratio for weak scaling, or
+          1 for strong scaling.
     interpretation:
-      reading: >
-        100% = instruction-issue activity grows as the workload; below =
-        more per unit of workload, above = less. Proxy for instructions
-        issued on the same GPU and clock, not for work done. Higher is
-        not necessarily better.
-      low: >
-        Below 100%: more instruction-issue activity per unit of workload
-        than the reference.
-      high: >
-        Above 100%: less instruction-issue activity per unit of workload
-        than the reference.
+      reading: >-
+        100% means proportional scaling. Workload Ratio divided by this indicator
+        (as a fraction) gives the activity or volume ratio. Activity is a proxy
+        for issued instructions under comparable GPU architecture, clock and issue
+        semantics, not computational work. Higher is not necessarily better.
+      low: >-
+        Below 100%: more SM instruction-issue activity per unit of workload than
+        the reference.
+      high: >-
+        Above 100%: less SM instruction-issue activity per unit of workload than
+        the reference.
     next_steps:
-      - >
-        Compare it with Device Computation Scalability, SM Utilization
-        and the GPC Clock of each execution.
-      - >
-        Check kernel composition; use Nsight Compute for instruction
-        counts and mix.
+      - Compare with Device Computation Scalability to assess proportionality to
+        kernel time.
+      - Compare SM Utilization, SM Coverage and SM Issue Efficiency.
+      - Check GPC Clock and GPU models for comparability.
+      - Inspect kernel composition and implementations; use Nsight Compute for instruction
+        counts, mix and limitations.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2384,39 +2331,32 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Ratio of the Device workload of the current execution to
-      that of the reference execution, determined from the
-      user-defined workload or the scaling configuration.
-      It provides the baseline for interpreting the other ratio
-      indicators and is used to compute Device Computation
-      Scalability.
+    definition: >-
+      Current Device workload relative to the reference, based on user-defined workload
+      or scaling configuration.
     formula:
       text: Workload ratio = W / W_ref
       latex: \mathrm{Workload~ratio} = \frac{W}{W_{ref}}
       variables:
-        W: >
+        W: >-
           Device workload of the current execution.
-        W_ref: >
+        W_ref: >-
           Device workload of the reference execution.
     interpretation:
-      reading: >
-        Workload of each execution relative to the reference: from
-        --workload, the device ratio with weak scaling, or 1 with strong
-        scaling. The baseline for the other ratios; not a performance
+      reading: >-
+        Uses Device --workload, device ratio for weak scaling, or 1 for strong scaling.
+        Baseline for other ratios and Device Computation Scalability, not a performance
         measure.
-      low: >
+      low: >-
         Below 1: smaller workload than the reference.
-      high: >
+      high: >-
         Above 1: larger workload than the reference.
     next_steps:
-      - >
-        Check that it matches the intended scaling experiment, then
-        compare the other ratios with it.
+      - Verify the intended scaling configuration.
+      - Compare other ratios with Workload Ratio to assess proportional scaling.
     children: []
     sources:
       - basicanalysis_gpu_assessment
-
 
   dev_kernel_time_ratio:
     name: Kernel Time Ratio
@@ -2424,43 +2364,32 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Ratio of the total compute kernel time, summed across
-      devices, of the current execution to that of the reference
+    definition: >-
+      Ratio of total compute kernel time across devices relative to the reference
       execution.
     formula:
       text: Kernel time ratio = G / G_ref
       latex: \mathrm{Kernel~time~ratio} = \frac{G}{G_{ref}}
       variables:
-        G: >
-          Total compute kernel time summed across all devices
-          in the current execution, corresponding to the Device
-          useful time in the Heterogeneous Model.
-        G_ref: >
-          Total compute kernel time summed across all devices
-          in the reference execution.
+        G: >-
+          Total compute kernel time across devices (Device useful time in the Heterogeneous
+          Model).
+        G_ref: >-
+          Total compute kernel time summed across all devices in the reference execution.
     interpretation:
-      reading: >
-        Equal to the Workload Ratio = kernel time grows as the workload;
-        below = less kernel time per unit of workload, above = more.
-        Workload Ratio / this ratio = Device Computation Scalability.
-      low: >
-        Below the Workload Ratio: less kernel time per unit of workload
-        than the reference.
-      high: >
-        Above the Workload Ratio: more kernel time per unit of workload
-        than the reference.
+      reading: >-
+        Equality with Workload Ratio means proportional scaling. Device Computation
+        Scalability = Workload Ratio / Kernel Time Ratio.
+      low: >-
+        Below Workload Ratio: less kernel time per unit of workload than the reference.
+      high: >-
+        Above Workload Ratio: more kernel time per unit of workload than the reference.
     next_steps:
-      - >
-        Compare it with the SM Issue, Tensor Core and DRAM ratios: does
-        the kernel time follow the activity or the memory traffic?
-      - >
-        Check the kernel composition and the time of the individual
-        kernels.
+      - Compare with Workload Ratio and SM Issue, Tensor Core and DRAM volume ratios.
+      - Inspect kernel composition and individual kernel times across executions.
     children: []
     sources:
       - basicanalysis_gpu_assessment
-
 
   dev_sm_issue_ratio:
     name: SM Issue Activity Ratio
@@ -2468,40 +2397,37 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Ratio of the total SM instruction-issue activity across
-      devices relative to the reference execution.
+    definition: >-
+      Ratio of the total SM instruction-issue activity across devices relative to
+      the reference execution.
     formula:
       text: SM issue ratio = I_Issue / I_Issue_ref
       latex: \mathrm{SM~issue~ratio} = \frac{I_{Issue}}{I_{Issue,ref}}
       variables:
-        I_Issue: >
-          Integral of the SM Issue counter over the analyzed
-          execution interval, summed across devices. It represents
-          accumulated instruction-issue activity and can serve
-          as a proxy for the number of instructions issued under
-          comparable hardware and clock conditions.
-        I_Issue_ref: >
-          Integrated instruction-issue activity of the
-          reference execution, summed across devices.
+        I_Issue: >-
+          Integral of SM Issue over the analyzed interval, summed across devices.
+          Proxy for issued instructions under comparable hardware and clock conditions.
+        I_Issue_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
     interpretation:
-      reading: >
-        Equal to the Workload Ratio = instruction-issue activity grows
-        as the workload; below = less per unit of workload, above =
-        more. Proxy for instructions issued on the same GPU and clock.
-        Lower is not necessarily better.
-      low: >
-        Below the Workload Ratio: less instruction-issue activity per
-        unit of workload than the reference.
-      high: >
-        Above the Workload Ratio: more instruction-issue activity per
-        unit of workload than the reference.
+      reading: >-
+        Equality with Workload Ratio means proportional scaling. SM Issue Activity
+        Scalability = Workload Ratio / this ratio. Activity is a proxy for issued
+        instructions under comparable GPU architecture, clock and issue semantics,
+        not computational work. Lower is not necessarily better.
+      low: >-
+        Below Workload Ratio: less SM instruction-issue activity per unit of workload
+        than the reference.
+      high: >-
+        Above Workload Ratio: more SM instruction-issue activity per unit of workload
+        than the reference.
     next_steps:
-      - >
-        Compare it with the Kernel Time Ratio and the GPC Clock of each
-        execution.
-      - >
-        Check kernel composition and instruction mix (Nsight Compute).
+      - Compare with Workload Ratio and Kernel Time Ratio to assess proportionality
+        to workload and kernel time.
+      - Inspect SM Utilization, SM Coverage and SM Issue Efficiency.
+      - Compare GPC Clock and GPU models.
+      - Inspect kernel composition, implementations and instruction mix.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2513,45 +2439,42 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Ratio of the total Tensor Core pipeline activity across
-      devices relative to the reference execution.
+    definition: >-
+      Ratio of the total Tensor Core pipeline activity across devices relative to
+      the reference execution.
     formula:
       text: Tensor activity ratio = I_Tensor / I_Tensor_ref
       latex: \mathrm{Tensor~activity~ratio} = \frac{I_{Tensor}}{I_{Tensor,ref}}
       variables:
-        I_Tensor: >
-          Integral of the Tensor Active counter over the analyzed
-          execution interval, summed across devices. It represents
-          accumulated Tensor Core pipeline activity and is
-          proportional to Tensor Core active cycles under
-          comparable hardware and clock conditions.
-        I_Tensor_ref: >
-          Integrated Tensor Core pipeline activity of the
-          reference execution, summed across devices.
+        I_Tensor: >-
+          Integral of Tensor Active over the analyzed interval, summed across devices.
+          Proportional to active cycles under comparable hardware and clock conditions,
+          not an operation count.
+        I_Tensor_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
     interpretation:
-      reading: >
-        Equal to the Workload Ratio = Tensor Core activity grows as the
-        workload; below = less per unit of workload, above = more.
-        Active cycles, not operations (same GPU and clock assumed).
-        Lower is not necessarily better.
-      low: >
-        Below the Workload Ratio: less Tensor Core activity per unit of
-        workload than the reference.
-      high: >
-        Above the Workload Ratio: more Tensor Core activity per unit of
-        workload than the reference.
+      reading: >-
+        Equality with Workload Ratio means proportional scaling. Tensor Core Activity
+        Scalability = Workload Ratio / this ratio. Activity is a proxy for Tensor
+        Core work under comparable hardware and clock conditions, not an operation
+        count. Lower is not necessarily better.
+      low: >-
+        Below Workload Ratio: less Tensor Core pipeline activity per unit of workload
+        than the reference.
+      high: >-
+        Above Workload Ratio: more Tensor Core pipeline activity per unit of workload
+        than the reference.
     next_steps:
-      - >
-        Compare it with the Kernel Time Ratio, the DRAM ratios and the
-        GPC Clock of each execution.
-      - >
-        Check kernel composition and precision across executions.
+      - Compare with Workload Ratio and Kernel Time Ratio to assess proportionality
+        to workload and kernel time.
+      - Compare DRAM Read/Write Volume Ratios to relate activity to memory traffic.
+      - Compare Tensor Core Activity, GPC Clock and GPU models.
+      - Inspect kernel composition, precision and implementations.
     children: []
     sources:
       - basicanalysis_gpu_assessment
       - pop_gpu_assessments
-
 
   dev_dram_read_ratio:
     name: DRAM Read Volume Ratio
@@ -2559,46 +2482,45 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Ratio of the total volume of data read from DRAM across
-      devices relative to the reference execution.
+    definition: >-
+      Ratio of the total volume of data read from DRAM across devices relative to
+      the reference execution.
     formula:
       text: DRAM read ratio = I_Read / I_Read_ref
       latex: \mathrm{DRAM~read~ratio} = \frac{I_{Read}}{I_{Read,ref}}
       variables:
-        I_Read: >
-          Integral of the DRAM Read Bandwidth counter over the
-          analyzed execution interval, summed across devices.
-          It is proportional to the volume of data read from
-          DRAM when the hardware-specific bandwidth reference
-          is the same across devices.
-        I_Read_ref: >
-          Integrated DRAM Read Bandwidth of the reference
-          execution, summed across devices.
+        I_Read: >-
+          Integral of DRAM Read Bandwidth over the analyzed interval, summed across
+          devices. Proportional to data volume when bandwidth reference rates are
+          equal across devices.
+        I_Read_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
     interpretation:
-      reading: >
-        Equal to the Workload Ratio = DRAM read volume grows as the
-        workload; below = less per unit of workload, above = more.
-        Assumes the same peak bandwidth; includes traffic outside
-        kernels. Lower is not necessarily better.
-      low: >
-        Below the Workload Ratio: less DRAM read volume per unit of
-        workload than the reference.
-      high: >
-        Above the Workload Ratio: more DRAM read volume per unit of
-        workload than the reference.
+      reading: >-
+        Equality with Workload Ratio means proportional scaling. DRAM Read Volume
+        Scalability = Workload Ratio / this ratio. Volume interpretation assumes
+        the same hardware-specific bandwidth reference rates across devices and
+        executions. Includes traffic outside compute kernels. Lower is not necessarily
+        better.
+      low: >-
+        Below Workload Ratio: less DRAM read volume per unit of workload than the
+        reference, assuming equal bandwidth reference rates.
+      high: >-
+        Above Workload Ratio: more DRAM read volume per unit of workload than the
+        reference, assuming equal bandwidth reference rates.
     next_steps:
-      - >
-        Compare it with the Kernel Time, SM Issue, Tensor Core and DRAM
-        Write ratios.
-      - >
-        Check changes in kernels, data reuse, access patterns and
-        caches.
+      - Compare with Workload Ratio and Kernel Time Ratio to assess proportionality
+        to workload and kernel time.
+      - Compare SM Issue and Tensor Core Activity Ratios and the opposite DRAM volume
+        ratio.
+      - Inspect DRAM Read Bandwidth indicators.
+      - Investigate kernel implementations, data reuse, access patterns and cache
+        behavior.
     children: []
     sources:
       - basicanalysis_gpu_assessment
       - pop_gpu_assessments
-
 
   dev_dram_write_ratio:
     name: DRAM Write Volume Ratio
@@ -2606,46 +2528,45 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Ratio of the total volume of data written to DRAM across
-      devices relative to the reference execution.
+    definition: >-
+      Ratio of the total volume of data written to DRAM across devices relative
+      to the reference execution.
     formula:
       text: DRAM write ratio = I_Write / I_Write_ref
       latex: \mathrm{DRAM~write~ratio} = \frac{I_{Write}}{I_{Write,ref}}
       variables:
-        I_Write: >
-          Integral of the DRAM Write Bandwidth counter over the
-          analyzed execution interval, summed across devices.
-          It is proportional to the volume of data written to
-          DRAM when the hardware-specific bandwidth reference
-          is the same across devices.
-        I_Write_ref: >
-          Integrated DRAM Write Bandwidth of the reference
-          execution, summed across devices.
+        I_Write: >-
+          Integral of DRAM Write Bandwidth over the analyzed interval, summed across
+          devices. Proportional to data volume when bandwidth reference rates are
+          equal across devices.
+        I_Write_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
     interpretation:
-      reading: >
-        Equal to the Workload Ratio = DRAM write volume grows as the
-        workload; below = less per unit of workload, above = more.
-        Assumes the same peak bandwidth; includes traffic outside
-        kernels. Lower is not necessarily better.
-      low: >
-        Below the Workload Ratio: less DRAM write volume per unit of
-        workload than the reference.
-      high: >
-        Above the Workload Ratio: more DRAM write volume per unit of
-        workload than the reference.
+      reading: >-
+        Equality with Workload Ratio means proportional scaling. DRAM Write Volume
+        Scalability = Workload Ratio / this ratio. Volume interpretation assumes
+        the same hardware-specific bandwidth reference rates across devices and
+        executions. Includes traffic outside compute kernels. Lower is not necessarily
+        better.
+      low: >-
+        Below Workload Ratio: less DRAM write volume per unit of workload than the
+        reference, assuming equal bandwidth reference rates.
+      high: >-
+        Above Workload Ratio: more DRAM write volume per unit of workload than the
+        reference, assuming equal bandwidth reference rates.
     next_steps:
-      - >
-        Compare it with the Kernel Time, SM Issue, Tensor Core and DRAM
-        Read ratios.
-      - >
-        Check changes in kernels, intermediate data, access patterns and
-        caches.
+      - Compare with Workload Ratio and Kernel Time Ratio to assess proportionality
+        to workload and kernel time.
+      - Compare SM Issue and Tensor Core Activity Ratios and the opposite DRAM volume
+        ratio.
+      - Inspect DRAM Write Bandwidth indicators.
+      - Investigate kernel implementations, intermediate data storage, access patterns
+        and cache behavior.
     children: []
     sources:
       - basicanalysis_gpu_assessment
       - pop_gpu_assessments
-
 
   dev_tensor_kernel_pct:
     name: Tensor Core Activity relative to Kernel Time
@@ -2653,46 +2574,41 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Average Tensor Core pipeline activity normalized by
-      total compute kernel time across devices.
+    definition: >-
+      Average Tensor Core pipeline activity normalized by total compute kernel time
+      across devices.
     formula:
       text: Tensor activity = I_Tensor / G
       latex: \mathrm{Tensor}_{G} = \frac{I_{Tensor}}{G}
       variables:
-        I_Tensor: >
-          Integral of the Tensor Active counter over the
-          analyzed execution interval, summed across devices.
-          It represents accumulated Tensor Core pipeline
-          activity, expressed as percentage multiplied by time.
-        G: >
-          Total compute kernel time summed across all devices,
-          corresponding to the Device useful time in the
-          Heterogeneous Model.
+        I_Tensor: >-
+          Integral of Tensor Active over the analyzed interval, summed across devices.
+          Units: percentage × time.
+        G: >-
+          Total compute kernel time across devices (Device useful time in the Heterogeneous
+          Model).
     interpretation:
-      reading: >
-        Average Tensor Core activity during the kernels, if activity
-        outside kernels is negligible. Low is expected without Tensor
-        Core operations; high does not imply high throughput.
-      low: >
-        Low Tensor Core activity relative to kernel time.
-      high: >
-        High Tensor Core activity relative to kernel time.
-      above_100: >
-        Possible from activity outside the recorded kernels, sampling
-        effects or counter/event mismatches; the hardware limit is not
-        exceeded.
+      reading: >-
+        Approximates average activity during kernels if activity outside kernels
+        is negligible. Low values are expected without Tensor Core operations; high
+        activity does not guarantee throughput.
+      low: >-
+        Low Tensor Core pipeline activity relative to kernel time.
+      high: >-
+        High Tensor Core pipeline activity relative to kernel time.
+      above_100: >-
+        Values above 100% may reflect activity outside recorded kernels, sampling
+        effects or counter/kernel-event inconsistencies. This does not imply that
+        Tensor Core pipeline activity exceeds its hardware limit.
     next_steps:
-      - >
-        Compare it with the value relative to GPU activity: a large
-        difference means activity outside kernels.
-      - >
-        If Tensor Cores are expected, check precision and library
-        routines of the dominant kernels (Nsight Compute).
+      - Compare with Tensor Core Activity normalized by GPU activity.
+      - Inspect Tensor Active alongside kernel events.
+      - For Tensor Core workloads, check precision, library routines and dominant
+        kernel implementations.
+      - Use Nsight Compute for per-kernel Tensor Core analysis.
     children: []
     sources:
       - basicanalysis_gpu_assessment
-
 
   dev_dram_read_kernel_pct:
     name: DRAM Read Bandwidth relative to Kernel Time
@@ -2700,44 +2616,41 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      DRAM read bandwidth expressed as a percentage of the
-      hardware-specific peak sustained rate and normalized
+    definition: >-
+      DRAM read bandwidth (% of hardware-specific peak sustained rate), normalized
       by total compute kernel time across devices.
     formula:
       text: DRAM read bandwidth = I_Read / G
       latex: \mathrm{DRAM~Read}_{G} = \frac{I_{Read}}{G}
       variables:
-        I_Read: >
-          Integral of the DRAM Read Bandwidth counter over
-          the analyzed execution interval, summed across
-          devices, expressed as percentage multiplied by time.
-          It includes DRAM read traffic generated both during
-          and outside compute kernel execution.
-        G: >
-          Total compute kernel time summed across all devices,
-          corresponding to the Device useful time in the
-          Heterogeneous Model.
+        I_Read: >-
+          Integral of DRAM Read Bandwidth over the analyzed interval, summed across
+          devices. Includes traffic inside and outside kernels; units: percentage
+          × time.
+        G: >-
+          Total compute kernel time across devices (Device useful time in the Heterogeneous
+          Model).
     interpretation:
-      reading: >
-        Average DRAM read bandwidth during the kernels, if traffic
-        outside kernels is negligible. High values do not imply
-        saturation; low values do not exclude latency limits.
-      low: >
-        Low DRAM read bandwidth relative to kernel time.
-      high: >
-        High DRAM read bandwidth relative to kernel time.
-      above_100: >
-        Possible from traffic outside the kernels (copy-engine
-        transfers), sampling effects or counter/event mismatches; the
-        peak bandwidth is not necessarily exceeded.
+      reading: >-
+        Approximates average kernel bandwidth if traffic outside kernels is negligible.
+        Workload dependent; high values do not establish saturation and low values
+        do not exclude memory latency.
+      low: >-
+        Low DRAM read traffic intensity relative to kernel time.
+      high: >-
+        High DRAM read traffic intensity relative to kernel time.
+      above_100: >-
+        Values above 100% may reflect traffic outside kernels (including independent
+        copy engines), sampling effects or counter/kernel-event inconsistencies.
+        This does not imply that peak sustained DRAM read bandwidth was exceeded.
     next_steps:
-      - >
-        Compare it with the value relative to GPU activity and with SM
-        Issue Efficiency.
-      - >
-        Check transfers in the trace to separate traffic in and outside
-        kernels; use Nsight Compute on the dominant kernels.
+      - Compare with GPU-activity-normalized DRAM Read Bandwidth and kernel-time-normalized
+        DRAM Write Bandwidth.
+      - Compare with SM Issue Efficiency for memory-related limitations.
+      - Inspect bandwidth alongside kernel and transfer events to distinguish traffic
+        inside and outside kernels.
+      - Use Nsight Compute to inspect bandwidth, access patterns, data reuse and
+        cache behavior.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2748,44 +2661,41 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      DRAM write bandwidth expressed as a percentage of the
-      hardware-specific peak sustained rate and normalized
+    definition: >-
+      DRAM write bandwidth (% of hardware-specific peak sustained rate), normalized
       by total compute kernel time across devices.
     formula:
       text: DRAM write bandwidth = I_Write / G
       latex: \mathrm{DRAM~Write}_{G} = \frac{I_{Write}}{G}
       variables:
-        I_Write: >
-          Integral of the DRAM Write Bandwidth counter over
-          the analyzed execution interval, summed across
-          devices, expressed as percentage multiplied by time.
-          It includes DRAM write traffic generated both during
-          and outside compute kernel execution.
-        G: >
-          Total compute kernel time summed across all devices,
-          corresponding to the Device useful time in the
-          Heterogeneous Model.
+        I_Write: >-
+          Integral of DRAM Write Bandwidth over the analyzed interval, summed across
+          devices. Includes traffic inside and outside kernels; units: percentage
+          × time.
+        G: >-
+          Total compute kernel time across devices (Device useful time in the Heterogeneous
+          Model).
     interpretation:
-      reading: >
-        Average DRAM write bandwidth during the kernels, if traffic
-        outside kernels is negligible. High values do not imply
-        saturation; low values do not exclude latency limits.
-      low: >
-        Low DRAM write bandwidth relative to kernel time.
-      high: >
-        High DRAM write bandwidth relative to kernel time.
-      above_100: >
-        Possible from traffic outside the kernels (copy-engine
-        transfers), sampling effects or counter/event mismatches; the
-        peak bandwidth is not necessarily exceeded.
+      reading: >-
+        Approximates average kernel bandwidth if traffic outside kernels is negligible.
+        Workload dependent; high values do not establish saturation and low values
+        do not exclude memory latency.
+      low: >-
+        Low DRAM write traffic intensity relative to kernel time.
+      high: >-
+        High DRAM write traffic intensity relative to kernel time.
+      above_100: >-
+        Values above 100% may reflect traffic outside kernels (including independent
+        copy engines), sampling effects or counter/kernel-event inconsistencies.
+        This does not imply that peak sustained DRAM write bandwidth was exceeded.
     next_steps:
-      - >
-        Compare it with the value relative to GPU activity and with SM
-        Issue Efficiency.
-      - >
-        Check transfers in the trace to separate traffic in and outside
-        kernels; use Nsight Compute on the dominant kernels.
+      - Compare with GPU-activity-normalized DRAM Write Bandwidth and kernel-time-normalized
+        DRAM Read Bandwidth.
+      - Compare with SM Issue Efficiency for memory-related limitations.
+      - Inspect bandwidth alongside kernel and transfer events to distinguish traffic
+        inside and outside kernels.
+      - Use Nsight Compute to inspect bandwidth, access patterns, intermediate data
+        storage and cache behavior.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2796,46 +2706,40 @@ metrics:
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Average SM instruction-issue activity normalized by
-      total compute kernel time across devices.
+    definition: >-
+      Average SM instruction-issue activity normalized by total compute kernel time
+      across devices.
     formula:
       text: SM issue activity = I_Issue / G
       latex: \mathrm{SM~Issue}_{G} = \frac{I_{Issue}}{G}
       variables:
-        I_Issue: >
-          Integral of the SM Issue counter over the analyzed
-          execution interval, summed across devices.
-          The counter measures the percentage of cycles
-          during which an SM sub-partition issues an
-          instruction, averaged across all SM sub-partitions.
-          The integral represents accumulated instruction-issue
-          activity, expressed as percentage multiplied by time.
-        G: >
-          Total compute kernel time summed across all devices,
-          corresponding to the Device useful time in the
-          Heterogeneous Model.
+        I_Issue: >-
+          Integral of SM Issue over the analyzed interval, summed across devices.
+          SM Issue measures the percentage of cycles in which an SM sub-partition
+          issues an instruction, averaged across all SM sub-partitions; integral
+          units: percentage × time.
+        G: >-
+          Total compute kernel time across devices (Device useful time in the Heterogeneous
+          Model).
     interpretation:
-      reading: >
-        Average instruction-issue activity during the kernels, if
-        activity outside kernels is negligible. Low values: low SM
-        coverage, few eligible warps or stalls; high values do not imply
-        high throughput.
-      low: >
-        Low instruction-issue activity relative to kernel time.
-      high: >
-        High instruction-issue activity relative to kernel time.
-      above_100: >
-        Possible from activity outside the recorded kernels, sampling
-        effects or counter/event mismatches; the hardware limit is not
-        exceeded.
+      reading: >-
+        Approximates average activity during kernels if activity outside kernels
+        is negligible. Low values may reflect limited SM coverage, few eligible
+        warps or stalls; high activity does not guarantee throughput.
+      low: >-
+        Low SM instruction-issue activity relative to kernel time.
+      high: >-
+        High SM instruction-issue activity relative to kernel time.
+      above_100: >-
+        Values above 100% may reflect activity outside recorded kernels, sampling
+        effects or counter/kernel-event inconsistencies. This does not imply that
+        SM instruction-issue activity exceeds its hardware limit.
     next_steps:
-      - >
-        Compare it with SM Utilization (relative to GPU activity), then
-        check SM Coverage, SM Issue Efficiency and Achieved Occupancy.
-      - >
-        Use Nsight Compute on the dominant kernels for eligible warps,
-        stalls and instruction mix.
+      - Compare with SM Utilization, SM Coverage and SM Issue Efficiency.
+      - Inspect SM Issue alongside kernel events.
+      - Compare with Achieved Occupancy for latency-hiding limitations.
+      - Use Nsight Compute for eligible warps, instruction mix, stalls and execution
+        resources.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2846,45 +2750,38 @@ metrics:
     family: host
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Fraction of the total Host time spent outside CUDA
-      runtime and driver calls.
+    definition: >-
+      Fraction of total Host time outside recorded CUDA runtime and driver calls.
     formula:
       text: Outside CUDA = T_outside / (H x T) = 1 - sum(T_calls,g) / (H x T)
-      latex: \mathrm{Outside~CUDA} = \frac{T_{outside}}{H \cdot T} = 1 - \frac{\sum_{g} T_{calls,g}}{H \cdot T}
+      latex: \mathrm{Outside~CUDA} = \frac{T_{outside}}{H \cdot T} = 1 - \frac{\sum_{g}
+        T_{calls,g}}{H \cdot T}
       variables:
-        T_outside: >
-          Time spent outside recorded CUDA runtime and driver
-          calls, summed across all Host units.
-        T_calls,g: >
-          Time spent in CUDA calls belonging to group g
-          (launch, synchronization, memory, graph management,
-          or other), summed across all Host units.
-        H: >
-          Number of Host units, one per process using GPUs
-          in the considered traces.
-        T: >
+        T_outside: >-
+          Time spent outside recorded CUDA runtime and driver calls, summed across
+          all Host units.
+        T_calls,g: >-
+          Time spent in CUDA calls belonging to group g (launch, synchronization,
+          memory, graph management, or other), summed across all Host units.
+        H: >-
+          Number of Host units (one per process using GPUs in these traces).
+        T: >-
           Duration of the analyzed execution interval.
     interpretation:
-      reading: >
-        Time of the Host units outside CUDA calls: application,
-        framework or interpreter work, I/O, or waits not seen as CUDA
-        calls. Without MPI it equals Host Parallel Efficiency; the CUDA
-        call groups split its loss.
-      low: >
-        Much of the Host time is in CUDA calls: see which groups and
-        calls take it.
-      high: >
-        Most of the Host time is outside CUDA calls. With low Device
-        Orchestration Efficiency, the Host work between launches may
-        leave the Device idle.
+      reading: >-
+        In nsys2prv traces, this may include computation, framework/interpreter
+        activity, I/O or waiting, indistinguishable from CUDA calls alone. Without
+        MPI and with identical accounting, it equals Host Parallel Efficiency; the
+        five CUDA categories decompose its loss.
+      low: >-
+        Much Host time is spent in CUDA calls; inspect the dominant categories.
+      high: >-
+        Much Host time is outside CUDA calls; if Device Orchestration Efficiency
+        is low, inspect Host activity between launches.
     next_steps:
-      - >
-        With low Device Orchestration Efficiency, check in Paraver
-        whether the gaps between launches match Device idle time.
-      - >
-        If submission is the limit, consider CUDA graphs or kernel
-        fusion.
+      - Inspect the Host Time Decomposition and Device Orchestration Efficiency.
+      - Use Paraver to relate CUDA calls and kernel execution to Device idle periods.
+      - If submission overhead is limiting, consider CUDA graphs or kernel fusion.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2895,38 +2792,32 @@ metrics:
     family: host
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Fraction of the total Host time spent in kernel
-      and CUDA graph launch calls.
+    definition: >-
+      Fraction of total Host time in kernel and CUDA graph launch calls.
     formula:
       text: Launch = T_launch / (H x T)
       latex: \mathrm{Launch} = \frac{T_{launch}}{H \cdot T}
       variables:
-        T_launch: >
-          Time spent in CUDA kernel and graph launch calls
-          (e.g., cudaLaunchKernel, cuLaunchKernel,
-          cudaGraphLaunch), summed across all Host units.
-        H: >
-          Number of Host units, one per process using GPUs
-          in the considered traces.
-        T: >
+        T_launch: >-
+          Time spent in CUDA kernel and graph launch calls (e.g., cudaLaunchKernel,
+          cuLaunchKernel, cudaGraphLaunch), summed across all Host units.
+        H: >-
+          Number of Host units (one per process using GPUs in these traces).
+        T: >-
           Duration of the analyzed execution interval.
     interpretation:
-      reading: >
-        Time of the Host units launching kernels and CUDA graphs:
-        frequent launches or expensive calls. It matters when the
-        launches do not keep ahead of the Device.
-      low: >
+      reading: >-
+        In nsys2prv traces, high values may reflect frequent or expensive submissions.
+        Performance impact depends on overlap with Device computation.
+      low: >-
         Little Host time in launch calls.
-      high: >
-        Much Host time in launch calls: possible kernel submission
-        overhead.
+      high: >-
+        Much Host time in launch calls; possible submission overhead.
     next_steps:
-      - >
-        Check the number and mean duration of the launch calls (CUDA
-        call breakdown) and Device Orchestration Efficiency.
-      - >
-        If many short kernels are launched, consider kernel fusion or
+      - Inspect launch counts and durations.
+      - Compare with Device Orchestration Efficiency.
+      - Use Paraver to relate launches to kernel execution and Device idle periods.
+      - If frequent short-kernel launches limit performance, consider fusion or
         CUDA graphs.
     children: []
     sources:
@@ -2938,42 +2829,36 @@ metrics:
     family: host
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Fraction of the total Host time spent in CUDA
-      synchronization and completion query calls.
+    definition: >-
+      Fraction of total Host time in CUDA synchronization and completion query calls.
     formula:
       text: Sync = T_sync / (H x T)
       latex: \mathrm{Sync} = \frac{T_{sync}}{H \cdot T}
       variables:
-        T_sync: >
-          Time spent in CUDA synchronization and completion
-          query calls (e.g., cudaDeviceSynchronize,
-          cudaStreamSynchronize, cudaEventSynchronize,
-          cudaStreamQuery, cudaEventQuery), summed across
-          all Host units.
-        H: >
-          Number of Host units, one per process using GPUs
-          in the considered traces.
-        T: >
+        T_sync: >-
+          Time spent in CUDA synchronization and completion query calls (e.g., cudaDeviceSynchronize,
+          cudaStreamSynchronize, cudaEventSynchronize, cudaStreamQuery, cudaEventQuery),
+          summed across all Host units.
+        H: >-
+          Number of Host units (one per process using GPUs in these traces).
+        T: >-
           Duration of the analyzed execution interval.
     interpretation:
-      reading: >
-        Time of the Host units waiting for the Device or querying its
-        completion. Not necessarily a loss: the Device may be computing
-        meanwhile.
-      low: >
-        Little Host time in synchronization calls.
-      high: >
-        Much Host time in synchronization calls: long waits or frequent
-        synchronization.
+      reading: >-
+        In nsys2prv traces, high values may reflect blocking waits or frequent queries.
+        Synchronization may overlap useful Device computation; impact depends on
+        dependencies and Host-Device overlap.
+      low: >-
+        Little Host time in synchronization or queries.
+      high: >-
+        Much Host time in synchronization or queries; possible long waits or frequent
+        calls.
     next_steps:
-      - >
-        Check the number and mean duration of the calls (CUDA call
-        breakdown) to tell frequent calls from long waits.
-      - >
-        In Paraver, check whether the waits overlap Device work; if not
-        required by data dependencies, consider asynchronous operations
-        and events.
+      - Inspect call counts and durations.
+      - Compare Device Efficiency and Device Orchestration Efficiency.
+      - Use Paraver to assess overlap with useful Device computation and idle periods.
+      - Check whether dependencies require synchronization; if unnecessary, consider
+        asynchronous operations and event-based dependencies.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -2984,42 +2869,37 @@ metrics:
     family: host
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Fraction of the total Host time spent in CUDA memory
-      management, memory transfer, and memory initialization
+    definition: >-
+      Fraction of total Host time in CUDA memory management, transfer and initialization
       calls.
     formula:
       text: Memory = T_memory / (H x T)
       latex: \mathrm{Memory} = \frac{T_{memory}}{H \cdot T}
       variables:
-        T_memory: >
-          Time spent in CUDA memory calls, including memory
-          allocation, deallocation, copies, and initialization
-          (e.g., cudaMalloc, cudaFree, cudaMemcpy,
-          cudaMemcpyAsync, cudaMemset), summed across
-          all Host units.
-        H: >
-          Number of Host units, one per process using GPUs
-          in the considered traces.
-        T: >
+        T_memory: >-
+          Time spent in CUDA memory calls, including memory allocation, deallocation,
+          copies, and initialization (e.g., cudaMalloc, cudaFree, cudaMemcpy, cudaMemcpyAsync,
+          cudaMemset), summed across all Host units.
+        H: >-
+          Number of Host units (one per process using GPUs in these traces).
+        T: >-
           Duration of the analyzed execution interval.
     interpretation:
-      reading: >
-        Time of the Host units in CUDA memory calls (allocation, copies,
-        sets). With asynchronous operations it is not the duration of
-        the Device transfer.
-      low: >
-        Little Host time in CUDA memory calls.
-      high: >
-        Much Host time in CUDA memory calls: memory management costs or
-        blocking transfers.
+      reading: >-
+        In nsys2prv traces, high values may reflect frequent allocations, expensive
+        management or blocking calls. API time is not necessarily Device memory
+        operation duration, especially for asynchronous operations.
+      low: >-
+        Little Host time in memory calls.
+      high: >-
+        Much Host time in memory calls; possible management costs or waiting.
     next_steps:
-      - >
-        Check the memory calls of the CUDA call breakdown and Device
-        Communication Efficiency.
-      - >
-        Reuse allocations or use memory pools; for blocking transfers,
-        consider asynchronous copies with pinned memory.
+      - Inspect individual memory call counts and durations.
+      - Compare Device Transfer Efficiency and Device Orchestration Efficiency.
+      - Use Paraver to relate memory calls, transfers and kernels.
+      - If allocation costs limit performance, reuse allocations or use memory pools.
+      - If blocking transfers limit overlap, consider asynchronous transfers and
+        pinned Host memory where appropriate.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -3030,42 +2910,36 @@ metrics:
     family: host
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Fraction of the total Host time spent in CUDA graph
-      management calls, excluding graph launches.
+    definition: >-
+      Fraction of total Host time in CUDA graph management calls, excluding launches.
     formula:
       text: Graph = T_graph / (H x T)
       latex: \mathrm{Graph} = \frac{T_{graph}}{H \cdot T}
       variables:
-        T_graph: >
-          Time spent in CUDA graph management calls,
-          including graph creation, capture, instantiation,
-          update, and destruction, summed across all Host
-          units. Graph launch calls are included in the
-          Launch category.
-        H: >
-          Number of Host units, one per process using GPUs
-          in the considered traces.
-        T: >
+        T_graph: >-
+          Time spent in CUDA graph management calls, including graph creation, capture,
+          instantiation, update, and destruction, summed across all Host units.
+          Graph launch calls are included in the Launch category.
+        H: >-
+          Number of Host units (one per process using GPUs in these traces).
+        T: >-
           Duration of the analyzed execution interval.
     interpretation:
-      reading: >
-        Time of the Host units creating, instantiating or updating CUDA
-        graphs. It pays off when graphs are reused and reduce launch
-        overhead.
-      low: >
-        Little Host time in CUDA graph management: few graphs or good
-        reuse.
-      high: >
-        Much Host time in CUDA graph management: frequent or expensive
-        graph operations.
+      reading: >-
+        In nsys2prv traces, high values may reflect repeated creation, instantiation
+        or expensive updates. Costs may be amortized through graph reuse and reduced
+        submission overhead.
+      low: >-
+        Little graph management time; possibly limited graph use or effective reuse.
+      high: >-
+        Much graph management time; possibly frequent or expensive calls.
     next_steps:
-      - >
-        Check in Paraver whether graph management happens only at
-        initialization or throughout the run.
-      - >
-        If graphs are created repeatedly, reuse instantiated graphs or
-        update them instead.
+      - Inspect graph management call counts and durations.
+      - Compare Host Time in Kernel Launch Calls and Device Orchestration Efficiency.
+      - Use Paraver to distinguish initialization from repeated graph management
+        and launches.
+      - If repeated creation or instantiation limits performance, reuse instantiated
+        graphs or update existing graphs.
     children: []
     sources:
       - basicanalysis_gpu_assessment
@@ -3076,41 +2950,34 @@ metrics:
     family: host
     analysis_level: execution_domain
     metric_type: performance_indicator
-    definition: >
-      Fraction of the total Host time spent in CUDA calls
-      not classified as launch, synchronization, memory,
-      or graph management calls.
+    definition: >-
+      Fraction of total Host time in CUDA calls outside launch, synchronization,
+      memory and graph management categories.
     formula:
       text: Other calls = T_other / (H x T)
       latex: \mathrm{Other~calls} = \frac{T_{other}}{H \cdot T}
       variables:
-        T_other: >
-          Time spent in CUDA calls not included in the other
-          CUDA call categories, summed across all Host units.
-          These may include event management, stream and
-          device management, and kernel attribute operations.
-        H: >
-          Number of Host units, one per process using GPUs
-          in the considered traces.
-        T: >
+        T_other: >-
+          Time spent in CUDA calls not included in the other CUDA call categories,
+          summed across all Host units. These may include event management, stream
+          and device management, and kernel attribute operations.
+        H: >-
+          Number of Host units (one per process using GPUs in these traces).
+        T: >-
           Duration of the analyzed execution interval.
     interpretation:
-      reading: >
-        Time of the Host units in CUDA calls outside the four main
-        groups. Its meaning depends on which calls dominate.
-      low: >
+      reading: >-
+        In nsys2prv traces, this group contains diverse operations; identify dominant
+        calls before interpreting performance impact.
+      low: >-
         Little Host time in other CUDA calls.
-      high: >
-        Much Host time in other CUDA calls: identify the dominant ones.
+      high: >-
+        Much Host time in other CUDA calls; investigate dominant operations.
     next_steps:
-      - >
-        Find the dominant calls in the CUDA call breakdown
-        (host_cuda_call_breakdown.csv), with their number and mean
-        duration.
-      - >
-        Check in Paraver whether they occur at initialization,
-        throughout the run or at the end, and whether they leave the
-        Device idle.
+      - Identify dominant calls in host_cuda_calls.csv and inspect counts and durations.
+      - Use Paraver to distinguish initialization, execution and finalization activity.
+      - If Device Orchestration Efficiency is low, check whether these calls contribute
+        to Device idle periods.
     children: []
     sources:
       - basicanalysis_gpu_assessment
