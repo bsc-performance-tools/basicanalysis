@@ -565,6 +565,12 @@ class HwcOutputTests(unittest.TestCase):
         }
         self.assertTrue(_has_complementary_metrics(metrics_result, ['b1']))
         self.assertFalse(_has_complementary_metrics({}, ['b1']))
+        # Only nsys2prv traces: Extrae GPU traces (kernel time from events)
+        # will get their own view.
+        self.assertTrue(_has_complementary_metrics(
+            metrics_result, ['b1'], {'b1': 'nsys2prv+CUDA'}))
+        self.assertFalse(_has_complementary_metrics(
+            metrics_result, ['b1'], {'b1': 'Detailed+MPI+CUDA'}))
         html = _build_device_hwc_section(
             metrics_result, ['b1'], ['T1'], trace_header_note='')
         # Without counters: characterization (kernel time) and Host only

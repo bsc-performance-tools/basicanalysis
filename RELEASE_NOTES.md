@@ -337,6 +337,9 @@
 - The Scalability view of Work Growth with the Workload no longer repeats
   Device Computation Scalability (a factor of the Heterogeneous Model, shown
   there); it keeps its unscaled value.
+- The Complementary Metrics view is shown only for *nsys2prv* traces. Extrae
+  GPU traces no longer show it (it had only the kernel time and its ratio);
+  those values are still written to `device_work_metrics.csv`.
 - Shorter Metric Details for the 31 metrics of the Complementary Metrics
   view: the interpretation (reading, low, high, above 100%) and the next
   steps (1-2 per metric) in `metrics/definitions.yaml` say the same in less

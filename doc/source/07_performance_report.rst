@@ -45,8 +45,8 @@ analysis views, shown when they apply to the analyzed traces:
   Heterogeneous Model
 * **Heterogeneous Model** (formerly *Host/Device Model*), for accelerator
   applications
-* **Complementary Metrics** (GPU traces: GPU hardware counters of
-  *nsys2prv* traces with GPU metrics, kernel time, Host time split)
+* **Complementary Metrics** (*nsys2prv* traces: GPU hardware counters when
+  the trace has GPU metrics, kernel time, Host time split)
 * **I/O Analysis**
 * **Scaling**
 
@@ -297,8 +297,8 @@ the underlying cause.
 Complementary Metrics
 ---------------------
 
-For GPU traces, the **Complementary Metrics** view (formerly *GPU Hardware
-Counters*) gathers the metrics next to the Heterogeneous Model: how the GPU
+For *nsys2prv* traces, the **Complementary Metrics** view (formerly *GPU
+Hardware Counters*) gathers the metrics next to the Heterogeneous Model: how the GPU
 resources are exercised, from the GPU metrics sampled by Nsight Systems, how
 the work scales, and where the Host units spend their time. It complements
 the Device metrics of the Heterogeneous Model, which characterize how
@@ -400,8 +400,9 @@ what to look for there, with links that open each section. They are
 evidence to formulate hypotheses, not a decomposition of the factor.
 
 As in the other views, click any value to open its Metric Details. Without
-GPU hardware counters (for example Extrae CUDA traces), the view shows only
-the kernel time and, for *nsys2prv* traces, the Host time outside and inside CUDA calls.
+GPU hardware counters, the view shows only the kernel time and the Host
+time outside and inside CUDA calls. Extrae GPU traces do not have this view;
+their kernel time and kernel time ratio are still written to ``device_work_metrics.csv``.
 
 The hardware counter values in the rows *Relative to GPU activity* are
 divided by the GR Active integral; GPU Active itself is averaged over the

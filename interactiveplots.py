@@ -3361,11 +3361,18 @@ def _evidence_and_sections(bodies, id_prefix):
     return script + _complementary_sections_html(bodies, id_prefix=id_prefix)
 
 
-def _has_complementary_metrics(metrics_result, trace_list):
+def _has_complementary_metrics(metrics_result, trace_list, trace_mode=None):
     """Whether the Complementary Metrics view has anything to show: GPU
     hardware counters, or the Scaling Work / kernel time / Host time split
-    indicators."""
+    indicators. Only for nsys2prv traces (decision 2026-12-05): the view is
+    built on the nsys2prv data (GPU counters, CUDA call groups); Extrae
+    traces will get their own view (kernel launch configuration, Host time
+    per runtime). The values are still written to the CSV files."""
 
+    if trace_mode is not None and not any(
+            is_nsys2prv_mode(trace_mode.get(trace, ""))
+            for trace in trace_list):
+        return False
     if _has_device_hwc_metrics(metrics_result, trace_list):
         return True
     for name in ("device_work_factors", "kernel_pct_factors",
@@ -14064,7 +14071,7 @@ def build_basicanalysis_interactive_report_html(metrics_result,
 
     device_hwc_html = ""
 
-    if _has_complementary_metrics(metrics_result, trace_list):
+    if _has_complementary_metrics(metrics_result, trace_list, trace_mode):
         device_hwc_html = _build_device_hwc_section(
             metrics_result=metrics_result,
             trace_list=trace_list,
@@ -16202,7 +16209,7 @@ def _build_basicanalysis_printable_report_html(
 
     device_hwc_print_html = ""
 
-    if _has_complementary_metrics(metrics_result, trace_list):
+    if _has_complementary_metrics(metrics_result, trace_list, trace_mode):
 
         device_hwc_section_number = next_section_number
         next_section_number += 1
