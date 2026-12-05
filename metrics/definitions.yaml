@@ -1838,7 +1838,7 @@ metrics:
           Duration of the analyzed execution interval
     interpretation:
       reading: >-
-        Runtime-normalized activity, not efficiency. Compare with recorded kernel
+        Runtime-normalized activity. Compare with recorded kernel
         activity for consistency; use the Heterogeneous Model to assess the impact
         of GPU idle time.
       low: >-
@@ -2086,7 +2086,7 @@ metrics:
           Number of devices.
     interpretation:
       reading: >-
-        Aggregate time, not efficiency; depends on workload and kernel performance.
+        Aggregate time, depends on workload and kernel performance.
         May exceed elapsed runtime. Basis for Device Computation Scalability.
       low: >-
         Less aggregate compute kernel time.
