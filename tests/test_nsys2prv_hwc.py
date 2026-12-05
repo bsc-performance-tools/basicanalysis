@@ -434,6 +434,38 @@ class HwcOutputTests(unittest.TestCase):
         self.assertIn("'dev_workload_ratio'", html)
         self.assertNotIn("'dev_dram_read_scale'", html)
 
+    def test_host_calls_bar(self):
+        """Host Time Decomposition: a stacked bar per execution above the
+        table, labels only on the large segments, legend with the short
+        names in the fixed order."""
+        from interactiveplots import (_build_host_calls_bar_html,
+                                      _build_device_hwc_section)
+        factors = {
+            'host_time_framework': {'b1': 86.16, 'b2': 31.86},
+            'host_time_launch': {'b1': 12.87, 'b2': 3.28},
+            'host_time_sync': {'b1': 0.13, 'b2': 64.27},
+            'host_time_memory': {'b1': 0.27, 'b2': 0.22},
+            'host_time_graph': {'b1': 0.0, 'b2': 0.0},
+            'host_time_other': {'b1': 0.57, 'b2': 0.37},
+        }
+        bar = _build_host_calls_bar_html(factors, ['b1', 'b2'], ['T1', 'T2'])
+        self.assertIn("class='cm-host-bar'", bar)
+        names = [bar.index('"name":"{}"'.format(name)) for name in
+                 ('Outside CUDA', 'Launch', 'Sync', 'Memory', 'Other calls')]
+        self.assertEqual(names, sorted(names))
+        # A part that is 0 in every execution has no segment.
+        self.assertNotIn('"name":"Graph"', bar)
+        self.assertIn('"86.2%"', bar)
+        self.assertNotIn('"0.1%"', bar)
+        self.assertEqual(_build_host_calls_bar_html({}, ['b1'], ['T1']), '')
+
+        html = _build_device_hwc_section(
+            {'host_calls_factors': factors}, ['b1', 'b2'], ['T1', 'T2'],
+            trace_header_note='')
+        body = html[html.index('</details>'):]
+        self.assertLess(body.index("class='cm-host-bar'"),
+                        body.index("'host_time_framework'"))
+
     def test_view_without_counter_samples(self):
         """Traces without GPU counters keep the indicators from events."""
         from interactiveplots import (_build_device_hwc_section,

@@ -311,6 +311,10 @@
   and **5. Host Time Decomposition**. The printable report has the same
   sections without selectors. The CSV files, the standard output and the
   values do not change.
+- Host Time Decomposition: a stacked bar per execution above the table (one
+  colour per part, in a fixed order checked for colour-vision deficiencies;
+  the values of the large parts inside the bar, all of them in the tooltip
+  and in the table).
 - nsys2prv traces: the report no longer shows the Runtime Model (Application
   Efficiency and the Hybrid levels), in the interactive views, the
   printable report, and the Scaling view (Global and Parallel Efficiency

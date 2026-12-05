@@ -362,7 +362,9 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters`, includes:
    counter (Workload Ratio / ratio).
 5. **Host Time Decomposition** (*Where do the Host units spend their
    time?*, *nsys2prv* traces): the time of the Host units outside CUDA calls
-   and in each group of CUDA calls. The host threads that are not Host units
+   and in each group of CUDA calls, as a stacked bar per execution (the
+   colours identify the parts, they do not rate them; hover a segment for
+   its value) above the table with the values. The host threads that are not Host units
    are not shown in the report; they are listed in the standard output.
 
 Only the sections with values are shown, and they are numbered in this

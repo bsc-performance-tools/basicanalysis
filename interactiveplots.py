@@ -1007,7 +1007,9 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "read": (
             "Read: time of the Host units (one per process with GPU streams) "
             "outside CUDA calls and in each group of CUDA calls, in % of the "
-            "Host time (H \u00d7 T); the parts add up to 100%. The time "
+            "Host time (H \u00d7 T); the parts add up to 100% (bar: one per "
+            "execution; the colours identify the parts, they do not rate "
+            "them; values in the table). The time "
             "outside CUDA calls is the Host useful time (equal to the Host "
             "Parallel Efficiency without MPI), not necessarily productive "
             "computation; the time in CUDA calls is not the duration of the "
@@ -2995,6 +2997,87 @@ def _build_device_hwc_guidance_html():
     """
 
 
+# Host Time Decomposition bar: one categorical colour per part, in a fixed
+# order (validated for colour-vision deficiencies; the colours that are
+# light on white are backed by the table under the bar). Legend names are the
+# short names of definitions.yaml. Text inside a segment: white on the dark
+# colours, near-black on the light ones.
+HOST_CALLS_BAR = OrderedDict([
+    ("host_time_framework", ("Outside CUDA", "#257de0", "#ffffff")),
+    ("host_time_launch", ("Launch", "#f47230", "#1a1a1a")),
+    ("host_time_sync", ("Sync", "#00b894", "#1a1a1a")),
+    ("host_time_memory", ("Memory", "#f2a600", "#1a1a1a")),
+    ("host_time_graph", ("Graph", "#ee7fac", "#1a1a1a")),
+    ("host_time_other", ("Other calls", "#008a17", "#ffffff")),
+])
+# Smallest share labelled inside its segment (smaller ones: tooltip, table).
+HOST_CALLS_BAR_LABEL_MIN = 8.0
+
+
+def _build_host_calls_bar_html(factors, trace_list, trace_labels):
+    """Stacked horizontal bar of the Host Time Decomposition: one bar per
+    execution, one segment per part (they add up to 100%). Returns "" when
+    no execution has the split."""
+
+    rows = []
+    for trace, label in zip(trace_list, trace_labels):
+        values = {}
+        for key in HOST_CALLS_BAR:
+            value = _clean_value(_read_metric(factors, key, trace))
+            if value is not None:
+                values[key] = value
+        if values:
+            rows.append((label, values))
+    if not rows:
+        return ""
+
+    labels = [label for label, _values in rows]
+    fig = go.Figure()
+    for key, (name, colour, text_colour) in HOST_CALLS_BAR.items():
+        shares = [values.get(key, 0.0) for _label, values in rows]
+        if not any(shares):
+            continue
+        fig.add_trace(go.Bar(
+            y=labels,
+            x=shares,
+            orientation="h",
+            name=name,
+            marker=dict(color=colour,
+                        line=dict(color="#ffffff", width=2)),
+            text=["{0:.1f}%".format(share)
+                  if share >= HOST_CALLS_BAR_LABEL_MIN else ""
+                  for share in shares],
+            textposition="inside",
+            insidetextanchor="middle",
+            textfont=dict(color=text_colour, size=13),
+            hovertemplate=("<b>" + html.escape(name) + "</b> %{y}<br>"
+                           "%{x:.2f}% of the Host time<extra></extra>"),
+        ))
+
+    height = 110 + 44 * len(labels)
+    fig.update_layout(
+        height=height,
+        autosize=True,
+        barmode="stack",
+        bargap=0.35,
+        margin=dict(l=20, r=20, t=45, b=35),
+        legend=dict(orientation="h", yanchor="bottom",
+                    y=1.0 + 25.0 / height, xanchor="left", x=0.0,
+                    traceorder="normal"),
+        uniformtext=dict(minsize=11, mode="hide"),
+        paper_bgcolor="white",
+        plot_bgcolor="white",
+    )
+    fig.update_xaxes(range=[0, 100], ticksuffix="%", showgrid=True,
+                     gridcolor="#e3e8ee", zeroline=False)
+    fig.update_yaxes(autorange="reversed", automargin=True,
+                     categoryorder="array", categoryarray=labels)
+
+    return ("<div class='cm-host-bar' role='img' aria-label='Host Time "
+            "Decomposition per execution (values in the table below)'>"
+            + _io_plot_html(fig) + "</div>")
+
+
 def _cm_switch_html(options):
     """Segmented selector of a switchable card; options = [(mode, label)],
     the first one active (it is the initial data-cm-mode of the card)."""
@@ -3103,6 +3186,9 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     )
     if cards["host_calls"]:
         keys += HOST_CALLS_ORDER
+        cards["host_calls"] = _build_host_calls_bar_html(
+            metrics_result.get("host_calls_factors") or {},
+            trace_list, trace_labels) + cards["host_calls"]
     return cards, keys
 
 
