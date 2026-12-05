@@ -324,8 +324,8 @@
   call as the others. vLLM Width `rep0_full`: the counts equal the call
   events of the traces.
 - Navigation from the Heterogeneous Model to the Complementary Metrics: the
-  Metric Details of Host Parallel Efficiency, Device Orchestration
-  Efficiency, Device Communication Efficiency and Device Computation
+  Metric Details of Host Parallel Efficiency, Device Offload Efficiency,
+  Device Orchestration Efficiency, Device Communication Efficiency and Device Computation
   Scalability end with Complementary evidence: the sections with their
   evidence and what to look for, with links that open each section.
 - Complementary Metrics view: each table has one title that says what it
@@ -334,6 +334,9 @@
   Efficiency (with SM Utilization Trends as its subsection) and Where the
   Host Time Goes, without numbers, questions or Read: lines (the Metric
   Details explain each value).
+- The Scalability view of Work Growth with the Workload no longer repeats
+  Device Computation Scalability (a factor of the Heterogeneous Model, shown
+  there); it keeps its unscaled value.
 - Shorter Metric Details for the 31 metrics of the Complementary Metrics
   view: the interpretation (reading, low, high, above 100%) and the next
   steps (1-2 per metric) in `metrics/definitions.yaml` say the same in less

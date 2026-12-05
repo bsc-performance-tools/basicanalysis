@@ -343,9 +343,10 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters`, includes:
    Ratio. Each row is read against the Workload Ratio: equal, the work grows
    as the workload; lower, the work is amortized; higher, each unit of
    workload needs more. **Scalability** (%): the Workload Ratio, the Device
-   Computation Scalability of the Heterogeneous Model (and its unscaled
-   value when a workload correction applies), and the scalability of each
-   counter (Workload Ratio / ratio).
+   Computation Scalability (unscaled) when a workload correction applies,
+   and the scalability of each counter (Workload Ratio / ratio). The Device
+   Computation Scalability itself is a factor of the Heterogeneous Model and
+   is shown there; its Metric Details link to this table.
 4. **SM Utilization Efficiency**: SM Utilization, the degree to which the
    SMs issue instructions while the GPU is active (not a fraction of the peak instruction
    throughput), and its factors **SM Coverage** (are the available SMs given
@@ -391,9 +392,9 @@ values mean, instead of giving an efficiency verdict. The printable report
 has the same sections without the selectors: it shows both normalizations
 and the ratios.
 
-The Metric Details of Host Parallel Efficiency, Device Orchestration
-Efficiency, Device Communication Efficiency and Device Computation
-Scalability, opened from the Heterogeneous Model, end with **Complementary
+The Metric Details of Host Parallel Efficiency, Device Offload Efficiency,
+Device Orchestration Efficiency, Device Communication Efficiency and Device
+Computation Scalability, opened from the Heterogeneous Model, end with **Complementary
 evidence**: the sections of this view with the evidence of the factor and
 what to look for there, with links that open each section. They are
 evidence to formulate hypotheses, not a decomposition of the factor.

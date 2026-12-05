@@ -397,10 +397,11 @@ class HwcOutputTests(unittest.TestCase):
         self.assertIn("'dev_dram_read_ratio'", ratios)
         self.assertNotIn('%', ratios.split('</thead>')[1])
         scalability = work[work.index('cm-view-scalability'):]
-        self.assertIn("'dev_comp_scale'", scalability)
-        self.assertIn('125.00%', scalability)
+        # Device Computation Scalability is a factor of the Heterogeneous
+        # Model: shown there, not in this table (only its unscaled value).
+        self.assertNotIn("'dev_comp_scale'", scalability)
+        self.assertNotIn('125.00%', scalability)
         self.assertIn("'dev_dram_read_scale'", scalability)
-        self.assertIn('"dev_comp_scale"', html)
 
         # The values open the Metric Details of this view.
         self.assertIn("selectMetricCell(this, 'device-hwc', "
@@ -416,6 +417,9 @@ class HwcOutputTests(unittest.TestCase):
         self.assertEqual(
             [item['section'] for item in evidence['dev_comp_scale']],
             ['workload', 'sm'])
+        # Device Offload Efficiency (Host domain): the Host time split.
+        self.assertEqual([item['section'] for item in evidence['dev_offload_eff']],
+                         ['host_calls'])
         self.assertEqual(evidence['host_parallel_eff'][0]['title'],
                          'Where the Host Time Goes')
 
@@ -497,6 +501,16 @@ class HwcOutputTests(unittest.TestCase):
         body = html[html.index('</details>'):]
         self.assertLess(body.index("class='cm-host-bar'"),
                         body.index("'host_time_framework'"))
+
+    def test_metric_details_ranged_texts(self):
+        """Interpretation of the indicators: texts that state their own
+        condition ("Below 1: ...") are shown without the "Low values:"
+        prefix, one per line. The script is in a Python string, so the
+        newline and the regex must reach the browser escaped."""
+        from interactiveplots import _build_interactive_report_document
+        html = _build_interactive_report_document("")
+        self.assertIn('return "\\n" + (/^(Below|Above)\\b/.test(text)', html)
+        self.assertIn('ranged("High values: ", info.high)', html)
 
     def test_call_breakdown_card(self):
         """Expandable CUDA call breakdown under the Host table: the calls

@@ -942,7 +942,6 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "scalability_label": "Scalability (%)",
         "scalability_groups": [(None, [
             ("dev_workload_ratio", "Workload Ratio"),
-            ("dev_comp_scale", "Device Computation Scalability"),
             ("dev_comp_scale_unscaled",
              "Device Computation Scalability (unscaled)"),
             ("dev_sm_issue_work_scale", "SM Issue Activity Scalability"),
@@ -3165,7 +3164,6 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         sources[key] = metrics_result.get("work_ratio_factors") or {}
     for key in KERNEL_PCT_ORDER:
         sources[key] = metrics_result.get("kernel_pct_factors") or {}
-    sources["dev_comp_scale"] = metrics_result.get("device_factors") or {}
     if _has_device_hwc_metrics(metrics_result, trace_list):
         for key in DEVICE_HWC_CHAIN_ORDER + DEVICE_HWC_INDICATOR_ORDER:
             sources[key] = metrics_result.get("device_hwc_factors") or {}
@@ -3289,6 +3287,13 @@ COMPLEMENTARY_EVIDENCE = OrderedDict([
          "which groups of CUDA calls take the Host time, and which calls "
          "(CUDA call breakdown)."),
     ]),
+    ("dev_offload_eff", [
+        ("host_calls",
+         "which groups of CUDA calls (launch, synchronization, memory...) "
+         "take the Host time managing or waiting for the device, and which "
+         "calls (CUDA call breakdown). Without MPI it equals Host Time "
+         "Outside CUDA Calls."),
+    ]),
     ("dev_orches_eff", [
         ("characterization",
          "GPU Active: the share of the execution with the GPU busy."),
@@ -3318,6 +3323,7 @@ COMPLEMENTARY_EVIDENCE = OrderedDict([
 
 COMPLEMENTARY_EVIDENCE_FACTORS = {
     "host_parallel_eff": "Host Parallel Efficiency",
+    "dev_offload_eff": "Device Offload Efficiency",
     "dev_orches_eff": "Device Orchestration Efficiency",
     "dev_comm_eff": "Device Communication Efficiency",
     "dev_comp_scale": "Device Computation Scalability",
@@ -13680,14 +13686,22 @@ def _build_interactive_report_document(workspace_html,
                     "Metric is not available for this trace or configuration.";
             } else if (info.indicator) {
                 // Indicators have no efficiency thresholds: higher is
-                // not necessarily better.
+                // not necessarily better. Texts that already state their
+                // condition ("Below 1: ...", "Above 100%: ...") are shown
+                // without the "Low values:" / "High values:" prefix.
+                const ranged = function (prefix, text) {
+                    text = (text || "").trim();
+                    if (!text) {
+                        return "";
+                    }
+                    return "\\n" + (/^(Below|Above)\\b/.test(text)
+                        ? text : prefix + text);
+                };
                 interpretation =
                     "Indicator (not an efficiency). "
-                    + (info.reading ? info.reading + " " : "")
-                    + "Low values: "
-                    + info.low
-                    + " High values: "
-                    + info.high;
+                    + (info.reading || "")
+                    + ranged("Low values: ", info.low)
+                    + ranged("High values: ", info.high);
             } else if (
                 value > thresholds.reference
             ) {
