@@ -364,7 +364,10 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters`, includes:
    time?*, *nsys2prv* traces): the time of the Host units outside CUDA calls
    and in each group of CUDA calls, as a stacked bar per execution (the
    colours identify the parts, they do not rate them; hover a segment for
-   its value) above the table with the values. The host threads that are not Host units
+   its value) above the table with the values. Below, the expandable **CUDA
+   call breakdown** lists the calls with the largest share of the Host time,
+   with the number of calls and their mean duration (see
+   :ref:`gpu-assessment-indicators`); it is open in the printable report. The host threads that are not Host units
    are not shown in the report; they are listed in the standard output.
 
 Only the sections with values are shown, and they are numbered in this

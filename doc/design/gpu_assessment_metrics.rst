@@ -88,8 +88,11 @@ Computation Scalability of the model), 5 Host Time Decomposition. The
 printable report has no selectors (both normalizations and the ratios).
 Next phases: 3 stacked Host bar (done on the same day: one bar per
 execution above the table, categorical colours in a fixed order) and CUDA
-call breakdown (the call counts need a new cfg), 4 links from the model
-factors to the evidence.
+call breakdown (done: time, calls and mean duration per call name; counts
+from the new cfg ``cuda_call_count_by_name_host.cfg`` in the same paramedir
+run; ``host_cuda_call_breakdown.csv`` and an expandable table of the top 15),
+4 links from the model factors to the evidence (to do: also copy the cfgs of
+each trace, with its event codes, to ``cfgs-report/``).
 
 Implemented on ``feature/gpu-assessment-metrics`` (2026-12-01, see the
 release notes). Also from the meeting, not done yet: the hybrid approach

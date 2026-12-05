@@ -3319,6 +3319,21 @@ to launch the next kernels (for example, 87.5% outside CUDA calls and 11.3% in
 launch calls for a vLLM inference with batch size 1), whereas a large
 synchronization share means that the host waits for the devices.
 
+**CUDA call breakdown** (*nsys2prv* traces). For each CUDA call name, the
+time of the Host units in it (in % of :math:`H \cdot T`, as the groups),
+the number of calls, and the mean duration (time / calls), from
+``cfgs/nsys2prv/cuda_calls_by_name_host.cfg`` (time) and
+``cfgs/nsys2prv/cuda_call_count_by_name_host.cfg`` (number of bursts of each
+call). It shows which calls make up a group: many calls with a short mean
+duration point to launch or API overhead, few long calls to waiting or
+transfers. In the vLLM Width traces (NVTX range ``rep0_full``), batch size
+256 spends 64.2% of the Host time in 293 calls of
+``cudaEventSynchronize`` of 27.3 ms on average, whereas batch size 1 makes
+52,256 calls of ``cudaLaunchKernel`` of 3.8 µs (6.3% of the Host time). The
+time in a call is Host time, not the duration of the device operation. All
+the calls are written to ``host_cuda_call_breakdown.csv``; the report lists
+the 15 with the largest share.
+
 
 OpenMP Runtime-Specific Metrics
 ===============================

@@ -143,8 +143,10 @@ averages of the counters during the kernels (Percentages over Kernel Time, in
 %). GPU traces also give ``device_work_metrics.csv`` (Scaling Work: kernel
 time in seconds and the work scalabilities in %), and
 *nsys2prv* traces ``host_cuda_calls.csv`` (Host time split in %), with the
-time of each group of CUDA calls in ``rawdata.csv`` (see
-:ref:`gpu-assessment-indicators`).
+time of each group of CUDA calls in ``rawdata.csv``, and
+``host_cuda_call_breakdown.csv`` (CUDA call breakdown: per call and trace,
+the % of the Host time, the number of calls and the mean duration in µs)
+(see :ref:`gpu-assessment-indicators`).
 
 When the analyzed traces use different programming models, BasicAnalysis
 also writes:

@@ -305,6 +305,66 @@ class FormatTest(unittest.TestCase):
                          'Non-Avail')
 
 
+class CallBreakdownTest(unittest.TestCase):
+    """CUDA call breakdown of the Host units: time and number of calls of
+    each call name, as % of the Host time with the mean duration."""
+
+    def test_counts_parsed_without_scaling(self):
+        with tempfile.NamedTemporaryFile('w', suffix='.csv',
+                                         delete=False) as stats:
+            stats.write('\tcudaLaunchKernel\tcudaDeviceSynchronize\t\n'
+                        'THREAD 1.1.1\t5\t2\t\n')
+        try:
+            counts = gpuassessment.parse_cuda_calls_by_name(
+                stats.name, [('1.1.1', 'THREAD 1.1.1')], scale=1.0)
+        finally:
+            os.unlink(stats.name)
+        self.assertEqual(counts, {'1.1.1': {'cudaLaunchKernel': 5.0,
+                                            'cudaDeviceSynchronize': 2.0}})
+
+    def test_breakdown(self):
+        times = {'1.1.1': {'cudaLaunchKernel': 40.0,
+                           'cudaDeviceSynchronize': 300.0},
+                 '2.1.1': {'cudaLaunchKernel': 60.0},
+                 '1.2.1': {'cudaLaunchKernel': 1000.0}}
+        counts = {'1.1.1': {'cudaLaunchKernel': 10.0,
+                            'cudaDeviceSynchronize': 3.0},
+                  '2.1.1': {'cudaLaunchKernel': 15.0}}
+        # Only the Host units count (1.2.1 is not one).
+        by_name = gpuassessment.host_calls_by_name(
+            times, counts, ['1.1.1', '2.1.1'])
+        self.assertEqual(by_name['cudaLaunchKernel'],
+                         {'time_us': 100.0, 'count': 25.0})
+        raw_data = {'host_calls_by_name': {'a': by_name},
+                    'host_calls_units': {'a': 2},
+                    'runtime': {'a': 1000.0}}
+        rows = gpuassessment.create_host_call_breakdown(raw_data, ['a'])
+        self.assertEqual([row['call'] for row in rows],
+                         ['cudaDeviceSynchronize', 'cudaLaunchKernel'])
+        self.assertEqual(rows[0]['group'], 'sync')
+        launch = rows[1]['traces']['a']
+        self.assertAlmostEqual(launch['pct'], 5.0)     # 100 / (2 x 1000)
+        self.assertAlmostEqual(launch['mean_us'], 4.0)  # 100 us / 25 calls
+
+        # Without the counts (older results): times only.
+        by_name = gpuassessment.host_calls_by_name(times, {}, ['1.1.1'])
+        self.assertIsNone(by_name['cudaLaunchKernel']['count'])
+
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chdir(tmp)
+            try:
+                gpuassessment.print_call_breakdown_csv(rows, ['a'], ['T1'])
+                with open('host_cuda_call_breakdown.csv') as handle:
+                    lines = handle.read().splitlines()
+            finally:
+                os.chdir(cwd)
+        self.assertEqual(lines[0], '"Call","Group","T1 % Host time",'
+                         '"T1 Calls","T1 Mean duration (us)"')
+        self.assertEqual(lines[2], '"cudaLaunchKernel","Launch",5.000000,'
+                         '25,4.000')
+
+
 class LabelsFollowDefinitionsTest(unittest.TestCase):
     """The table labels (report, standard output, CSV files) are the names
     of metrics/definitions.yaml."""

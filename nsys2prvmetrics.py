@@ -50,6 +50,7 @@ from tracemetadata import (
 from utils import run_command, move_files
 import nsys2prvevents
 from gpuassessment import (host_calls_raw_data_doc, parse_cuda_calls_by_name,
+                           host_calls_by_name,
                            host_call_group_times)
 
 
@@ -151,6 +152,8 @@ def init_nsys2prv_cfgs(root_dir):
         'nccl_streams': os.path.join(nsys_dir, 'nccl_streams.cfg'),
         'cuda_calls_host': os.path.join(nsys_dir, 'cuda_calls_host.cfg'),
         'cuda_calls_by_name': os.path.join(nsys_dir, 'cuda_calls_by_name_host.cfg'),
+        'cuda_call_count_by_name': os.path.join(
+            nsys_dir, 'cuda_call_count_by_name_host.cfg'),
     }
     for key in HWC_KEYS:
         cfgs['hwc_' + key] = os.path.join(nsys_dir, 'hwc_' + key + '.cfg')
@@ -938,6 +941,8 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         'nccl_streams': trace_name + '.nccl_streams.stats.csv',
         'cuda_calls_host': trace_name + '.cuda_calls_host.stats.csv',
         'cuda_calls_by_name': trace_name + '.cuda_calls_by_name.stats.csv',
+        'cuda_call_count_by_name':
+            trace_name + '.cuda_call_count_by_name.stats.csv',
     }
 
     # GPU hardware counters, only when the trace has Metrics GPU<n> threads.
@@ -954,13 +959,15 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         getattr(cmdl_args, 'nsys2prv_events', None))
     trace_cfgs, missing_cfgs = write_trace_cfgs(
         nsys_cfgs, ('kernels_streams', 'memcpy_streams', 'nccl_streams',
-                    'cuda_calls_host', 'cuda_calls_by_name') + tuple(hwc_stats),
+                    'cuda_calls_host', 'cuda_calls_by_name',
+                    'cuda_call_count_by_name') + tuple(hwc_stats),
         events['codes'], os.path.join(local_path_dest, 'cfgs-nsys2prv'))
     trace_cfgs['runtime'] = nsys_cfgs['runtime']
 
     cmd = ['paramedir', trace]
     for key in ('runtime', 'kernels_streams', 'memcpy_streams', 'nccl_streams',
-                'cuda_calls_host', 'cuda_calls_by_name') + tuple(hwc_stats):
+                'cuda_calls_host', 'cuda_calls_by_name',
+                'cuda_call_count_by_name') + tuple(hwc_stats):
         if key in trace_cfgs:
             cmd.extend([trace_cfgs[key], stats[key]])
 
@@ -1036,6 +1043,12 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         for group, time_us in host_call_group_times(
                 calls_by_name, host_threads).items():
             trace_raw_data['host_calls_' + group] = time_us
+        # CUDA call breakdown: time and number of calls of each call name,
+        # added over the Host units (the counts come from the second cfg).
+        call_counts = parse_cuda_calls_by_name(
+            stats['cuda_call_count_by_name'], threads['labels'], scale=1.0)
+        trace_raw_data['host_calls_by_name'] = host_calls_by_name(
+            calls_by_name, call_counts, host_threads)
 
     # paramedir writes no file when none of the events of a filter is in the
     # trace. Without the kernel timeline the Device useful time is 0, and the

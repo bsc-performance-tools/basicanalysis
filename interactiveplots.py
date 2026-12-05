@@ -3078,6 +3078,88 @@ def _build_host_calls_bar_html(factors, trace_list, trace_labels):
             + _io_plot_html(fig) + "</div>")
 
 
+# Calls listed in the CUDA call breakdown of the report (all of them are in
+# host_cuda_call_breakdown.csv).
+CALL_BREAKDOWN_ROWS = 15
+
+
+def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
+                               printable=False):
+    """Expandable table of the CUDA calls of the Host units with the largest
+    share of the Host time: per execution, % of the Host time, number of
+    calls and mean duration. Returns "" without the breakdown."""
+
+    if not breakdown:
+        return ""
+    rows = breakdown[:CALL_BREAKDOWN_ROWS]
+    has_counts = any(entry.get("count") is not None
+                     for row in breakdown
+                     for entry in row["traces"].values())
+    per_trace = 3 if has_counts else 1
+
+    head1 = ["<th rowspan='2' class='metric-column-header'>CUDA call</th>",
+             "<th rowspan='2'>Group</th>"]
+    head2 = []
+    for label in trace_labels:
+        head1.append("<th colspan='{}'>{}</th>".format(
+            per_trace, html.escape(label)))
+        head2.append("<th>% Host time</th>")
+        if has_counts:
+            head2.append("<th>Calls</th><th>Mean (\u00b5s)</th>")
+
+    body = []
+    for row in rows:
+        cells = ["<td style='text-align:left'><code>{}</code></td>".format(
+                     html.escape(row["call"])),
+                 "<td style='text-align:left'>{}</td>".format(
+                     html.escape(gpuassessment.CUDA_CALL_GROUP_LABELS[
+                         row["group"]]))]
+        for trace in trace_list:
+            entry = row["traces"].get(trace)
+            if entry is None:
+                cells.append("<td colspan='{}'>\u2013</td>".format(per_trace))
+                continue
+            cells.append("<td>{0:.2f}%</td>".format(entry["pct"]))
+            if has_counts:
+                count = entry.get("count")
+                mean = entry.get("mean_us")
+                cells.append("<td>{}</td>".format(
+                    "{0:,.0f}".format(count) if count is not None
+                    else "Non-Avail"))
+                cells.append("<td>{}</td>".format(
+                    "{0:,.1f}".format(mean) if mean is not None
+                    else "Non-Avail"))
+        body.append("<tr>" + "".join(cells) + "</tr>")
+
+    more = len(breakdown) - len(rows)
+    note = (
+        "Calls of the Host units with the largest share of the Host time "
+        "(H \u00d7 T){}. Many calls with a short mean duration point to "
+        "launch or API overhead; few long calls, to waiting (synchronization) "
+        "or transfers. The time in a call is Host time, not the duration of "
+        "the device operation. To see when they happen, open the trace in "
+        "Paraver with <code>cfgs/nsys2prv/cuda_calls_by_name_host.cfg</code> "
+        "of BasicAnalysis (event code of the trace in its .pcf). All the "
+        "calls are in <code>host_cuda_call_breakdown.csv</code>.").format(
+            "; {} more calls are not listed".format(more) if more > 0 else "")
+
+    return (
+        "<details class='cm-call-breakdown'{open}>"
+        "<summary>CUDA call breakdown ({shown} of {total} calls)</summary>"
+        "<p class='trace-header-note'>{note}</p>"
+        "<div class='metric-table-card gpu-assessment-card' "
+        "data-export-name='complementary-call-breakdown'>"
+        "<div class='efficiency-table-wrapper'>"
+        "<table class='metric-table device-hwc-indicators "
+        "gpu-assessment-indicators cm-call-table'>"
+        "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
+        "<tbody>{body}</tbody></table></div></div></details>").format(
+            open=" open" if printable else "",
+            shown=len(rows), total=len(breakdown), note=note,
+            head1="".join(head1), head2="".join(head2),
+            body="".join(body))
+
+
 def _cm_switch_html(options):
     """Segmented selector of a switchable card; options = [(mode, label)],
     the first one active (it is the initial data-cm-mode of the card)."""
@@ -3186,9 +3268,14 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     )
     if cards["host_calls"]:
         keys += HOST_CALLS_ORDER
-        cards["host_calls"] = _build_host_calls_bar_html(
-            metrics_result.get("host_calls_factors") or {},
-            trace_list, trace_labels) + cards["host_calls"]
+        cards["host_calls"] = (
+            _build_host_calls_bar_html(
+                metrics_result.get("host_calls_factors") or {},
+                trace_list, trace_labels)
+            + cards["host_calls"]
+            + _build_call_breakdown_html(
+                metrics_result.get("host_call_breakdown") or [],
+                trace_list, trace_labels, printable=printable))
     return cards, keys
 
 
@@ -3410,6 +3497,18 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         .device-hwc-analysis .cm-switch-button.active {{
             background: #245887;
             color: #ffffff;
+        }}
+        .device-hwc-analysis .cm-call-breakdown {{
+            margin-top: 10px;
+        }}
+        .device-hwc-analysis .cm-call-breakdown > summary {{
+            cursor: pointer;
+            font-weight: 700;
+            color: #245887;
+            padding: 4px 0;
+        }}
+        .device-hwc-analysis .cm-call-table td {{
+            font-variant-numeric: tabular-nums;
         }}
         .device-hwc-analysis [data-cm-mode="kernel"] tr.cm-norm-gpu,
         .device-hwc-analysis [data-cm-mode="gpu"] tr.cm-norm-kernel,

@@ -4135,6 +4135,10 @@ def merge_trace_results(results, trace_list):
         # (nsys2prv), for the report; not written to rawdata.csv.
         raw_data.setdefault('host_threads_not_analyzed', {})[trace] = \
             trace_raw_data.get('host_threads_not_analyzed', [])
+        # CUDA call breakdown of the Host units (nsys2prv), for the report
+        # and host_cuda_call_breakdown.csv; not written to rawdata.csv.
+        raw_data.setdefault('host_calls_by_name', {})[trace] = \
+            trace_raw_data.get('host_calls_by_name', {})
 
         io_data[trace] = result["io_data"]
 

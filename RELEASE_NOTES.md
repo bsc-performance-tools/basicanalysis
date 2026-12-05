@@ -315,6 +315,14 @@
   colour per part, in a fixed order checked for colour-vision deficiencies;
   the values of the large parts inside the bar, all of them in the tooltip
   and in the table).
+- CUDA call breakdown of the Host units (nsys2prv): for each CUDA call, the
+  % of the Host time, the number of calls and the mean duration, in the new
+  `host_cuda_call_breakdown.csv` and, for the 15 calls with the largest
+  share, in an expandable table under the Host Time Decomposition. The
+  number of calls comes from the new cfg
+  `nsys2prv/cuda_call_count_by_name_host.cfg`, run in the same paramedir
+  call as the others. vLLM Width `rep0_full`: the counts equal the call
+  events of the traces.
 - nsys2prv traces: the report no longer shows the Runtime Model (Application
   Efficiency and the Hybrid levels), in the interactive views, the
   printable report, and the Scaling view (Global and Parallel Efficiency

@@ -466,6 +466,35 @@ class HwcOutputTests(unittest.TestCase):
         self.assertLess(body.index("class='cm-host-bar'"),
                         body.index("'host_time_framework'"))
 
+    def test_call_breakdown_card(self):
+        """Expandable CUDA call breakdown under the Host table: the calls
+        with the largest share first, a dash for a call missing in a trace,
+        open in the printable report."""
+        from interactiveplots import _build_call_breakdown_html
+        rows = [
+            {'call': 'cudaEventSynchronize', 'group': 'sync',
+             'traces': {'b2': {'time_us': 8e6, 'pct': 64.2, 'count': 293,
+                               'mean_us': 27302.5}}},
+            {'call': 'cudaLaunchKernel', 'group': 'launch',
+             'traces': {'b1': {'time_us': 2e5, 'pct': 6.3, 'count': 52256,
+                               'mean_us': 3.8},
+                        'b2': {'time_us': 2e5, 'pct': 1.8, 'count': 60988,
+                               'mean_us': 3.8}}},
+        ]
+        html = _build_call_breakdown_html(rows, ['b1', 'b2'], ['T1', 'T2'])
+        self.assertIn("<details class='cm-call-breakdown'>", html)
+        self.assertIn('CUDA call breakdown (2 of 2 calls)', html)
+        self.assertLess(html.index('cudaEventSynchronize'),
+                        html.index('cudaLaunchKernel'))
+        self.assertIn('52,256', html)
+        self.assertIn('27,302.5', html)
+        self.assertIn("<td colspan='3'>\u2013</td>", html)
+        self.assertIn('host_cuda_call_breakdown.csv', html)
+        printable = _build_call_breakdown_html(rows, ['b1', 'b2'],
+                                               ['T1', 'T2'], printable=True)
+        self.assertIn("<details class='cm-call-breakdown' open>", printable)
+        self.assertEqual(_build_call_breakdown_html([], ['b1'], ['T1']), '')
+
     def test_view_without_counter_samples(self):
         """Traces without GPU counters keep the indicators from events."""
         from interactiveplots import (_build_device_hwc_section,

@@ -147,15 +147,16 @@ def classify_cuda_call(name):
     return 'other'
 
 
-def parse_cuda_calls_by_name(path, labels):
+def parse_cuda_calls_by_name(path, labels, scale=NS_PER_US):
     """Time of each thread inside each CUDA call, from the analyzer of
-    cuda_calls_by_name_host.cfg (one column per call, in nanoseconds).
+    cuda_calls_by_name_host.cfg (one column per call, in nanoseconds), or,
+    with scale=1, the number of calls of cuda_call_count_by_name_host.cfg.
 
     labels: [(thread_obj, .row label), ...] in thread order. The rows of the
     table are the threads in this order; if their number differs, only the
     rows labelled 'THREAD a.t.h' are used.
 
-    Returns {thread_obj: {call name: time in us}}.
+    Returns {thread_obj: {call name: time in us (value / scale)}}.
     """
     if not path or not os.path.exists(path):
         return {}
@@ -180,7 +181,7 @@ def parse_cuda_calls_by_name(path, labels):
             except ValueError:
                 continue
             if value:
-                times[call] = value / NS_PER_US
+                times[call] = value / scale
         return times
 
     result = {}
@@ -192,6 +193,23 @@ def parse_cuda_calls_by_name(path, labels):
             if row_label.startswith('THREAD '):
                 result[row_label] = to_us(fields)
     return result
+
+
+def host_calls_by_name(times_by_thread, counts_by_thread, host_threads):
+    """CUDA call breakdown of the Host units: {call name: {'time_us',
+    'count'}}, added over the Host units; count is None when the counts are
+    not available (older results, no count cfg)."""
+    calls = OrderedDict()
+    for thread_obj in host_threads:
+        counts = counts_by_thread.get(thread_obj)
+        for call, time_us in times_by_thread.get(thread_obj, {}).items():
+            entry = calls.setdefault(call, {'time_us': 0.0, 'count': 0.0})
+            entry['time_us'] += time_us
+            if counts is None or entry['count'] is None:
+                entry['count'] = None
+            else:
+                entry['count'] += counts.get(call, 0.0)
+    return calls
 
 
 def host_call_group_times(calls_by_thread, host_threads):
@@ -377,6 +395,76 @@ def create_host_calls_factors(raw_data, trace_list):
         factors['host_time_framework'][trace] = max(
             0.0, 100.0 - 100.0 * sum(groups.values()) / host_time)
     return factors
+
+
+def create_host_call_breakdown(raw_data, trace_list):
+    """CUDA call breakdown of the Host units, for the report and
+    host_cuda_call_breakdown.csv: a list of {'call', 'group', 'traces':
+    {trace: {'time_us', 'pct', 'count', 'mean_us'}}}, the calls with the
+    largest share of the Host time (largest over the traces) first. pct is
+    in % of the Host time (H x T), as the Host Time Decomposition; count and
+    mean_us are None without the counts."""
+    calls = OrderedDict()
+    for trace in trace_list:
+        by_name = (raw_data.get('host_calls_by_name') or {}).get(trace) or {}
+        units = _number(_raw(raw_data, 'host_calls_units', trace))
+        runtime = _number(_raw(raw_data, 'runtime', trace))
+        if not by_name or not units or not runtime:
+            continue
+        host_time = units * runtime
+        for call, entry in by_name.items():
+            count = entry.get('count')
+            row = calls.setdefault(call, {
+                'call': call, 'group': classify_cuda_call(call),
+                'traces': {}})
+            row['traces'][trace] = {
+                'time_us': entry['time_us'],
+                'pct': 100.0 * entry['time_us'] / host_time,
+                'count': count,
+                'mean_us': (entry['time_us'] / count) if count else None,
+            }
+    return sorted(
+        calls.values(),
+        key=lambda row: -max(v['pct'] for v in row['traces'].values()))
+
+
+CUDA_CALL_GROUP_LABELS = OrderedDict([
+    ('launch', 'Launch'), ('sync', 'Sync'), ('memory', 'Memory'),
+    ('graph', 'Graph'), ('other', 'Other calls'),
+])
+
+
+def print_call_breakdown_csv(breakdown, trace_list, trace_labels):
+    """Write host_cuda_call_breakdown.csv: one row per CUDA call, with its
+    group and, per trace, the % of the Host time, the number of calls and
+    the mean duration (us)."""
+    if not breakdown:
+        return
+    file_path = os.path.join(os.getcwd(), 'host_cuda_call_breakdown.csv')
+    header = ['"Call"', '"Group"']
+    for label in trace_labels:
+        header += ['"{} % Host time"'.format(label),
+                   '"{} Calls"'.format(label),
+                   '"{} Mean duration (us)"'.format(label)]
+    with open(file_path, 'w') as output:
+        output.write(','.join(header) + '\n')
+        for row in breakdown:
+            line = ['"{}"'.format(row['call']),
+                    '"{}"'.format(CUDA_CALL_GROUP_LABELS[row['group']])]
+            for trace in trace_list:
+                entry = row['traces'].get(trace)
+                if entry is None:
+                    line += ['0.000000', '0', '']
+                    continue
+                line.append('{0:.6f}'.format(entry['pct']))
+                line.append('{0:.0f}'.format(entry['count'])
+                            if entry['count'] is not None else 'Non-Avail')
+                line.append('{0:.3f}'.format(entry['mean_us'])
+                            if entry['mean_us'] is not None else 'Non-Avail')
+            output.write(','.join(line) + '\n')
+    print('======== Output File: CUDA Call Breakdown ========')
+    print('CUDA Call Breakdown written to {}'.format(file_path))
+    print('')
 
 
 def has_metrics(factors, trace_list):

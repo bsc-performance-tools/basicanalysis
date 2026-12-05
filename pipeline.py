@@ -177,6 +177,8 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
                 raw_data, trace_list),
             "host_calls_factors": gpuassessment.create_host_calls_factors(
                 raw_data, trace_list),
+            "host_call_breakdown": gpuassessment.create_host_call_breakdown(
+                raw_data, trace_list),
             "scaling_info": scaling_info,
         }, trace_list, trace_mode, cmdl_args)
 
@@ -387,6 +389,12 @@ def generate_reports(metrics_result, analysis_result, trace_list, trace_processe
                         printer(name, factors, trace_list, trace_processes,
                                 trace_tasks, trace_threads, trace_mode,
                                 raw_data)
+            if metrics_result.get("host_call_breakdown"):
+                gpuassessment.print_call_breakdown_csv(
+                    metrics_result["host_call_breakdown"], trace_list,
+                    hybridmetrics._build_hybrid_configuration_labels(
+                        trace_list, trace_processes, trace_tasks,
+                        trace_threads, trace_mode, raw_data))
         else:
             hybridmetrics.print_mod_factors_table(
                 mod_factors, other_metrics, mod_factors_scale_plus_io,
