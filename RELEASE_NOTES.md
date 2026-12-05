@@ -323,6 +323,34 @@
   `nsys2prv/cuda_call_count_by_name_host.cfg`, run in the same paramedir
   call as the others. vLLM Width `rep0_full`: the counts equal the call
   events of the traces.
+- Navigation from the Heterogeneous Model to the Complementary Metrics: the
+  Metric Details of Host Parallel Efficiency, Device Orchestration
+  Efficiency, Device Communication Efficiency and Device Computation
+  Scalability end with Complementary evidence: the sections with their
+  evidence and what to look for, with links that open each section.
+- Complementary Metrics view: each table has one title that says what it
+  tells the analyst, in this order: GPU Usage Over the Execution, Compute
+  and Memory Intensity, Work Growth with the Workload, SM Utilization
+  Efficiency (with SM Utilization Trends as its subsection) and Where the
+  Host Time Goes, without numbers, questions or Read: lines (the Metric
+  Details explain each value).
+- Shorter Metric Details for the 31 metrics of the Complementary Metrics
+  view: the interpretation (reading, low, high, above 100%) and the next
+  steps (1-2 per metric) in `metrics/definitions.yaml` say the same in less
+  than half the text; definitions and names unchanged. References updated
+  to Device Communication Efficiency and the CUDA call breakdown.
+- The Analysis focus of the Complementary Metrics is shorter, collapsible
+  (open in the printable report) and up to date: both normalizations of the
+  counters (kernel time and GPU activity), GR Active without the copy
+  engines, and the Host time from the CUDA call events. The Diagnostic path of SM Utilization is collapsible (closed;
+  open in the printable report).
+- For each nsys2prv trace, `cfgs-report/<trace>.cuda_calls_by_name.cfg`
+  (timeline of the Host threads with one colour per CUDA call and the table
+  of the time per call, with the event code of the trace), with a button per
+  execution in the CUDA call breakdown that copies the Paraver command.
+  The note of the breakdown warns that at full zoom the timeline is filled
+  by frequent short calls even when most of the time is outside CUDA calls
+  (zoom in, or read the table of the view).
 - nsys2prv traces: the report no longer shows the Runtime Model (Application
   Efficiency and the Hybrid levels), in the interactive views, the
   printable report, and the Scaling view (Global and Parallel Efficiency

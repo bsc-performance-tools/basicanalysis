@@ -303,11 +303,11 @@ resources are exercised, from the GPU metrics sampled by Nsight Systems, how
 the work scales, and where the Host units spend their time. It complements
 the Device metrics of the Heterogeneous Model, which characterize how
 effectively the accelerator is kept supplied with useful work over the
-execution. The view is organized in five numbered sections, in the order of
-the analysis: what the GPUs did, the SM model, how intensely the units were
-used, how the work grows with the workload, and where the Host time goes.
-Each section has an analytical question and a **Read:** line that says how
-to read its values.
+execution. The view has five tables, in the order of the analysis: what
+the GPUs did, how intensely the units were used, how the work grows with the
+workload, the SM model, and where the Host time goes. Each table has a
+title that says which metrics it shows; the Metric Details of each value
+explain how to read it.
 
 .. _fig-report-gpu-hardware-counters:
 
@@ -320,37 +320,23 @@ to read its values.
 
 The view, shown in :numref:`fig-report-gpu-hardware-counters`, includes:
 
-1. **GPU Execution Characterization** (*What did the GPUs do during the
-   execution?*): Kernel Time, GPU Active (averaged over the execution time, a
+1. **GPU Usage Over the Execution**: how busy the GPUs were and in what
+   conditions: Kernel Time, GPU Active (averaged over the execution time, a
    consistency check with the kernel events), Achieved Occupancy (run
    average, not per kernel), and GPC Clock. It gives the context of the
-   next sections.
-2. **SM Utilization** (*Do the SMs issue instructions while the GPU is
-   active?*): SM Utilization, the degree to which the SMs issue instructions
-   while the GPU is active (not a fraction of the peak instruction
-   throughput), and its factors **SM Coverage** (are the available SMs given
-   work?) and **SM Issue Efficiency** (in what fraction of the cycles of the
-   active SMs is an instruction issued, or do their warps wait?). They use
-   the same efficiency colour scale as the other views. A **Diagnostic
-   path** summarizes the diagnostic workflow of
-   :ref:`gpu-hardware-counter-metrics` (SM Coverage, then SM Issue
-   Efficiency, explained with Achieved Occupancy and the DRAM bandwidth, and
-   finally Tensor Core Activity and the GPC Clock as context) to formulate
-   hypotheses to investigate in the trace with Paraver, not to assign a root
-   cause. With several executions, a trend plot of SM Utilization and its
-   factors follows.
-3. **GPU Resource Activity** (*How intensely do the kernels use the GPU
-   units?*): for each unit, the activity relative to kernel time (integral
-   / kernel time) and relative to GPU activity (integral / GR Active
-   integral), in % of its cycles (compute: SM Issue Activity, Tensor Core
+   next tables.
+2. **Compute and Memory Intensity**: which units the kernels stress. For
+   each unit, the activity relative to kernel time (integral / kernel time)
+   and relative to GPU activity (integral / GR Active integral), in % of its
+   cycles (compute: SM Issue Activity, Tensor Core
    Activity) or of the peak sustained DRAM bandwidth (memory: DRAM Read and
    Write Bandwidth). A selector shows both normalizations (default) or only
    one. The row of SM Issue Activity relative to GPU activity is SM
    Utilization. DRAM values above 100% can come from copy-engine transfers
    outside compute activity.
-4. **Device Workload and Scalability** (*How much more work than the
-   reference?*, several executions; see :ref:`gpu-assessment-indicators`):
-   two views of the same comparison with the reference, chosen with a
+3. **Work Growth with the Workload** (several executions; see
+   :ref:`gpu-assessment-indicators`): whether the device work grows as the
+   workload, less or more. Two views of the same comparison with the reference, chosen with a
    selector. **Ratios** (default): how many times the work of the reference
    each execution does (×): Workload Ratio, Kernel Time Ratio, SM Issue
    Activity Ratio, Tensor Core Activity Ratio, DRAM Read and Write Volume
@@ -360,27 +346,61 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters`, includes:
    Computation Scalability of the Heterogeneous Model (and its unscaled
    value when a workload correction applies), and the scalability of each
    counter (Workload Ratio / ratio).
-5. **Host Time Decomposition** (*Where do the Host units spend their
-   time?*, *nsys2prv* traces): the time of the Host units outside CUDA calls
-   and in each group of CUDA calls, as a stacked bar per execution (the
+4. **SM Utilization Efficiency**: SM Utilization, the degree to which the
+   SMs issue instructions while the GPU is active (not a fraction of the peak instruction
+   throughput), and its factors **SM Coverage** (are the available SMs given
+   work?) and **SM Issue Efficiency** (in what fraction of the cycles of the
+   active SMs is an instruction issued, or do their warps wait?). They use
+   the same efficiency colour scale as the other views. The collapsible
+   **Diagnostic path** (click it to show it; open in the printable report)
+   summarizes the diagnostic workflow of
+   :ref:`gpu-hardware-counter-metrics` (SM Coverage, then SM Issue
+   Efficiency, explained with Achieved Occupancy and the DRAM bandwidth, and
+   finally Tensor Core Activity and the GPC Clock as context) to formulate
+   hypotheses to investigate in the trace with Paraver, not to assign a root
+   cause. With several executions, the subsection **SM Utilization Trends**
+   plots SM Utilization and its factors per execution.
+5. **Where the Host Time Goes** (*nsys2prv* traces): whether the host is
+   computing, launching, waiting or copying. The time of the Host units
+   outside CUDA calls and in each group of CUDA calls, as a stacked bar per execution (the
    colours identify the parts, they do not rate them; hover a segment for
    its value) above the table with the values. Below, the expandable **CUDA
    call breakdown** lists the calls with the largest share of the Host time,
    with the number of calls and their mean duration (see
-   :ref:`gpu-assessment-indicators`); it is open in the printable report. The host threads that are not Host units
+   :ref:`gpu-assessment-indicators`); it is open in the printable report.
+   Its buttons copy, for each execution, the command that opens the trace in
+   Paraver with the view ``cfgs-report/<trace>.cuda_calls_by_name.cfg``
+   (timeline of the Host threads with one colour per CUDA call, and the
+   table of the time in each call). At full zoom, each pixel of the timeline
+   covers milliseconds and takes the colour of any call inside it, so
+   frequent short calls fill the timeline even when most of the time is
+   outside CUDA calls. For example, the vLLM inference with batch size 1
+   makes about 280,000 CUDA calls in 3.1 s: every pixel has a call, while
+   the calls take only 13.8% of the Host time. Zoom in to see the gaps, and
+   read the time in the table of the view. The host threads that are not Host units
    are not shown in the report; they are listed in the standard output.
 
-Only the sections with values are shown, and they are numbered in this
-order. The indicators are not efficiencies: a higher value is not
+Only the tables with values are shown, in this order. With GPU hardware
+counters, the collapsible **Analysis focus** at the end of the view
+summarizes how the counters are sampled and normalized (relative to kernel
+time and relative to GPU activity), what GR Active includes, and where the
+Host time comes from. The indicators are not efficiencies: a higher value is not
 necessarily better, so they are shown in a single neutral colour, and their
 Metric Details explain how to read each indicator and what low and high
 values mean, instead of giving an efficiency verdict. The printable report
 has the same sections without the selectors: it shows both normalizations
 and the ratios.
 
+The Metric Details of Host Parallel Efficiency, Device Orchestration
+Efficiency, Device Communication Efficiency and Device Computation
+Scalability, opened from the Heterogeneous Model, end with **Complementary
+evidence**: the sections of this view with the evidence of the factor and
+what to look for there, with links that open each section. They are
+evidence to formulate hypotheses, not a decomposition of the factor.
+
 As in the other views, click any value to open its Metric Details. Without
 GPU hardware counters (for example Extrae CUDA traces), the view shows only
-the kernel time and, for *nsys2prv* traces, the Host Time Decomposition.
+the kernel time and, for *nsys2prv* traces, the Host time outside and inside CUDA calls.
 
 The hardware counter values in the rows *Relative to GPU activity* are
 divided by the GR Active integral; GPU Active itself is averaged over the

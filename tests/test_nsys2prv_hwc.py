@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -238,6 +239,9 @@ class HwcRawDataTests(unittest.TestCase):
             self.assertEqual(raw_data[key]['t'], 'Non-Avail')
 
 
+H = "<h3 class='gpu-assessment-heading'>"
+
+
 class HwcOutputTests(unittest.TestCase):
 
     def setUp(self):
@@ -346,24 +350,26 @@ class HwcOutputTests(unittest.TestCase):
         # The titles are also named in "How to read this view": look only at
         # the blocks after it.
         body = html[html.index('</details>'):]
-        headings = ['>1. GPU Execution Characterization<',
-                    '>2. SM Utilization<',
-                    '>3. GPU Resource Activity<',
-                    '>4. Device Workload and Scalability<',
-                    '>5. Host Time Decomposition<']
+        headings = ["<h3 class='gpu-assessment-heading'>GPU Usage Over the Execution<",
+                    "<h3 class='gpu-assessment-heading'>Compute and Memory Intensity<",
+                    "<h3 class='gpu-assessment-heading'>Work Growth with the Workload<",
+                    "<h3 class='gpu-assessment-heading'>SM Utilization Efficiency<",
+                    "<h3 class='gpu-assessment-heading'>Where the Host Time Goes<"]
         positions = [body.index(text) for text in headings]
         self.assertEqual(positions, sorted(positions))
-        self.assertEqual(body.count("<p class='cm-question'>"), 5)
-        self.assertEqual(body.count('<strong>Read:</strong>'), 5)
-        self.assertIn('>How much more work than the reference?<', body)
+        # One title per table: no numbers, no questions.
+        self.assertNotIn("cm-question", body)
+        self.assertNotIn(H + "1. ", body)
+        # No Read: lines: the Metric Details explain each value.
+        self.assertNotIn('<strong>Read:</strong>', body)
         self.assertIn('2.00\u00d7', html)
         self.assertIn('75.20%', html)
         self.assertNotIn('>GPU Hardware Counters<', html)
 
-        # Section 3: both normalizations of each unit, compute before
+        # Compute and memory intensity: both normalizations of each unit, compute before
         # memory, rows tagged for the selector (Both | Kernel time | GPU
         # activity, Both first).
-        use = body[body.index('>3. GPU Resource'):body.index('>4. Device')]
+        use = body[body.index(H + "Compute and Memory"):body.index(H + "Work Growth")]
         rows = [use.index(key) for key in (
             "'dev_tensor_kernel_pct'", "'dev_hwc_tensor_activity'",
             "'dev_dram_read_kernel_pct'", "'dev_hwc_dram_read'")]
@@ -374,9 +380,15 @@ class HwcOutputTests(unittest.TestCase):
         self.assertIn("<tr class='cm-norm-gpu'>", use)
         self.assertLess(use.index(">Both<"), use.index(">Kernel time<"))
 
-        # Section 4: ratios shown first, scalability as the other view,
+        # Work growth: ratios shown first, scalability as the other view,
         # with the Device Computation Scalability of the model.
-        work = body[body.index('>4. Device'):body.index('>5. Host')]
+        work = body[body.index(H + "Work Growth"):body.index(H + "SM Utilization Efficiency")]
+        # SM Utilization Trends: subsection (h4) of SM Utilization
+        # Efficiency, before the Host table.
+        sm = body[body.index(H + "SM Utilization Efficiency"):
+                  body.index(H + "Where the Host")]
+        self.assertIn('<h4>SM Utilization Trends</h4>', sm)
+        self.assertNotIn('<h3>SM Utilization Trends</h3>', body)
         self.assertIn("data-cm-mode='ratios'", work)
         self.assertLess(work.index('cm-view-ratios'),
                         work.index('cm-view-scalability'))
@@ -395,18 +407,36 @@ class HwcOutputTests(unittest.TestCase):
                       "'dev_dram_read_kernel_pct'", html)
         self.assertIn('"dev_dram_read_ratio"', html)
 
-        # One trace: no workload section, the next one takes number 4.
+        # Evidence for the Metric Details of the factors (no box in the
+        # view), with the anchors of the sections.
+        self.assertNotIn('From the Heterogeneous Model', body)
+        self.assertIn("id='device-hwc-cm-host_calls'", body)
+        evidence = json.loads(html.split(
+            'window.complementaryEvidence = ')[1].split(';</script>')[0])
+        self.assertEqual(
+            [item['section'] for item in evidence['dev_comp_scale']],
+            ['workload', 'sm'])
+        self.assertEqual(evidence['host_parallel_eff'][0]['title'],
+                         'Where the Host Time Goes')
+
+        # One trace: no workload section.
         single = _build_device_hwc_section(
             metrics_result, ['b1'], ['T1'], trace_header_note='')
         single_body = single[single.index('</details>'):]
-        self.assertNotIn('Device Workload and Scalability<', single_body)
-        self.assertIn('>4. Host Time Decomposition<', single_body)
+        self.assertNotIn('Work Growth with the Workload<', single_body)
+        self.assertIn("<h3 class='gpu-assessment-heading'>Where the Host Time Goes<", single_body)
+        # Without the workload section, its links are left out.
+        single_evidence = json.loads(single_body.split(
+            'window.complementaryEvidence = ')[1].split(';</script>')[0])
+        self.assertEqual(
+            [item['section'] for item in single_evidence['dev_comp_scale']],
+            ['sm'])
 
         # They are not in the Heterogeneous Model view.
         execution_html = _build_execution_domains_section(
             [], [], {}, {}, ['b1'], ['T1'], '', metrics_result=metrics_result)
-        self.assertNotIn('How much more work', execution_html)
-        self.assertNotIn('Host Time Decomposition', execution_html)
+        self.assertNotIn('Work Growth with the Workload', execution_html)
+        self.assertNotIn('Where the Host Time Goes', execution_html)
 
     def test_printable_complementary_metrics(self):
         """The printable report has the same sections without selectors:
@@ -425,14 +455,16 @@ class HwcOutputTests(unittest.TestCase):
         }
         html = _build_printable_device_hwc_section(
             metrics_result, ['b1', 'b2'], ['T1', 'T2'], '', 5)
-        self.assertLess(html.index('>2. SM Utilization<'),
-                        html.index('>3. GPU Resource Activity<'))
-        self.assertIn('>4. Device Workload and Scalability<', html)
+        self.assertLess(html.index("<h3 class='gpu-assessment-heading'>Compute and Memory Intensity<"),
+                        html.index("<h3 class='gpu-assessment-heading'>SM Utilization Efficiency<"))
+        self.assertIn("<h3 class='gpu-assessment-heading'>Work Growth with the Workload<", html)
         self.assertNotIn('cm-switch', html)
         self.assertIn("'dev_dram_read_kernel_pct'", html)
         self.assertIn("'dev_hwc_dram_read'", html)
         self.assertIn("'dev_workload_ratio'", html)
         self.assertNotIn("'dev_dram_read_scale'", html)
+        self.assertNotIn('From the Heterogeneous Model', html)
+        self.assertNotIn('window.complementaryEvidence', html)
 
     def test_host_calls_bar(self):
         """Host Time Decomposition: a stacked bar per execution above the
@@ -490,10 +522,24 @@ class HwcOutputTests(unittest.TestCase):
         self.assertIn('27,302.5', html)
         self.assertIn("<td colspan='3'>\u2013</td>", html)
         self.assertIn('host_cuda_call_breakdown.csv', html)
+        # Warning about the timeline at full zoom.
+        self.assertIn('frequent short calls fill the timeline', html)
         printable = _build_call_breakdown_html(rows, ['b1', 'b2'],
                                                ['T1', 'T2'], printable=True)
         self.assertIn("<details class='cm-call-breakdown' open>", printable)
         self.assertEqual(_build_call_breakdown_html([], ['b1'], ['T1']), '')
+        # Paraver command of each execution with its view (not printed).
+        views = {'b2': ('/t/b2.prv', '/o/cfgs-report/b2.cuda_calls_by_name.cfg')}
+        html = _build_call_breakdown_html(rows, ['b1', 'b2'], ['T1', 'T2'],
+                                          paraver_views=views)
+        self.assertIn('Copy Paraver command: T2', html)
+        self.assertNotIn('Copy Paraver command: T1', html)
+        self.assertIn('wxparaver &quot;/t/b2.prv&quot; '
+                      '&quot;/o/cfgs-report/b2.cuda_calls_by_name.cfg&quot;',
+                      html)
+        self.assertNotIn('Copy Paraver command', _build_call_breakdown_html(
+            rows, ['b1', 'b2'], ['T1', 'T2'], printable=True,
+            paraver_views=views))
 
     def test_view_without_counter_samples(self):
         """Traces without GPU counters keep the indicators from events."""
@@ -507,15 +553,14 @@ class HwcOutputTests(unittest.TestCase):
         self.assertFalse(_has_complementary_metrics({}, ['b1']))
         html = _build_device_hwc_section(
             metrics_result, ['b1'], ['T1'], trace_header_note='')
-        # Without counters: characterization (kernel time) and Host only,
-        # numbered 1 and 2 (the titles are also listed in "How to read this
-        # view").
+        # Without counters: characterization (kernel time) and Host only
+        # (the titles are also listed in "How to read this view").
         body = html[html.index('</details>'):]
-        self.assertIn('>1. GPU Execution Characterization<', body)
-        self.assertIn('>2. Host Time Decomposition<', body)
+        self.assertIn("<h3 class='gpu-assessment-heading'>GPU Usage Over the Execution<", body)
+        self.assertIn("<h3 class='gpu-assessment-heading'>Where the Host Time Goes<", body)
         self.assertNotIn('data-export-name="device-hwc"', html)
-        self.assertNotIn('GPU Resource Activity<', body)
-        self.assertNotIn('SM Utilization<', body)
+        self.assertNotIn('Compute and Memory Intensity<', body)
+        self.assertNotIn('SM Issue Efficiency<', body)
         self.assertNotIn('device-hwc-patterns', html)
         self.assertNotIn('efficiency-scale-panel', html)
 
@@ -538,7 +583,12 @@ class HwcOutputTests(unittest.TestCase):
         self.assertEqual(info['dev_hwc_dram_read']['unit'], '%')
         self.assertTrue(info['dev_hwc_dram_read']['action'])
         self.assertIn('SM Issue Efficiency', info['dev_hwc_dram_read']['reading'])
-        self.assertIn('Diagnostic path', html)
+        # Analysis focus collapsed in the view, with both normalizations.
+        self.assertIn('<details class="analysis-guide-note device-hwc-scope">', html)
+        self.assertIn('<em>Relative to kernel\n                time</em>', html)
+        # Diagnostic path collapsed in the view.
+        self.assertIn("<details class=\"analysis-guide-note device-hwc-patterns\">\n"
+                      "        <summary>Diagnostic path</summary>", html)
         self.assertIn('not sufficient evidence of power or', html)
         # The path follows the diagnostic workflow of the User Guide.
         self.assertLess(html.index('Low SM Coverage</strong>'),

@@ -79,7 +79,9 @@ report, the standard output and the CSV files follow these names since
 2026-12-05, new layout of the view (proposal
 *BasicAnalysis_Complementary_Metrics_Design*, phase 2): the order of the
 sections follows the analysis, not the order agreed on 2026-11-30. Numbered
-sections, each with a title, an analytical question and a "Read:" line:
+sections, each with a title, an analytical question and a "Read:" line
+(the Read: lines were removed on 2026-12-05: the Metric Details already
+explain the values):
 1 GPU Execution Characterization (context), 2 SM Utilization (efficiency
 table, diagnostic path, trend), 3 GPU Resource Activity (selector Both /
 Kernel time / GPU activity), 4 Device Workload and Scalability (two or more
@@ -91,8 +93,12 @@ execution above the table, categorical colours in a fixed order) and CUDA
 call breakdown (done: time, calls and mean duration per call name; counts
 from the new cfg ``cuda_call_count_by_name_host.cfg`` in the same paramedir
 run; ``host_cuda_call_breakdown.csv`` and an expandable table of the top 15),
-4 links from the model factors to the evidence (to do: also copy the cfgs of
-each trace, with its event codes, to ``cfgs-report/``).
+4 links from the model factors to the evidence (done: Complementary
+evidence in the Metric Details of the four factors, map
+``COMPLEMENTARY_EVIDENCE`` in interactiveplots.py; a box with the same map
+at the top of the view was tried and removed, too much text for the team; per-trace
+``cfgs-report/<trace>.cuda_calls_by_name.cfg`` with the timeline open and a
+Paraver command button per execution).
 
 Implemented on ``feature/gpu-assessment-metrics`` (2026-12-01, see the
 release notes). Also from the meeting, not done yet: the hybrid approach

@@ -3198,10 +3198,10 @@ three different bases, each answering a different question:
 In the report (see :ref:`complementary-metrics-view`), these indicators
 are shown in the sections of the Complementary Metrics view:
 
-* **GPU Resource Activity**: for each unit, in % of its cycles (SM Issue
+* **Compute and Memory Intensity**: for each unit, in % of its cycles (SM Issue
   Activity, Tensor Core Activity) or of the peak sustained DRAM bandwidth
   (read, write), relative to kernel time and relative to GPU activity.
-* **Device Workload and Scalability**: the **work ratios**
+* **Work Growth with the Workload**: the **work ratios**
   :math:`I / I_{ref}` (and :math:`G / G_{ref}` for the kernel time), shown
   as 26.0×, next to the **Workload Ratio** :math:`W / W_{ref}` (the
   workload ratio, the device ratio with weak scaling, or 1 with strong
@@ -3210,8 +3210,8 @@ are shown in the sections of the Complementary Metrics view:
   counters, the ratio is the ratio of the bytes; for the compute counters,
   of the time with the unit active. The ratios are valid only when all the
   executions ran on the same GPU model.
-* **GPU Execution Characterization**: Kernel Time, GPU Active, Achieved
-  Occupancy and GPC Clock.
+* **GPU Usage Over the Execution**: Kernel Time, GPU
+  Active, Achieved Occupancy and GPC Clock.
 
 The CSV files and the standard output keep the three groups by base
 (scalabilities, percentages over kernel time, averages while the GPU is
@@ -3332,7 +3332,10 @@ transfers. In the vLLM Width traces (NVTX range ``rep0_full``), batch size
 52,256 calls of ``cudaLaunchKernel`` of 3.8 µs (6.3% of the Host time). The
 time in a call is Host time, not the duration of the device operation. All
 the calls are written to ``host_cuda_call_breakdown.csv``; the report lists
-the 15 with the largest share.
+the 15 with the largest share, with a button per execution that copies the
+Paraver command to open the trace with
+``cfgs-report/<trace>.cuda_calls_by_name.cfg`` (the same view with the event
+code of the trace, timeline and table).
 
 
 OpenMP Runtime-Specific Metrics

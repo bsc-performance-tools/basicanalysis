@@ -13,6 +13,10 @@ import nsys2prvevents
 
 # Useful Duration of nsys2prv traces (cfgs/nsys2prv/generate_useful_duration_cfg.py).
 NSYS2PRV_USEFUL_CFG = "useful_duration_nsys2prv.cfg"
+# View of the CUDA call breakdown (Complementary Metrics), from cfgs/nsys2prv.
+NSYS2PRV_CUDA_CALLS_CFG = os.path.join(
+    os.path.dirname(os.path.realpath(__file__)),
+    "cfgs", "nsys2prv", "cuda_calls_by_name_host.cfg")
 
 def build_report(metrics_result,
                  analysis_result,
@@ -160,7 +164,37 @@ def _nsys2prv_useful_cfg(trace, output_dir, event_map=None):
     Returns its path, or None if the template is missing or the trace has
     not the kernel or CUDA call events.
     """
-    template = os.path.join(_cfgs_report_source_dir(), NSYS2PRV_USEFUL_CFG)
+    return _nsys2prv_trace_cfg(
+        trace, output_dir,
+        os.path.join(_cfgs_report_source_dir(), NSYS2PRV_USEFUL_CFG),
+        "useful_duration", event_map)
+
+
+def _nsys2prv_cuda_calls_cfg(trace, output_dir, event_map=None):
+    """Write the CUDA calls by name view of an nsys2prv trace (Host threads,
+    one colour per call; the cfg of the CUDA call breakdown), with the event
+    codes of its .pcf, to
+    <output_dir>/cfgs-report/<trace>.cuda_calls_by_name.cfg. Returns its
+    path, or None."""
+    def open_timeline(text):
+        # The paramedir cfg only needs the table; in Paraver the timeline
+        # shows when the calls happen (one colour per call).
+        return (text.replace("window_open false", "window_open true", 1)
+                .replace("window_height 114", "window_height 300", 1))
+
+    return _nsys2prv_trace_cfg(
+        trace, output_dir, NSYS2PRV_CUDA_CALLS_CFG, "cuda_calls_by_name",
+        event_map, transform=open_timeline)
+
+
+def _nsys2prv_trace_cfg(trace, output_dir, template, suffix, event_map=None,
+                        transform=None):
+    """Write the cfg template with the event codes of the .pcf of an
+    nsys2prv trace to <output_dir>/cfgs-report/<trace>.<suffix>.cfg.
+
+    Returns its path, or None if the template is missing or the trace has
+    not the events of the cfg.
+    """
     pcf = _strip_trace_extension(trace) + ".pcf"
     if not os.path.exists(template) or not os.path.exists(pcf):
         return None
@@ -184,9 +218,11 @@ def _nsys2prv_useful_cfg(trace, output_dir, event_map=None):
     os.makedirs(dst_dir, exist_ok=True)
     dst_path = os.path.join(
         dst_dir,
-        os.path.basename(_strip_trace_extension(trace)) + ".useful_duration.cfg")
+        "{}.{}.cfg".format(
+            os.path.basename(_strip_trace_extension(trace)), suffix))
     with open(dst_path, "w") as out:
-        out.write(nsys2prvevents.rewrite_cfg(text, codes))
+        text = nsys2prvevents.rewrite_cfg(text, codes)
+        out.write(transform(text) if transform else text)
     return dst_path
 
 
@@ -200,9 +236,12 @@ def _build_resources(trace_list, output_dir, trace_mode=None, event_map=None):
 
         # nsys2prv traces have no states: their own Useful Duration cfg.
         overview_cfg = cfg_path
+        cuda_calls_cfg = None
         if trace_mode and is_nsys2prv_mode(trace_mode.get(trace, "")):
             overview_cfg = (
                 _nsys2prv_useful_cfg(trace, output_dir, event_map) or cfg_path)
+            cuda_calls_cfg = _nsys2prv_cuda_calls_cfg(
+                trace, output_dir, event_map)
 
         resources.append({
             "trace": trace,
@@ -210,6 +249,7 @@ def _build_resources(trace_list, output_dir, trace_mode=None, event_map=None):
             "pcf": base + ".pcf",
             "row": base + ".row",
             "overview_cfg": overview_cfg,
+            "cuda_calls_cfg": cuda_calls_cfg,
             "cfgs": [],
             "images": [],
         })

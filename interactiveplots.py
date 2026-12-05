@@ -891,17 +891,7 @@ WORK_RATIO_ORDER = list(gpuassessment.mod_work_ratio_doc)
 # the normalization ("kernel" or "gpu") is used by the selector of section 3.
 COMPLEMENTARY_SECTIONS = OrderedDict([
     ("characterization", {
-        "title": "GPU Execution Characterization",
-        "question": "What did the GPUs do during the execution?",
-        "read": (
-            "Read: Kernel Time is summed across the devices; GPU Active is "
-            "averaged over the execution time and the devices with sampled "
-            "counters (compare it with kernel time / elapsed time); Achieved "
-            "Occupancy is relative to active SM activity (run average, not "
-            "per kernel); GPC Clock is weighted by GPU activity. Higher is "
-            "not necessarily better. Low GPU Active = the GPU waits for work "
-            "(see the Device Orchestration Efficiency and the Host Time "
-            "Decomposition)."),
+        "title": "GPU Usage Over the Execution",
         "table_label": "GPU execution",
         "groups": [(None, [
             ("dev_kernel_time", "Kernel Time"),
@@ -910,35 +900,9 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("dev_hwc_gpc_clock", "GPC Clock"),
         ])],
     }),
-    ("sm", {
-        "title": "SM Utilization",
-        "question": "Do the SMs issue instructions while the GPU is active?",
-        "read": (
-            "Read: an efficiency (higher is better; 100% is a theoretical "
-            "reference, not a target for every workload). SM Utilization = "
-            "SM Coverage (are the SMs given work?) \u00d7 SM Issue Efficiency "
-            "(do the active SMs issue an instruction every cycle, or do their "
-            "warps wait?). Low SM Coverage = not enough parallel work (grid "
-            "size, kernel tails); low SM Issue Efficiency = the warps of the "
-            "active SMs wait (occupancy, memory, latency, dependencies). "
-            "Follow the Diagnostic path below."),
-    }),
     ("activity", {
-        "title": "GPU Resource Activity",
-        "question": "How intensely do the kernels use the GPU units?",
-        "read": (
-            "Read: the activity of each unit integrated over the analyzed "
-            "execution, in % of its cycles (compute) or of the peak "
-            "sustained DRAM bandwidth (memory), relative to kernel time "
-            "(integral / kernel time) and relative to GPU activity "
-            "(integral / GR Active integral); the selector shows one "
-            "normalization or both. Closer to 100% = the unit is closer to "
-            "its limit; the unit nearest to its limit is a candidate for "
-            "investigation, not a confirmed bottleneck. DRAM traffic outside "
-            "compute activity, including copy-engine transfers, can give "
-            "values above 100%; they do not imply that the peak sustained "
-            "bandwidth was exceeded."),
-        "table_label": "Use of the GPU units (%)",
+        "title": "Compute and Memory Intensity",
+        "table_label": "Activity of the GPU units (%)",
         "groups": [
             ("Compute: SM Issue Activity (% of cycles)", [
                 ("dev_sm_issue_kernel_pct", "Relative to kernel time",
@@ -965,21 +929,7 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         ],
     }),
     ("workload", {
-        "title": "Device Workload and Scalability",
-        "question": "How much more work than the reference?",
-        "read": (
-            "Read: two views of the same comparison with the reference "
-            "(first trace). Ratios: how many times the work of the "
-            "reference each execution does (I / I_ref, from the GPU hardware "
-            "counters integrated over the whole execution); compare each row "
-            "with the Workload Ratio, not with 1\u00d7: equal = the work "
-            "grows as the workload; lower = the work is amortized; higher = "
-            "each unit of workload needs more. Scalability = Workload Ratio "
-            "/ ratio: 100% = proportional change; below 100% = more of that "
-            "work per unit of workload than the reference; above 100% = "
-            "less. Valid only when all the executions ran on the same GPU "
-            "model; Tensor Core and SM issue activity are time with the unit "
-            "active, not operation counts."),
+        "title": "Work Growth with the Workload",
         "ratio_label": "Work (\u00d7 reference)",
         "ratio_groups": [(None, [
             ("dev_workload_ratio", "Workload Ratio"),
@@ -1001,21 +951,11 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("dev_dram_write_scale", "DRAM Write Volume Scalability"),
         ])],
     }),
+    ("sm", {
+        "title": "SM Utilization Efficiency",
+    }),
     ("host_calls", {
-        "title": "Host Time Decomposition",
-        "question": "Where do the Host units spend their time?",
-        "read": (
-            "Read: time of the Host units (one per process with GPU streams) "
-            "outside CUDA calls and in each group of CUDA calls, in % of the "
-            "Host time (H \u00d7 T); the parts add up to 100% (bar: one per "
-            "execution; the colours identify the parts, they do not rate "
-            "them; values in the table). The time "
-            "outside CUDA calls is the Host useful time (equal to the Host "
-            "Parallel Efficiency without MPI), not necessarily productive "
-            "computation; the time in CUDA calls is not the duration of the "
-            "device operations. A low Device Orchestration Efficiency with a "
-            "large share outside CUDA calls means that the devices wait for "
-            "the host to launch the next kernels."),
+        "title": "Where the Host Time Goes",
         "table_label": "Host time (%)",
     }),
 ])
@@ -2830,47 +2770,51 @@ def _build_grouped_indicator_card_html(groups, sources, trace_list,
     return "\n".join(lines)
 
 
-def _build_device_hwc_scope_note_html():
-    """Scope and assumptions of the GPU hardware counter metrics."""
+def _build_device_hwc_scope_note_html(printable=False):
+    """Scope and assumptions of the Complementary Metrics, collapsed (open
+    in the printable report)."""
 
     return """
-    <div class="analysis-scope-note">
-        <h3>Analysis focus</h3>
+    <details class="analysis-guide-note device-hwc-scope"{open}>
+        <summary>Analysis focus</summary>
 
         <p>
-            The Device metrics of the Heterogeneous Model
-            characterize how effectively the accelerator is kept supplied
-            with useful work over the execution, whereas these metrics
-            characterize how the GPU resources are exercised while the
-            Graphics/Compute Engine is active. They are complementary and
-            are not part of the multiplicative efficiency model.
+            These metrics complement the Heterogeneous Model and are not
+            factors of it: the model measures how well the device is kept
+            supplied with useful work; these tables show how the GPU units
+            are used, how the work grows with the workload, and where the
+            Host time goes.
         </p>
 
-        <p>
-            The GPU metrics are sampled by Nsight Systems for the whole GPU
-            (every 100&nbsp;&micro;s by default). The values are relative
-            to GPU activity: each counter integral is divided by
-            the GR Active integral (the GPC clock is weighted by GR Active),
-            so idle periods do not contribute and the samples do not need
-            to be attributed to kernels. Multiplied by GPU Active, they give
-            the average over the whole execution. They are therefore not
-            valid per kernel. With several GPUs, the counters of all devices
-            are added (not yet validated with multi-GPU traces).
-        </p>
+        <ul>
+            <li>
+                <strong>GPU counters</strong>: sampled by Nsight Systems for
+                the whole GPU (every 100&nbsp;&micro;s by default) and
+                integrated over the execution. <em>Relative to kernel
+                time</em> divides the integral by the kernel time;
+                <em>relative to GPU activity</em> divides it by the GR Active
+                integral, so idle periods do not count. They are
+                execution-level values, not per kernel. With several GPUs,
+                the counters of all devices are added (not yet validated
+                with multi-GPU traces).
+            </li>
+            <li>
+                <strong>GR Active</strong>: time with the graphics/compute
+                engine active. Copies by the copy engines are not included,
+                so DRAM values relative to GPU activity can exceed 100%.
+            </li>
+            <li>
+                <strong>Host time</strong> (nsys2prv traces): from the CUDA
+                call events of the Host units, not from the counters.
+            </li>
+        </ul>
+    </details>
+    """.replace("{open}", " open" if printable else "")
 
-        <p>
-            <strong>GR Active</strong> (Graphics/Compute Engine Active) is the
-            percentage of time during which the GPU graphics/compute engine is
-            active. For compute workloads, it indicates the periods in which
-            the GPU is executing compute work; memory copies performed by the
-            copy engines are not included.
-        </p>
-    </div>
-    """
 
-
-def _build_device_hwc_patterns_html():
-    """Diagnostic path through the GPU hardware counter metrics.
+def _build_device_hwc_patterns_html(printable=False):
+    """Diagnostic path through the GPU hardware counter metrics, collapsed
+    (open in the printable report).
 
     The steps follow the diagnostic workflow of the User Guide: start from
     the factors of SM Utilization and use the indicators to formulate
@@ -2878,8 +2822,8 @@ def _build_device_hwc_patterns_html():
     """
 
     return """
-    <div class="analysis-scope-note device-hwc-patterns">
-        <h3>Diagnostic path</h3>
+    <details class="analysis-guide-note device-hwc-patterns"{open}>
+        <summary>Diagnostic path</summary>
 
         <p>
             Start from the factors of SM Utilization and use the indicators
@@ -2936,8 +2880,8 @@ def _build_device_hwc_patterns_html():
             the counters are sampled per device), and profile the dominant
             kernels with Nsight Compute.
         </p>
-    </div>
-    """
+    </details>
+    """.replace("{open}", " open" if printable else "")
 
 
 def _build_device_hwc_guidance_html():
@@ -2952,36 +2896,40 @@ def _build_device_hwc_guidance_html():
 
         <p>
             These metrics complement the Heterogeneous Model; they are not
-            factors of it. The sections follow the order of the analysis;
-            each one has an analytical question and a
-            <strong>Read:</strong> line that says how to read its values:
+            factors of it. The tables follow the order of the analysis;
+            click a value to open its Metric Details:
         </p>
 
         <ol>
             <li>
-                <strong>GPU Execution Characterization</strong>: what the
-                GPUs did (Kernel Time, GPU Active, Achieved Occupancy, GPC
-                Clock), the context of the next sections.
+                <strong>GPU Usage Over the Execution</strong>: how busy the
+                GPUs were and in what conditions (Kernel Time, GPU Active,
+                Achieved Occupancy, GPC Clock), the context of the next
+                tables.
             </li>
             <li>
-                <strong>SM Utilization</strong> = SM Coverage \u00d7 SM Issue
-                Efficiency, the only efficiency of the view (higher is
-                better), with the <strong>Diagnostic path</strong>.
+                <strong>Compute and Memory Intensity</strong>: the activity
+                of the SMs, Tensor Cores and DRAM relative to kernel time and
+                relative to GPU activity (selector: both or one
+                normalization).
             </li>
             <li>
-                <strong>GPU Resource Activity</strong>: the activity of each
-                unit relative to kernel time and relative to GPU activity
-                (selector: both or one normalization).
+                <strong>Work Growth with the Workload</strong> (two or more
+                executions): the work compared with the reference, as
+                ratios (\u00d7) or as scalabilities (%), next to the
+                Workload Ratio.
             </li>
             <li>
-                <strong>Device Workload and Scalability</strong> (two or more
-                executions): the work compared with the reference, as ratios
-                (\u00d7) or as scalabilities (%), next to the Workload Ratio.
+                <strong>SM Utilization Efficiency</strong>: SM Utilization =
+                SM Coverage \u00d7 SM Issue Efficiency, the only efficiency
+                of the view (higher is better), with the
+                <strong>Diagnostic path</strong> (click to show it) and, with
+                several executions, the SM Utilization Trends.
             </li>
             <li>
-                <strong>Host Time Decomposition</strong>: where the Host
-                units spend their time (outside CUDA calls and in each group
-                of CUDA calls).
+                <strong>Where the Host Time Goes</strong>: the time of the
+                Host units outside CUDA calls and in each group of CUDA
+                calls, with the CUDA call breakdown.
             </li>
         </ol>
 
@@ -3084,10 +3032,12 @@ CALL_BREAKDOWN_ROWS = 15
 
 
 def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
-                               printable=False):
+                               printable=False, paraver_views=None):
     """Expandable table of the CUDA calls of the Host units with the largest
     share of the Host time: per execution, % of the Host time, number of
-    calls and mean duration. Returns "" without the breakdown."""
+    calls and mean duration. paraver_views = {trace: (prv, cfg)} adds a
+    button that copies the Paraver command of each execution (interactive
+    view). Returns "" without the breakdown."""
 
     if not breakdown:
         return ""
@@ -3138,10 +3088,30 @@ def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
         "launch or API overhead; few long calls, to waiting (synchronization) "
         "or transfers. The time in a call is Host time, not the duration of "
         "the device operation. To see when they happen, open the trace in "
-        "Paraver with <code>cfgs/nsys2prv/cuda_calls_by_name_host.cfg</code> "
-        "of BasicAnalysis (event code of the trace in its .pcf). All the "
-        "calls are in <code>host_cuda_call_breakdown.csv</code>.").format(
+        "Paraver with its view "
+        "<code>cfgs-report/&lt;trace&gt;.cuda_calls_by_name.cfg</code> (Host "
+        "threads, one colour per call, with the event codes of the trace). "
+        "At full zoom, a pixel of the timeline covers milliseconds and takes "
+        "the colour of any call inside it, so frequent short calls fill the "
+        "timeline even when most of the time is outside CUDA calls: zoom in "
+        "to see the gaps, and read the time in the table of the same view. "
+        "All the calls are in <code>host_cuda_call_breakdown.csv</code>."
+        ).format(
             "; {} more calls are not listed".format(more) if more > 0 else "")
+
+    buttons = []
+    for trace, label in zip(trace_list, trace_labels):
+        view = (paraver_views or {}).get(trace)
+        if printable or not view:
+            continue
+        command = 'wxparaver "{}" "{}"'.format(*view)
+        buttons.append(
+            "<button class='copy-btn' onclick=\"copyCommand('{}')\">"
+            "Copy Paraver command: {}</button>".format(
+                html.escape(command, quote=True), html.escape(label)))
+    if buttons:
+        note += ("<span class='cm-paraver-buttons'>" + " ".join(buttons)
+                 + "</span>")
 
     return (
         "<details class='cm-call-breakdown'{open}>"
@@ -3177,7 +3147,8 @@ def _cm_switch_html(options):
 
 
 def _build_complementary_cards(metrics_result, trace_list, trace_labels,
-                               section_id, printable=False):
+                               section_id, printable=False,
+                               paraver_views=None):
     """Tables of the indicator sections of the Complementary Metrics view
     (COMPLEMENTARY_SECTIONS, without their headings): characterization,
     activity (with a selector of the normalization), workload (Ratios and
@@ -3275,30 +3246,113 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             + cards["host_calls"]
             + _build_call_breakdown_html(
                 metrics_result.get("host_call_breakdown") or [],
-                trace_list, trace_labels, printable=printable))
+                trace_list, trace_labels, printable=printable,
+                paraver_views=paraver_views))
     return cards, keys
 
 
-def _complementary_sections_html(bodies):
-    """Numbered sections of the Complementary Metrics view, in the order of
-    COMPLEMENTARY_SECTIONS; bodies = {name: html}, empty ones are left out
-    and do not take a number."""
+def _complementary_section_numbers(bodies):
+    """{section name: number} of the sections with content, in the order of
+    COMPLEMENTARY_SECTIONS."""
+
+    numbers = OrderedDict()
+    for name in COMPLEMENTARY_SECTIONS:
+        if bodies.get(name):
+            numbers[name] = len(numbers) + 1
+    return numbers
+
+
+def _complementary_sections_html(bodies, id_prefix="device-hwc"):
+    """Sections of the Complementary Metrics view, in the order of
+    COMPLEMENTARY_SECTIONS, each with a title that says what its table
+    shows; bodies = {name: html}, empty ones are left out. Each section has
+    the anchor <id_prefix>-cm-<name> (links of the Metric Details)."""
 
     parts = []
-    number = 0
-    for name, spec in COMPLEMENTARY_SECTIONS.items():
-        body = bodies.get(name) or ""
-        if not body:
-            continue
-        number += 1
+    for name in _complementary_section_numbers(bodies):
         parts.append(
-            "<div class='cm-section' data-cm-section='{name}'>"
-            "<h3 class='gpu-assessment-heading'>{number}. {title}</h3>"
-            "<p class='cm-question'>{question}</p>{read}{body}</div>".format(
-                name=name, number=number, title=html.escape(spec["title"]),
-                question=html.escape(spec["question"]),
-                read=_gpu_assessment_read_html(spec["read"]), body=body))
+            "<div class='cm-section' id='{prefix}-cm-{name}' "
+            "data-cm-section='{name}'>"
+            "<h3 class='gpu-assessment-heading'>{title}</h3>{body}</div>"
+            .format(prefix=id_prefix, name=name,
+                    title=html.escape(COMPLEMENTARY_SECTIONS[name]["title"]),
+                    body=bodies[name]))
     return "\n".join(parts)
+
+
+# From the Heterogeneous Model to the Complementary Metrics: for each factor,
+# the sections that hold its evidence and what to look at there. Shown in the
+# Metric Details of the factor (Complementary evidence).
+COMPLEMENTARY_EVIDENCE = OrderedDict([
+    ("host_parallel_eff", [
+        ("host_calls",
+         "which groups of CUDA calls take the Host time, and which calls "
+         "(CUDA call breakdown)."),
+    ]),
+    ("dev_orches_eff", [
+        ("characterization",
+         "GPU Active: the share of the execution with the GPU busy."),
+        ("host_calls",
+         "a large share outside CUDA calls or in launch calls (the host "
+         "does not submit work fast enough), or in synchronization calls "
+         "(the host waits)."),
+    ]),
+    ("dev_comm_eff", [
+        ("host_calls",
+         "the Host time in CUDA memory calls and the memory calls of the "
+         "CUDA call breakdown; the transfer events in the trace."),
+        ("activity",
+         "DRAM bandwidth as context only: it is device memory traffic, not "
+         "interconnect bandwidth."),
+    ]),
+    ("dev_comp_scale", [
+        ("workload",
+         "whether the kernel time grows as the work measured by the counters "
+         "(more work per unit of workload) or not (a different rate)."),
+        ("sm",
+         "how the kernels use the SMs, then the activity of the Tensor "
+         "Cores and DRAM."),
+    ]),
+])
+
+
+COMPLEMENTARY_EVIDENCE_FACTORS = {
+    "host_parallel_eff": "Host Parallel Efficiency",
+    "dev_orches_eff": "Device Orchestration Efficiency",
+    "dev_comm_eff": "Device Communication Efficiency",
+    "dev_comp_scale": "Device Computation Scalability",
+}
+
+
+def _complementary_evidence(numbers):
+    """{factor key: [{section, number, title, text}]} for the sections shown
+    (numbers from _complementary_section_numbers)."""
+
+    evidence = OrderedDict()
+    for key, items in COMPLEMENTARY_EVIDENCE.items():
+        shown = [
+            {"section": name,
+             "title": COMPLEMENTARY_SECTIONS[name]["title"], "text": text}
+            for name, text in items if name in numbers
+        ]
+        if shown:
+            evidence[key] = shown
+    return evidence
+
+
+def _evidence_and_sections(bodies, id_prefix):
+    """Numbered sections of the Complementary Metrics view. In the
+    interactive view (id_prefix device-hwc) it also publishes the evidence
+    for the Metric Details of the factors (window.complementaryEvidence)."""
+
+    script = ""
+    if id_prefix == "device-hwc":
+        evidence = _complementary_evidence(
+            _complementary_section_numbers(bodies))
+        if evidence:
+            script = ("<script>window.complementaryEvidence = {};</script>"
+                      .format(json.dumps(evidence)))
+    return script + _complementary_sections_html(bodies, id_prefix=id_prefix)
 
 
 def _has_complementary_metrics(metrics_result, trace_list):
@@ -3318,7 +3372,8 @@ def _has_complementary_metrics(metrics_result, trace_list):
 
 def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
                               trace_header_note,
-                              trace_column_description=""):
+                              trace_column_description="",
+                              paraver_views=None):
     """Build the Complementary Metrics view (section id device-hwc).
 
     Numbered sections in the order of the analysis (COMPLEMENTARY_SECTIONS):
@@ -3337,7 +3392,8 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
     all_keys = metric_keys + (DEVICE_HWC_INDICATOR_ORDER if has_hwc else [])
 
     cards, card_keys = _build_complementary_cards(
-        metrics_result, trace_list, trace_labels, "device-hwc")
+        metrics_result, trace_list, trace_labels, "device-hwc",
+        paraver_views=paraver_views)
 
     metric_knowledge = _build_metric_knowledge(
         metric_keys=all_keys + card_keys,
@@ -3398,6 +3454,8 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
             ),
             x_axis_title=trace_column_description,
             y_axis_title="Efficiency (%)",
+            # Subsection of SM Utilization Efficiency.
+            heading_level=4,
             bounded_percentage=True,
         )
 
@@ -3468,11 +3526,6 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         .device-hwc-analysis .cm-section {{
             margin-bottom: 26px;
         }}
-        .device-hwc-analysis .cm-question {{
-            margin: 0 0 4px;
-            font-style: italic;
-            color: #34495e;
-        }}
         /* Selectors (normalization; Ratios / Scalability). */
         .device-hwc-analysis .cm-switch {{
             display: inline-flex;
@@ -3506,6 +3559,17 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
             font-weight: 700;
             color: #245887;
             padding: 4px 0;
+        }}
+        .device-hwc-analysis .scaling-factor-trends-header h4 {{
+            margin: 12px 0 4px;
+            font-size: 15px;
+            color: #245887;
+        }}
+        .device-hwc-analysis .cm-paraver-buttons {{
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 6px;
         }}
         .device-hwc-analysis .cm-call-table td {{
             font-variant-numeric: tabular-nums;
@@ -3546,7 +3610,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
             trace_column_description,
             quote=True,
         ),
-        sections_html=_complementary_sections_html(dict(
+        sections_html=_evidence_and_sections(dict(
             cards,
             sm=(
                 """
@@ -3564,7 +3628,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
                 ) + _build_device_hwc_patterns_html() + trend_html
                 if table_html else ""
             ),
-        )),
+        ), id_prefix="device-hwc"),
         efficiency_scale_html=(
             _build_efficiency_scale_html() if has_hwc else ""
         ),
@@ -3639,14 +3703,15 @@ def _build_printable_device_hwc_section(metrics_result, trace_list,
     """.format(
         section_number=section_number,
         scope_note_html=(
-            _build_device_hwc_scope_note_html() if has_hwc else ""
+            _build_device_hwc_scope_note_html(printable=True) if has_hwc else ""
         ),
         trace_column_description=html.escape(trace_column_description),
-        sections_html=_complementary_sections_html(dict(
+        sections_html=_evidence_and_sections(dict(
             cards,
-            sm=(block(table_html) + _build_device_hwc_patterns_html()
+            sm=(block(table_html)
+                + _build_device_hwc_patterns_html(printable=True)
                 if table_html else ""),
-        )),
+        ), id_prefix="print-device-hwc"),
     )
 
 
@@ -4631,7 +4696,8 @@ def _build_metric_trend_plot_html(
         x_axis_title,
         y_axis_title="Efficiency (%)",
         bounded_percentage=True,
-        printable=False):
+        printable=False,
+        heading_level=3):
     """
     Build an interactive trend plot for a group of efficiency metrics.
 
@@ -4822,7 +4888,7 @@ def _build_metric_trend_plot_html(
     return """
     <section class="scaling-factor-trends">
         <div class="scaling-factor-trends-header">
-            <h3>{title}</h3>
+            <h{level}>{title}</h{level}>
             <p>{description}</p>
         </div>
 
@@ -4833,6 +4899,7 @@ def _build_metric_trend_plot_html(
         </div>
     </section>
     """.format(
+        level=heading_level,
         title=html.escape(title),
         description=html.escape(description),
         plot_html=plot_html,
@@ -8981,6 +9048,19 @@ def _build_interactive_report_document(workspace_html,
             color: #31465d;
             font-size: 13px;
             line-height: 1.55;
+        }
+
+        .metric-details-section ul {
+            margin: 0;
+            padding-left: 18px;
+            color: #31465d;
+            font-size: 13px;
+            line-height: 1.55;
+        }
+
+        .metric-details-section ul a {
+            color: #245887;
+            font-weight: 700;
         }
 
         .metric-details-next-step {
@@ -13675,6 +13755,8 @@ def _build_interactive_report_document(workspace_html,
                 "metric-details-action"
             ).innerText = info.action;
 
+            fillComplementaryEvidence(metricKey);
+
             const modal = document.getElementById(
                 "metric-details-modal"
             );
@@ -13701,6 +13783,63 @@ def _build_interactive_report_document(workspace_html,
                 closeButton.focus();
             }
         }        
+
+        /* Links from a factor of the Heterogeneous Model to the sections
+           of the Complementary Metrics view with its evidence
+           (window.complementaryEvidence, written by that view). */
+        function fillComplementaryEvidence(metricKey) {
+            const block = document.getElementById("metric-details-evidence");
+            const list = document.getElementById(
+                "metric-details-evidence-list");
+            if (!block || !list) {
+                return;
+            }
+            const items = (window.complementaryEvidence || {})[metricKey];
+            list.innerHTML = "";
+            block.hidden = !items || !items.length;
+            (items || []).forEach(function (item) {
+                const entry = document.createElement("li");
+                const link = document.createElement("a");
+                link.href = "#device-hwc-cm-" + item.section;
+                link.textContent = "Complementary Metrics: " + item.title;
+                link.addEventListener("click", function (event) {
+                    event.preventDefault();
+                    goToComplementarySection(item.section);
+                });
+                entry.appendChild(link);
+                entry.appendChild(document.createTextNode(": " + item.text));
+                list.appendChild(entry);
+            });
+        }
+
+        function goToComplementarySection(section) {
+            closeMetricDetails();
+            const tab = document.querySelector(
+                '[data-guided-primary-target="device-hwc"]');
+            if (tab) {
+                tab.click();
+            }
+            setTimeout(function () {
+                const target = document.getElementById(
+                    "device-hwc-cm-" + section);
+                if (!target) {
+                    return;
+                }
+                // The views scroll inside their panel, not the window.
+                let panel = target.parentElement;
+                while (panel && !/(auto|scroll)/.test(
+                        getComputedStyle(panel).overflowY)) {
+                    panel = panel.parentElement;
+                }
+                if (panel) {
+                    panel.scrollTop += target.getBoundingClientRect().top
+                        - panel.getBoundingClientRect().top - 8;
+                } else {
+                    target.scrollIntoView({block: "start"});
+                }
+            }, 150);
+            return false;
+        }
 
         function closeMetricDetails() {
             const modal = document.getElementById(
@@ -13816,6 +13955,12 @@ def _build_interactive_report_document(workspace_html,
                     <h3>Next diagnostic step</h3>
                     <p id="metric-details-action"></p>
                 </div>
+
+                <div class="metric-details-section"
+                     id="metric-details-evidence" hidden>
+                    <h3>Complementary evidence</h3>
+                    <ul id="metric-details-evidence-list"></ul>
+                </div>
             </section>
         </div>
 
@@ -13912,6 +14057,11 @@ def build_basicanalysis_interactive_report_html(metrics_result,
             trace_labels=trace_labels,
             trace_header_note=trace_header_note,
             trace_column_description=trace_column_description,
+            paraver_views={
+                item["trace"]: (item["prv"], item["cuda_calls_cfg"])
+                for item in report.get("resources", [])
+                if item.get("cuda_calls_cfg")
+            },
         )
 
     io_metrics_html = ""

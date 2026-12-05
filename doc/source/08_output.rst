@@ -46,7 +46,10 @@ each trace, the command that opens it in Paraver with the Useful Duration
 timeline (the duration of each useful computation burst). The cfgs are
 written to the ``cfgs-report/`` folder of the output directory:
 ``useful_duration.cfg`` for Extrae traces (based on the *Running* state),
-and ``<trace>.useful_duration.cfg`` for each *nsys2prv* trace. *nsys2prv*
+and ``<trace>.useful_duration.cfg`` for each *nsys2prv* trace, which also
+gets ``<trace>.cuda_calls_by_name.cfg`` (the view of the CUDA call breakdown
+of the Complementary Metrics, with the CUDA call event code of the trace).
+*nsys2prv*
 traces have no states, so their timeline is built from events: the CUDA
 kernels on the GPU streams, and the intervals outside CUDA calls on the host
 threads that call CUDA, with the event codes found in the ``.pcf`` of the
