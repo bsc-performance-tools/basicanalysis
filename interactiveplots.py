@@ -7391,7 +7391,7 @@ def _build_printable_scaling_section(
     if host_global_trend_html or host_parallel_trend_html:
         host_execution_domain_html = (
             _build_scaling_analysis_group(
-                title="Host Execution Domain",
+                title="Heterogeneous Model: Host",
                 description=(
                     "Analyze how host-side efficiency factors evolve "
                     "across the analyzed configurations."
@@ -7487,7 +7487,7 @@ def _build_printable_scaling_section(
     if device_global_trend_html or device_parallel_trend_html:
         device_execution_domain_html = (
             _build_scaling_analysis_group(
-                title="Device Execution Domain",
+                title="Heterogeneous Model: Device",
                 description=(
                     "Analyze how device-side efficiency factors evolve "
                     "across the analyzed configurations."

@@ -68,6 +68,16 @@ class MetricKnowledgeBaseTests(unittest.TestCase):
             legacy["typical_causes"]
         )
 
+    def test_level_label_shown_to_users(self):
+        """The badge of Metric Details uses the current model name; the
+        analysis_level key of definitions.yaml keeps its first name."""
+        self.assertEqual(self.kb.get("dev_orches_eff")["analysis_level"],
+                         "execution_domain")
+        self.assertEqual(self.kb.as_legacy_info("dev_orches_eff")["type"],
+                         "Heterogeneous Model")
+        self.assertEqual(self.kb.as_legacy_info("global_eff")["type"],
+                         "Application")
+
     def test_semantic_metric_levels(self):
         runtime_contribution = self.kb.get(
             "omp_parallel_eff",

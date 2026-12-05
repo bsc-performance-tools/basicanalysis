@@ -207,7 +207,7 @@ class ResourceAnalysisBuilder:
         section.add_child(
             ReportSection(
                 section_id="host-analysis",
-                title="Host Execution Domain",
+                title="Heterogeneous Model: Host",
                 navigation_label="Host",
                 description=host_analysis.description,
                 section_type="execution-domain-analysis",
@@ -219,7 +219,7 @@ class ResourceAnalysisBuilder:
         section.add_child(
             ReportSection(
                 section_id="device-analysis",
-                title="Device Execution Domain",
+                title="Heterogeneous Model: Device",
                 navigation_label="Device",
                 description=device_analysis.description,
                 section_type="execution-domain-analysis",

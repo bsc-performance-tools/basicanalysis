@@ -347,6 +347,11 @@
   Execution Domains), and the GPU example of the Metrics chapter uses the
   tables of the Complementary Metrics view, with the same vLLM executions as
   the report screenshots (`rep0_full`, `--workload 1,256`).
+- Report: the Metric Details badge of the Host and Device metrics reads
+  *Heterogeneous Model* (was *Execution Domain*), and that of the I/O
+  metrics *I/O* (was *Io*); the Scaling view headings read *Heterogeneous
+  Model: Host* and *Heterogeneous Model: Device*. Internal names (keys,
+  view ids, files) are unchanged.
 - Shorter Metric Details for the 31 metrics of the Complementary Metrics
   view: the interpretation (reading, low, high, above 100%) and the next
   steps (1-2 per metric) in `metrics/definitions.yaml` say the same in less

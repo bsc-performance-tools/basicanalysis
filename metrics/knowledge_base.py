@@ -198,7 +198,7 @@ class MetricKnowledgeBase:
         return {
             "label": metric["name"],
             "short_label": metric.get("short_name", metric["name"]),
-            "type": _humanize(metric["analysis_level"]),
+            "type": _level_label(metric["analysis_level"]),
             "meaning": metric["definition"],
             "low": interpretation.get("low", ""),
             "high": interpretation.get("high", ""),
@@ -267,6 +267,19 @@ def _resolve_templates(
         return result
 
     return value
+
+
+# Labels shown to users for some analysis levels. The keys of
+# definitions.yaml keep their first names (execution_domain = the Host and
+# Device metrics of the Heterogeneous Model); only the label changes.
+_LEVEL_LABELS = {
+    "execution_domain": "Heterogeneous Model",
+    "io": "I/O",
+}
+
+
+def _level_label(value: str) -> str:
+    return _LEVEL_LABELS.get(value, _humanize(value))
 
 
 def _humanize(value: str) -> str:
