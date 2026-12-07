@@ -1,0 +1,190 @@
+"""Complementary data of Extrae GPU traces (extraegpu.py): event codes
+from the .pcf, kernel table and Host time split from the paramedir tables,
+and the kernel launch configuration of the report."""
+
+import os
+import tempfile
+import unittest
+
+import extraegpu
+import gpuassessment
+import interactiveplots
+
+PCF_513 = """EVENT_TYPE
+0    63000000    CUDA library call
+VALUES
+1 cudaLaunch
+
+EVENT_TYPE
+0    63000011    CUDA Kernel blocks per grid
+0    63000012    CUDA Kernel threads per block
+0    63000006    CUDA kernel execution
+0    63000009    CUDA kernel instantiation
+
+"""
+
+PCF_HIP = """EVENT_TYPE
+0    63500000    HIP library call
+0    63500011    HIP Kernel blocks per grid
+0    63500012    HIP Kernel threads per block
+0    63500009    HIP kernel instantiation
+0    63500006    HIP kernel execution
+
+"""
+
+PCF_OLD = """EVENT_TYPE
+0   63000000    CUDA library call
+0    63000006    CUDA kernel
+
+"""
+
+KERNEL = 'void k [void k<&(PdV_kernel(int))>]'
+
+
+def table(rows, columns):
+    text = '\t' + '\t'.join(columns) + '\t\n'
+    for label, values in rows:
+        text += label + '\t' + '\t'.join(str(v) for v in values) + '\t\n'
+    return text + '\n' + 'Total\t' + '\t'.join('0' for _ in columns) + '\n'
+
+
+class ExtraeGpuTest(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def write(self, name, text):
+        path = os.path.join(self.dir.name, name)
+        with open(path, 'w') as out:
+            out.write(text)
+        return path
+
+    def test_codes_from_pcf_labels(self):
+        self.assertEqual(
+            extraegpu.resolve_codes(self.write('a.pcf', PCF_513)),
+            {'calls': 63000000, 'kernel': 63000006, 'grid': 63000011,
+             'block': 63000012})
+        self.assertEqual(
+            extraegpu.resolve_codes(self.write('h.pcf', PCF_HIP)),
+            {'calls': 63500000, 'kernel': 63500006, 'grid': 63500011,
+             'block': 63500012})
+        self.assertEqual(
+            extraegpu.resolve_codes(self.write('o.pcf', PCF_OLD)),
+            {'calls': 63000000, 'kernel': 63000006, 'grid': None,
+             'block': None})
+
+    def test_cfgs_with_trace_codes(self):
+        codes = extraegpu.resolve_codes(self.write('h.pcf', PCF_HIP))
+        runs = extraegpu.prepare_cfgs(os.path.join(self.dir.name, 'h'),
+                                      codes, with_mpi=False)
+        self.assertNotIn('mpi_calls_time', runs)
+        with open(runs['kernel_grid_max'][0]) as cfg:
+            text = cfg.read()
+        self.assertIn('evt_type 1 63500006', text)
+        self.assertIn('evt_type 1 63500011', text)
+        # Without grid and block events, only the kernel time and count.
+        codes = extraegpu.resolve_codes(self.write('o.pcf', PCF_OLD))
+        runs = extraegpu.prepare_cfgs(os.path.join(self.dir.name, 'o'),
+                                      codes, with_mpi=True)
+        self.assertIn('mpi_calls_time', runs)
+        self.assertIn('kernel_time', runs)
+        self.assertNotIn('kernel_grid_min', runs)
+
+    def test_short_kernel_names(self):
+        self.assertEqual(extraegpu.short_kernel_name(KERNEL), 'PdV_kernel')
+        self.assertEqual(
+            extraegpu.short_kernel_name('void lulesh_kernel(int, double*)'),
+            'lulesh_kernel')
+        # Older Extrae abbreviates the label: the full name is in brackets.
+        self.assertEqual(
+            extraegpu.short_kernel_name(
+                'CalcVolu..el<true> [CalcVolumeForceForElems_kernel<true>]'),
+            'CalcVolumeForceForElems_kernel<true>')
+
+    def test_kernels_added_over_streams(self):
+        # Same stream label in both processes (older Extrae .row files):
+        # the rows of the tables are matched by position. The kernel event
+        # on the Host rows (older Extrae) is not counted.
+        labels = ['THREAD 1.1.1', 'CUDA-D1.S1', 'THREAD 1.2.1', 'CUDA-D1.S1']
+        columns = [KERNEL, 'b']
+
+        def stats_table(name, values):
+            return self.write(name, table(list(zip(labels, values)), columns))
+
+        stats = {
+            'kernel_time': stats_table('t', [[500, 0], [3000, 1000], [0, 0],
+                                             [1000, 0]]),
+            'kernel_count': stats_table('c', [[2, 0], [2, 1], [0, 0],
+                                              [2, 0]]),
+            'kernel_grid_min': stats_table('gn', [[0, 0], [256, 31], [0, 0],
+                                                  [128, 0]]),
+            'kernel_grid_max': stats_table('gx', [[0, 0], [256, 31], [0, 0],
+                                                  [128, 0]]),
+        }
+        kernels = extraegpu.parse_kernels(stats)
+        self.assertEqual([k['short'] for k in kernels], ['PdV_kernel', 'b'])
+        self.assertAlmostEqual(kernels[0]['time_us'], 4.0)
+        self.assertEqual(kernels[0]['launches'], 4.0)
+        self.assertEqual((kernels[0]['grid_min'], kernels[0]['grid_max']),
+                         (128.0, 256.0))
+        self.assertIsNone(kernels[0]['block_min'])
+
+    def test_host_split_with_mpi(self):
+        calls = ['cudaLaunch', 'cudaDeviceSynchronize']
+        stats = {
+            'gpu_calls_time': self.write('g', table(
+                [('THREAD 1.1.1', [1000, 4000]), ('GPU-D1.S1', [0, 0])],
+                calls)),
+            'gpu_calls_count': self.write('gc', table(
+                [('THREAD 1.1.1', [10, 2]), ('GPU-D1.S1', [0, 0])], calls)),
+            'mpi_calls_time': self.write('m', table(
+                [('THREAD 1.1.1', [2000])], ['MPI_Waitall'])),
+            'mpi_calls_count': self.write('mc', table(
+                [('THREAD 1.1.1', [4])], ['MPI_Waitall'])),
+        }
+        raw = extraegpu.host_split(stats, with_mpi=True)
+        self.assertEqual(raw['host_calls_units'], 1)
+        self.assertAlmostEqual(raw['host_calls_launch'], 1.0)
+        self.assertAlmostEqual(raw['host_calls_sync'], 4.0)
+        self.assertAlmostEqual(raw['host_calls_mpi'], 2.0)
+        self.assertEqual(raw['host_calls_by_name']['MPI_Waitall'],
+                         {'time_us': 2.0, 'count': 4.0})
+        self.assertEqual(gpuassessment.classify_cuda_call('MPI_Waitall'),
+                         'mpi')
+        self.assertNotIn('host_calls_mpi',
+                         extraegpu.host_split(stats, with_mpi=False))
+
+    def test_kernel_launch_config_and_report(self):
+        raw = {'extrae_kernels': {'t': [
+            {'name': KERNEL, 'short': 'PdV_kernel', 'time_us': 300.0,
+             'launches': 3.0, 'grid_min': 115200.0, 'grid_max': 115200.0,
+             'block_min': 256.0, 'block_max': 256.0},
+            {'name': KERNEL + '2', 'short': 'PdV_kernel', 'time_us': 100.0,
+             'launches': 1.0, 'grid_min': 31.0, 'grid_max': 64.0,
+             'block_min': 256.0, 'block_max': 256.0}]}}
+        rows = gpuassessment.create_kernel_launch_config(raw, ['t'])
+        self.assertEqual([r['display'] for r in rows],
+                         ['PdV_kernel #1', 'PdV_kernel #2'])
+        self.assertAlmostEqual(rows[0]['traces']['t']['pct'], 75.0)
+        self.assertAlmostEqual(rows[0]['traces']['t']['mean_us'], 100.0)
+        html_text = interactiveplots._build_kernel_config_html(
+            rows, ['t'], ['T'])
+        self.assertIn('115,200', html_text)
+        self.assertIn('31–64', html_text)
+        # The Extrae view: kernel launch configuration, no nsys2prv cards.
+        metrics = {'kernel_launch_config': rows}
+        self.assertTrue(interactiveplots._has_complementary_metrics(
+            metrics, ['t'], {'t': 'Detailed+MPI+CUDA'}))
+        cards, _keys = interactiveplots._build_complementary_cards(
+            metrics, ['t'], ['T'], 'device-hwc')
+        self.assertTrue(cards['kernel_config'])
+        self.assertFalse(cards['characterization'])
+        self.assertFalse(interactiveplots._has_complementary_metrics(
+            {}, ['t'], {'t': 'Detailed+MPI+CUDA'}))
+
+
+if __name__ == '__main__':
+    unittest.main()

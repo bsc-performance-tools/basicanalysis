@@ -2804,6 +2804,77 @@ metrics:
     sources:
       - basicanalysis_gpu_assessment
 
+  host_time_outside_calls:
+    name: Host Time Outside MPI and GPU Calls
+    short_name: Outside MPI and GPU
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Fraction of total Host time outside recorded MPI calls and CUDA or HIP
+      library calls.
+    formula:
+      text: Outside = 1 - (T_MPI + sum(T_calls,g)) / (H x T)
+      latex: \mathrm{Outside} = 1 - \frac{T_{MPI} + \sum_{g} T_{calls,g}}{H \cdot T}
+      variables:
+        T_MPI: >-
+          Time spent in MPI calls, summed across all Host units.
+        T_calls,g: >-
+          Time spent in CUDA or HIP library calls belonging to group g (launch,
+          synchronization, memory, graph management, or other), summed across
+          all Host units.
+        H: >-
+          Number of Host units (the main thread of each process).
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        In Extrae traces, Host computation and the activity of other runtimes
+        (for example I/O) between MPI and GPU calls.
+      low: >-
+        Most Host time is spent in MPI or GPU calls; inspect the dominant parts.
+      high: >-
+        Most Host time is outside MPI and GPU calls; if Device Orchestration
+        Efficiency is low, inspect Host activity between launches.
+    next_steps:
+      - Inspect the Host time split and the call breakdown.
+      - Use Paraver to relate Host activity to Device idle periods.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  host_time_mpi:
+    name: Host Time in MPI Calls
+    short_name: MPI
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Fraction of total Host time in MPI calls.
+    formula:
+      text: MPI = T_MPI / (H x T)
+      latex: \mathrm{MPI} = \frac{T_{MPI}}{H \cdot T}
+      variables:
+        T_MPI: >-
+          Time spent in MPI calls, summed across all Host units.
+        H: >-
+          Number of Host units (the main thread of each process).
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        Host time in communication and in waiting for other processes.
+      low: >-
+        Little Host time in MPI.
+      high: >-
+        Much Host time in MPI; possible load imbalance or communication cost.
+    next_steps:
+      - Inspect the MPI calls of the call breakdown.
+      - Compare MPI Load Balance and MPI Communication Efficiency.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
   host_time_launch:
     name: Host Time in Kernel Launch Calls
     short_name: Launch

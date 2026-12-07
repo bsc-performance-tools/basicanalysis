@@ -900,6 +900,9 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("dev_hwc_gpc_clock", "GPC Clock"),
         ])],
     }),
+    ("kernel_config", {
+        "title": "Kernel Launch Configuration",
+    }),
     ("activity", {
         "title": "Compute and Memory Intensity",
         "table_label": "Activity of the GPU units (%)",
@@ -2883,6 +2886,36 @@ def _build_device_hwc_patterns_html(printable=False):
     """.replace("{open}", " open" if printable else "")
 
 
+def _build_extrae_complementary_guidance_html():
+    """How to read the Complementary Metrics view of Extrae GPU traces."""
+
+    return """
+    <details
+        class="analysis-guide-note"
+        aria-label="How to read the Complementary Metrics view"
+    >
+        <summary>How to read this view</summary>
+        <p>
+            These metrics complement the Heterogeneous Model; they are not
+            factors of it.
+        </p>
+        <ol>
+            <li>
+                <strong>Kernel Launch Configuration</strong>: the kernels
+                with the most kernel time, how often and how long they run,
+                and their grid and block sizes.
+            </li>
+            <li>
+                <strong>Where the Host Time Goes</strong>: the time of the
+                Host units in MPI calls, in each group of GPU library calls
+                and outside them, with the call breakdown.
+            </li>
+        </ol>
+    """ + _build_metric_interaction_hint_html() + """
+    </details>
+    """
+
+
 def _build_device_hwc_guidance_html():
     """Explain how to read the Complementary Metrics view."""
 
@@ -2951,6 +2984,9 @@ def _build_device_hwc_guidance_html():
 # colours, near-black on the light ones.
 HOST_CALLS_BAR = OrderedDict([
     ("host_time_framework", ("Outside CUDA", "#257de0", "#ffffff")),
+    ("host_time_outside_calls", ("Outside MPI and GPU calls", "#257de0",
+                                 "#ffffff")),
+    ("host_time_mpi", ("MPI", "#9b2c5e", "#ffffff")),
     ("host_time_launch", ("Launch", "#f47230", "#1a1a1a")),
     ("host_time_sync", ("Sync", "#00b894", "#1a1a1a")),
     ("host_time_memory", ("Memory", "#f2a600", "#1a1a1a")),
@@ -3031,7 +3067,8 @@ CALL_BREAKDOWN_ROWS = 15
 
 
 def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
-                               printable=False, paraver_views=None):
+                               printable=False, paraver_views=None,
+                               extrae=False):
     """Expandable table of the CUDA calls of the Host units with the largest
     share of the Host time: per execution, % of the Host time, number of
     calls and mean duration. paraver_views = {trace: (prv, cfg)} adds a
@@ -3046,7 +3083,8 @@ def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
                      for entry in row["traces"].values())
     per_trace = 3 if has_counts else 1
 
-    head1 = ["<th rowspan='2' class='metric-column-header'>CUDA call</th>",
+    head1 = ["<th rowspan='2' class='metric-column-header'>{}</th>".format(
+                 "Call" if extrae else "CUDA call"),
              "<th rowspan='2'>Group</th>"]
     head2 = []
     for label in trace_labels:
@@ -3097,6 +3135,14 @@ def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
         "All the calls are in <code>host_cuda_call_breakdown.csv</code>."
         ).format(
             "; {} more calls are not listed".format(more) if more > 0 else "")
+    if extrae:
+        note = (
+            "MPI and GPU library calls of the Host units with the largest "
+            "share of the Host time (H \u00d7 T){}. Many short calls point to "
+            "launch or API overhead; few long ones, to waiting "
+            "(synchronization, MPI) or transfers. All the calls are in "
+            "<code>host_cuda_call_breakdown.csv</code>.").format(
+            "; {} more calls are not listed".format(more) if more > 0 else "")
 
     buttons = []
     for trace, label in zip(trace_list, trace_labels):
@@ -3114,7 +3160,7 @@ def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
 
     return (
         "<details class='cm-call-breakdown'{open}>"
-        "<summary>CUDA call breakdown ({shown} of {total} calls)</summary>"
+        "<summary>{what} breakdown ({shown} of {total} calls)</summary>"
         "<p class='trace-header-note'>{note}</p>"
         "<div class='metric-table-card gpu-assessment-card' "
         "data-export-name='complementary-call-breakdown'>"
@@ -3124,9 +3170,96 @@ def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
         "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
         "<tbody>{body}</tbody></table></div></div></details>").format(
             open=" open" if printable else "",
+            what="Call" if extrae else "CUDA call",
             shown=len(rows), total=len(breakdown), note=note,
             head1="".join(head1), head2="".join(head2),
             body="".join(body))
+
+
+# Kernels listed in the Kernel Launch Configuration of the report (all of
+# them are in kernel_launch_config.csv).
+KERNEL_CONFIG_ROWS = 15
+
+
+def _kernel_size_text(low, high):
+    if low is None or high is None:
+        return "Non-Avail"
+    if low == high:
+        return "{0:,.0f}".format(low)
+    return "{0:,.0f}\u2013{1:,.0f}".format(low, high)
+
+
+def _build_kernel_config_html(kernels, trace_list, trace_labels,
+                              printable=False):
+    """Kernel Launch Configuration (Extrae GPU traces): the kernels with the
+    largest share of the kernel time and, per execution, % of the kernel
+    time, launches, mean duration, grid (blocks per grid) and block (threads
+    per block). Returns "" without kernels."""
+
+    if not kernels:
+        return ""
+    rows = kernels[:KERNEL_CONFIG_ROWS]
+    head1 = ["<th rowspan='2' class='metric-column-header'>Kernel</th>"]
+    head2 = []
+    for label in trace_labels:
+        head1.append("<th colspan='5'>{}</th>".format(html.escape(label)))
+        head2.append("<th>% Kernel time</th><th>Launches</th>"
+                     "<th>Mean (\u00b5s)</th><th>Grid (blocks)</th>"
+                     "<th>Block (threads)</th>")
+    body = []
+    for row in rows:
+        cells = ["<td style='text-align:left;white-space:nowrap' "
+                 "title='{}'><code>{}</code>"
+                 "</td>".format(html.escape(row["kernel"], quote=True),
+                                html.escape(row["display"]))]
+        for trace in trace_list:
+            entry = row["traces"].get(trace)
+            if entry is None:
+                cells.append("<td colspan='5'>\u2013</td>")
+                continue
+            launches = entry.get("launches")
+            mean = entry.get("mean_us")
+            cells.append("<td>{0:.2f}%</td>".format(entry["pct"]))
+            cells.append("<td>{}</td>".format(
+                "{0:,.0f}".format(launches) if launches is not None
+                else "Non-Avail"))
+            cells.append("<td>{}</td>".format(
+                "{0:,.1f}".format(mean) if mean is not None
+                else "Non-Avail"))
+            cells.append("<td>{}</td>".format(_kernel_size_text(
+                entry.get("grid_min"), entry.get("grid_max"))))
+            cells.append("<td>{}</td>".format(_kernel_size_text(
+                entry.get("block_min"), entry.get("block_max"))))
+        body.append("<tr>" + "".join(cells) + "</tr>")
+
+    more = len(kernels) - len(rows)
+    note = (
+        "Kernels with the largest share of the kernel time{}. Grid: blocks "
+        "per grid; Block: threads per block (a range when the launches "
+        "differ). A grid with fewer blocks than the GPU has SMs leaves SMs "
+        "idle; many short launches point to launch overhead. Hover a name "
+        "for the full kernel name. All the kernels are in "
+        "<code>kernel_launch_config.csv</code>.").format(
+        "; {} more kernels are not listed".format(more) if more > 0 else "")
+    return (
+        "<p class='trace-header-note'>{note}</p>"
+        "<div class='metric-table-card gpu-assessment-card' "
+        "data-export-name='complementary-kernel-config'>"
+        "<div class='efficiency-table-wrapper'>"
+        "<table class='metric-table device-hwc-indicators "
+        "gpu-assessment-indicators cm-call-table'>"
+        "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
+        "<tbody>{body}</tbody></table></div></div>").format(
+            note=note, head1="".join(head1), head2="".join(head2),
+            body="".join(body))
+
+
+def _is_extrae_complementary(metrics_result):
+    """Whether the Complementary Metrics view is the one of Extrae GPU
+    traces (kernel launch configuration, Host time per runtime): only
+    Extrae traces have the kernel launch configuration."""
+
+    return bool(metrics_result.get("kernel_launch_config"))
 
 
 def _cm_switch_html(options):
@@ -3169,6 +3302,7 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             sources[key] = metrics_result.get("device_hwc_factors") or {}
 
     keys = []
+    extrae = _is_extrae_complementary(metrics_result)
 
     def card(name, groups, table_label, card_class=""):
         html_card = _build_grouped_indicator_card_html(
@@ -3187,12 +3321,19 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         return html_card
 
     cards = {}
+    if extrae:
+        # Extrae GPU traces: no GPU counters; for now the kernel launch
+        # configuration and the Host time split.
+        cards["kernel_config"] = _build_kernel_config_html(
+            metrics_result.get("kernel_launch_config") or [],
+            trace_list, trace_labels, printable=printable)
     spec = COMPLEMENTARY_SECTIONS["characterization"]
-    cards["characterization"] = card(
+    cards["characterization"] = "" if extrae else card(
         "characterization", spec["groups"], spec["table_label"])
 
     spec = COMPLEMENTARY_SECTIONS["activity"]
-    activity = card("activity", spec["groups"], spec["table_label"])
+    activity = "" if extrae else card(
+        "activity", spec["groups"], spec["table_label"])
     if activity and not printable:
         activity = (
             "<div class='cm-switchable' data-cm-mode='both'>"
@@ -3204,7 +3345,7 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
 
     spec = COMPLEMENTARY_SECTIONS["workload"]
     workload = ""
-    if len(trace_list) > 1:
+    if len(trace_list) > 1 and not extrae:
         ratios = card("work-ratio", spec["ratio_groups"], spec["ratio_label"],
                       card_class="cm-view-ratios")
         if printable:
@@ -3245,7 +3386,7 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             + _build_call_breakdown_html(
                 metrics_result.get("host_call_breakdown") or [],
                 trace_list, trace_labels, printable=printable,
-                paraver_views=paraver_views))
+                paraver_views=paraver_views, extrae=extrae))
     return cards, keys
 
 
@@ -3346,13 +3487,13 @@ def _complementary_evidence(numbers):
     return evidence
 
 
-def _evidence_and_sections(bodies, id_prefix):
+def _evidence_and_sections(bodies, id_prefix, evidence=True):
     """Numbered sections of the Complementary Metrics view. In the
     interactive view (id_prefix device-hwc) it also publishes the evidence
     for the Metric Details of the factors (window.complementaryEvidence)."""
 
     script = ""
-    if id_prefix == "device-hwc":
+    if id_prefix == "device-hwc" and evidence:
         evidence = _complementary_evidence(
             _complementary_section_numbers(bodies))
         if evidence:
@@ -3372,7 +3513,9 @@ def _has_complementary_metrics(metrics_result, trace_list, trace_mode=None):
     if trace_mode is not None and not any(
             is_nsys2prv_mode(trace_mode.get(trace, ""))
             for trace in trace_list):
-        return False
+        # Extrae GPU traces: their own view (kernel launch configuration,
+        # Host time per runtime).
+        return _is_extrae_complementary(metrics_result)
     if _has_device_hwc_metrics(metrics_result, trace_list):
         return True
     for name in ("device_work_factors", "kernel_pct_factors",
@@ -3617,7 +3760,9 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
     </section>
     """.format(
         info_json=info_json,
-        guidance_html=_build_device_hwc_guidance_html(),
+        guidance_html=(_build_extrae_complementary_guidance_html()
+                       if _is_extrae_complementary(metrics_result)
+                       else _build_device_hwc_guidance_html()),
         trace_header_note=trace_header_note,
         trace_column_description=html.escape(
             trace_column_description,
@@ -3641,7 +3786,8 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
                 ) + _build_device_hwc_patterns_html() + trend_html
                 if table_html else ""
             ),
-        ), id_prefix="device-hwc"),
+        ), id_prefix="device-hwc",
+            evidence=not _is_extrae_complementary(metrics_result)),
         efficiency_scale_html=(
             _build_efficiency_scale_html() if has_hwc else ""
         ),
@@ -3697,10 +3843,7 @@ def _build_printable_device_hwc_section(metrics_result, trace_list,
             <h2>{section_number} Complementary Metrics</h2>
 
             <p class="print-section-description">
-                Metrics next to the Heterogeneous Model: how the GPU
-                resources are exercised, from the GPU metrics sampled by
-                Nsight Systems, the scaling of the work, and the split of
-                the Host time.
+                {description}
             </p>
         </header>
 
@@ -3715,6 +3858,15 @@ def _build_printable_device_hwc_section(metrics_result, trace_list,
     </section>
     """.format(
         section_number=section_number,
+        description=(
+            "Metrics next to the Heterogeneous Model: the launch "
+            "configuration of the kernels and the split of the Host time "
+            "per runtime."
+            if _is_extrae_complementary(metrics_result) else
+            "Metrics next to the Heterogeneous Model: how the GPU "
+            "resources are exercised, from the GPU metrics sampled by "
+            "Nsight Systems, the scaling of the work, and the split of "
+            "the Host time."),
         scope_note_html=(
             _build_device_hwc_scope_note_html(printable=True) if has_hwc else ""
         ),
@@ -3724,7 +3876,7 @@ def _build_printable_device_hwc_section(metrics_result, trace_list,
             sm=(block(table_html)
                 + _build_device_hwc_patterns_html(printable=True)
                 if table_html else ""),
-        ), id_prefix="print-device-hwc"),
+        ), id_prefix="print-device-hwc", evidence=False),
     )
 
 

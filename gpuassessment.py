@@ -73,10 +73,13 @@ host_calls_raw_data_doc = OrderedDict(
     + [('host_calls_' + group,
         'Time of the Host units in {} CUDA calls (total, us)'.format(group))
        for group in CUDA_CALL_GROUPS]
+    + [('host_calls_mpi', 'Time of the Host units in MPI calls (total, us)')]
 )
 
 mod_host_calls_doc = OrderedDict([
     ('host_time_framework', 'Host Time Outside CUDA Calls'),
+    ('host_time_outside_calls', 'Host Time Outside MPI and GPU Calls'),
+    ('host_time_mpi', 'Host Time in MPI Calls'),
     ('host_time_launch', 'Host Time in Kernel Launch Calls'),
     ('host_time_sync', 'Host Time in Synchronization Calls'),
     ('host_time_memory', 'Host Time in CUDA Memory Calls'),
@@ -140,7 +143,10 @@ UNAVAILABLE = ('Non-Avail', 'NaN', 'N/A', None)
 
 
 def classify_cuda_call(name):
-    """Group of a CUDA call name: launch, sync, memory, graph or other."""
+    """Group of a CUDA call name: launch, sync, memory, graph or other
+    (mpi for the MPI calls of the Extrae breakdown)."""
+    if name.startswith('MPI_'):
+        return 'mpi'
     for group, pattern in CUDA_CALL_GROUP_PATTERNS:
         if pattern.search(name):
             return group
@@ -217,7 +223,9 @@ def host_call_group_times(calls_by_thread, host_threads):
     totals = OrderedDict((group, 0.0) for group in CUDA_CALL_GROUPS)
     for thread_obj in host_threads:
         for call, time_us in calls_by_thread.get(thread_obj, {}).items():
-            totals[classify_cuda_call(call)] += time_us
+            group = classify_cuda_call(call)
+            if group in totals:
+                totals[group] += time_us
     return totals
 
 
@@ -392,8 +400,16 @@ def create_host_calls_factors(raw_data, trace_list):
         host_time = units * runtime
         for group, time_us in groups.items():
             factors['host_time_' + group][trace] = 100.0 * time_us / host_time
-        factors['host_time_framework'][trace] = max(
-            0.0, 100.0 - 100.0 * sum(groups.values()) / host_time)
+        # Extrae traces with MPI: the MPI calls are a part of the split, and
+        # the rest is outside MPI and GPU calls.
+        mpi = _number(_raw(raw_data, 'host_calls_mpi', trace))
+        outside = max(0.0, 100.0 - 100.0 * (sum(groups.values())
+                                            + (mpi or 0.0)) / host_time)
+        if mpi is None:
+            factors['host_time_framework'][trace] = outside
+        else:
+            factors['host_time_mpi'][trace] = 100.0 * mpi / host_time
+            factors['host_time_outside_calls'][trace] = outside
     return factors
 
 
@@ -430,8 +446,99 @@ def create_host_call_breakdown(raw_data, trace_list):
 
 CUDA_CALL_GROUP_LABELS = OrderedDict([
     ('launch', 'Launch'), ('sync', 'Sync'), ('memory', 'Memory'),
-    ('graph', 'Graph'), ('other', 'Other calls'),
+    ('graph', 'Graph'), ('other', 'Other calls'), ('mpi', 'MPI'),
 ])
+
+
+def create_kernel_launch_config(raw_data, trace_list):
+    """Kernel launch configuration of Extrae GPU traces, for the report and
+    kernel_launch_config.csv: a list of {'kernel', 'short', 'traces':
+    {trace: {'pct', 'launches', 'mean_us', 'grid_min', 'grid_max',
+    'block_min', 'block_max'}}}, the kernels with the largest share of the
+    kernel time first. pct is in % of the kernel time of the execution."""
+    kernels = OrderedDict()
+    for trace in trace_list:
+        entries = (raw_data.get('extrae_kernels') or {}).get(trace) or []
+        total = sum(entry['time_us'] for entry in entries)
+        if not total:
+            continue
+        for entry in entries:
+            row = kernels.setdefault(entry['name'], {
+                'kernel': entry['name'], 'short': entry['short'],
+                'traces': {}})
+            launches = entry.get('launches')
+            row['traces'][trace] = {
+                'pct': 100.0 * entry['time_us'] / total,
+                'time_us': entry['time_us'],
+                'launches': launches,
+                'mean_us': (entry['time_us'] / launches
+                            if launches else None),
+                'grid_min': entry.get('grid_min'),
+                'grid_max': entry.get('grid_max'),
+                'block_min': entry.get('block_min'),
+                'block_max': entry.get('block_max'),
+            }
+    rows = sorted(
+        kernels.values(),
+        key=lambda row: -max(v['pct'] for v in row['traces'].values()))
+    # Different kernels can have the same short name (one per lambda of a
+    # C++ template): number the repeats in the order of the table.
+    seen = {}
+    repeated = {row['short'] for row in rows
+                if sum(r['short'] == row['short'] for r in rows) > 1}
+    for row in rows:
+        if row['short'] in repeated:
+            seen[row['short']] = seen.get(row['short'], 0) + 1
+            row['display'] = '{} #{}'.format(row['short'], seen[row['short']])
+        else:
+            row['display'] = row['short']
+    return rows
+
+
+def _size_text(low, high):
+    if low is None or high is None:
+        return 'Non-Avail'
+    if low == high:
+        return '{0:.0f}'.format(low)
+    return '{0:.0f}-{1:.0f}'.format(low, high)
+
+
+def print_kernel_launch_config_csv(kernels, trace_list, trace_labels):
+    """Write kernel_launch_config.csv: one row per kernel, with, per trace,
+    the % of the kernel time, launches, mean duration (us), grid (blocks per
+    grid) and block (threads per block); a range when it changes."""
+    if not kernels:
+        return
+    file_path = os.path.join(os.getcwd(), 'kernel_launch_config.csv')
+    header = ['"Kernel"', '"Full name"']
+    for label in trace_labels:
+        header += ['"{} % Kernel time"'.format(label),
+                   '"{} Launches"'.format(label),
+                   '"{} Mean duration (us)"'.format(label),
+                   '"{} Grid (blocks)"'.format(label),
+                   '"{} Block (threads)"'.format(label)]
+    with open(file_path, 'w') as output:
+        output.write(','.join(header) + '\n')
+        for row in kernels:
+            line = ['"{}"'.format(row['display'].replace('"', "'")),
+                    '"{}"'.format(row['kernel'].replace('"', "'"))]
+            for trace in trace_list:
+                entry = row['traces'].get(trace)
+                if entry is None:
+                    line += ['0.000000', '0', '', '', '']
+                    continue
+                line.append('{0:.6f}'.format(entry['pct']))
+                line.append('{0:.0f}'.format(entry['launches'])
+                            if entry['launches'] is not None else 'Non-Avail')
+                line.append('{0:.3f}'.format(entry['mean_us'])
+                            if entry['mean_us'] is not None else 'Non-Avail')
+                line.append(_size_text(entry['grid_min'], entry['grid_max']))
+                line.append(_size_text(entry['block_min'],
+                                       entry['block_max']))
+            output.write(','.join(line) + '\n')
+    print('======== Output File: Kernel Launch Configuration ========')
+    print('Kernel Launch Configuration written to {}'.format(file_path))
+    print('')
 
 
 def print_call_breakdown_csv(breakdown, trace_list, trace_labels):
@@ -548,7 +655,8 @@ def print_table(name, factors, trace_list, trace_processes, trace_tasks,
         for trace in trace_list:
             row += ' | ' + format_value(key, factors[key][trace]).rjust(width)
         print(row)
-        if key in ('dev_comp_scale_unscaled', 'host_time_framework'):
+        if key in ('dev_comp_scale_unscaled', 'host_time_framework',
+                   'host_time_outside_calls'):
             print(''.ljust(len(line), '-'))
     print(''.ljust(len(line), '='))
     print('')

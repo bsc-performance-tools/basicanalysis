@@ -1,0 +1,241 @@
+"""Complementary data of Extrae GPU traces (CUDA and HIP).
+
+Paraver cfgs in cfgs/extrae-gpu, run in the paramedir call of each trace:
+
+- gpu_calls_time / gpu_calls_count: time and number of the CUDA/HIP library
+  calls of each thread (one column per call);
+- mpi_calls_time / mpi_calls_count: the same for the MPI calls;
+- kernel_time / kernel_count: time and number of executions of each kernel
+  on each GPU stream;
+- kernel_grid_min/max, kernel_block_min/max: grid size (blocks per grid) and
+  block size (threads per block) of each kernel.
+
+The event codes change with the Extrae version (the kernel event is 63000006
+in some versions and 63000009 in others; HIP uses 63500000...), so each cfg
+is rewritten with the codes found by their label in the .pcf of the trace.
+A cfg whose event is not in the .pcf is not run.
+
+With them, rawdata.py writes for the trace:
+
+- host_calls_units / host_calls_<group> / host_calls_mpi / host_calls_by_name:
+  the Host time split of the Complementary Metrics view (as nsys2prv, plus
+  MPI);
+- extrae_kernels: one entry per kernel (time, launches, grid, block).
+"""
+
+import os
+import re
+from collections import OrderedDict
+
+from nsys2prvevents import parse_pcf_event_types, rewrite_cfg
+from gpuassessment import (host_call_group_times, host_calls_by_name,
+                           parse_cuda_calls_by_name, NS_PER_US)
+
+CFG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       'cfgs', 'extrae-gpu')
+
+# Reference codes written in the cfgs, and the .pcf labels that give the
+# code of the trace (first match in .pcf order).
+REFERENCE_CODES = OrderedDict([
+    ('calls', 63000000),
+    ('kernel', 63000006),
+    ('grid', 63000011),
+    ('block', 63000012),
+])
+LABEL_PATTERNS = {
+    'calls': re.compile(r'^(CUDA|HIP) library call$', re.IGNORECASE),
+    'kernel': re.compile(r'^(CUDA|HIP) kernel( execution)?$', re.IGNORECASE),
+    'grid': re.compile(r'kernel blocks per grid$', re.IGNORECASE),
+    'block': re.compile(r'kernel threads per block$', re.IGNORECASE),
+}
+
+# cfg name: events it needs (MPI codes are the same in all versions).
+CFGS = OrderedDict([
+    ('gpu_calls_time', ('calls',)),
+    ('gpu_calls_count', ('calls',)),
+    ('mpi_calls_time', ()),
+    ('mpi_calls_count', ()),
+    ('kernel_time', ('kernel',)),
+    ('kernel_count', ('kernel',)),
+    ('kernel_grid_min', ('kernel', 'grid')),
+    ('kernel_grid_max', ('kernel', 'grid')),
+    ('kernel_block_min', ('kernel', 'block')),
+    ('kernel_block_max', ('kernel', 'block')),
+])
+MPI_CFGS = ('mpi_calls_time', 'mpi_calls_count')
+
+
+def resolve_codes(pcf_path):
+    """{name: code in the trace or None} for REFERENCE_CODES, from the
+    labels of the .pcf."""
+    codes = {name: None for name in REFERENCE_CODES}
+    for code, label in parse_pcf_event_types(pcf_path):
+        for name, pattern in LABEL_PATTERNS.items():
+            if codes[name] is None and pattern.search(label.strip()):
+                codes[name] = code
+    return codes
+
+
+def prepare_cfgs(trace_name, codes, with_mpi):
+    """Write the cfgs of the trace (event codes of its .pcf) as
+    <trace_name>.extrae_<cfg>.cfg. Returns {cfg name: (cfg path, stats
+    path)} of the cfgs to run."""
+    runs = OrderedDict()
+    mapping = {REFERENCE_CODES[name]: code
+               for name, code in codes.items() if code is not None}
+    for name, needs in CFGS.items():
+        if name in MPI_CFGS and not with_mpi:
+            continue
+        if any(codes.get(event) is None for event in needs):
+            continue
+        with open(os.path.join(CFG_DIR, name + '.cfg')) as cfg_file:
+            text = rewrite_cfg(cfg_file.read(), mapping)
+        cfg_path = trace_name + '.extrae_' + name + '.cfg'
+        with open(cfg_path, 'w') as out:
+            out.write(text)
+        runs[name] = (cfg_path, trace_name + '.extrae_' + name + '.stats.csv')
+    return runs
+
+
+def _read_table(path):
+    """Rows of a paramedir 2D table: (header columns, [(row label,
+    fields)]), without the summary rows (Total, Average...)."""
+    if not path or not os.path.exists(path):
+        return [], []
+    with open(path, errors='replace') as stats_file:
+        header = stats_file.readline().rstrip('\n').split('\t')
+        rows = []
+        for raw_line in stats_file:
+            fields = raw_line.rstrip('\n').split('\t')
+            if not fields[0].strip():
+                break
+            rows.append((fields[0].strip(), fields[1:]))
+    return [column.strip() for column in header[1:]], rows
+
+
+def _number(text):
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def is_host_row(label):
+    """Host thread of a process: THREAD a.t.1 (the GPU streams are GPU-D...
+    rows, or other THREAD rows without a .row file)."""
+    return bool(re.match(r'^THREAD \d+\.\d+\.1$', label))
+
+
+def host_rows(stats_path):
+    """Labels of the Host rows of a 2D table."""
+    _header, rows = _read_table(stats_path)
+    return [label for label, _fields in rows if is_host_row(label)]
+
+
+# Longest short name with its template arguments (SendPlane<4>).
+SHORT_NAME_MAX = 40
+
+
+def short_kernel_name(name):
+    """Short name of a kernel label of the .pcf. Paraver labels are
+    'abbreviated [full name]' (older Extrae abbreviates with '..'), so the
+    short name comes from the full name: the lambda of the &(name(...))
+    pattern of C++ templates (CloverLeaf), or the name without 'void ' and
+    the parameters, and without the template arguments when long."""
+    full = name
+    match = re.search(r'\[(.*)\]\s*$', name)
+    if match:
+        full = match.group(1)
+    match = re.search(r'&\(?(\w+)\(', full)
+    if match:
+        return match.group(1)
+    short = re.sub(r'^void\s+', '', full.strip()).split('(')[0].strip()
+    if len(short) > SHORT_NAME_MAX:
+        short = short.split('<')[0].strip()
+    return short or name
+
+
+def parse_kernels(stats):
+    """Kernels of the GPU streams: list of {'name', 'short', 'time_us',
+    'launches', 'grid_min', 'grid_max', 'block_min', 'block_max'} (None when
+    not in the trace), added over the streams, largest time first.
+
+    stats: {cfg name: stats path} (kernel_time, kernel_count,
+    kernel_grid_min/max, kernel_block_min/max)."""
+    header, time_rows = _read_table(stats.get('kernel_time'))
+    if not header:
+        return []
+    # The rows are matched by position: all the tables have the threads in
+    # the same order, and the labels of the streams can repeat (CUDA-D1.S1
+    # in every process with older Extrae versions).
+    tables = {}
+    for name in ('kernel_count', 'kernel_grid_min', 'kernel_grid_max',
+                 'kernel_block_min', 'kernel_block_max'):
+        table_header, rows = _read_table(stats.get(name))
+        if len(rows) == len(time_rows):
+            tables[name] = (table_header, rows)
+
+    kernels = OrderedDict()
+    for position, (row_label, fields) in enumerate(time_rows):
+        if is_host_row(row_label):
+            continue
+        for column, (kernel, text) in enumerate(zip(header, fields)):
+            time_ns = _number(text)
+            if not kernel or not time_ns:
+                continue
+            entry = kernels.setdefault(kernel, {
+                'name': kernel, 'short': short_kernel_name(kernel),
+                'time_us': 0.0, 'launches': None, 'grid_min': None,
+                'grid_max': None, 'block_min': None, 'block_max': None})
+            entry['time_us'] += time_ns / NS_PER_US
+            for name, (table_header, table) in tables.items():
+                if kernel not in table_header:
+                    continue
+                index = table_header.index(kernel)
+                row_fields = table[position][1]
+                value = _number(row_fields[index]) \
+                    if index < len(row_fields) else None
+                if value is None:
+                    continue
+                if name == 'kernel_count':
+                    entry['launches'] = (entry['launches'] or 0.0) + value
+                else:
+                    key = name[len('kernel_'):]
+                    old = entry[key]
+                    if old is None:
+                        entry[key] = value
+                    elif key.endswith('_min'):
+                        entry[key] = min(old, value)
+                    else:
+                        entry[key] = max(old, value)
+    return sorted(kernels.values(), key=lambda entry: -entry['time_us'])
+
+
+def host_split(stats, with_mpi):
+    """Host time split of the Host rows (THREAD a.t.1): raw data
+    {'host_calls_units', 'host_calls_<group>', 'host_calls_mpi',
+    'host_calls_by_name'}; {} without the GPU call tables."""
+    if not stats.get('gpu_calls_time') or not os.path.exists(
+            stats['gpu_calls_time']):
+        return {}
+    hosts = host_rows(stats['gpu_calls_time'])
+    if not hosts:
+        return {}
+    labels = []  # rows matched by their label
+    calls = parse_cuda_calls_by_name(stats['gpu_calls_time'], labels)
+    counts = parse_cuda_calls_by_name(stats.get('gpu_calls_count'), labels,
+                                      scale=1.0)
+    raw = {'host_calls_units': len(hosts)}
+    for group, time_us in host_call_group_times(calls, hosts).items():
+        raw['host_calls_' + group] = time_us
+    by_name = host_calls_by_name(calls, counts, hosts)
+    if with_mpi:
+        mpi_calls = parse_cuda_calls_by_name(stats.get('mpi_calls_time'),
+                                             labels)
+        mpi_counts = parse_cuda_calls_by_name(stats.get('mpi_calls_count'),
+                                              labels, scale=1.0)
+        raw['host_calls_mpi'] = sum(
+            sum(mpi_calls.get(host, {}).values()) for host in hosts)
+        by_name.update(host_calls_by_name(mpi_calls, mpi_counts, hosts))
+    raw['host_calls_by_name'] = by_name
+    return raw

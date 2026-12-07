@@ -105,7 +105,7 @@ def _raw(traces):
     keys = ('count_devices', 'useful_device', 'hwc_tensor_active_int',
             'hwc_dram_read_unweighted_int', 'hwc_dram_write_unweighted_int',
             'hwc_sm_issue_int', 'runtime', 'host_calls_units') + tuple(
-                'host_calls_' + g for g in gpuassessment.CUDA_CALL_GROUPS)
+                'host_calls_' + g for g in gpuassessment.CUDA_CALL_GROUPS) + ('host_calls_mpi',)
     raw = {key: {} for key in keys}
     for trace, values in traces.items():
         for key in keys:
@@ -286,8 +286,26 @@ class HostCallsTest(unittest.TestCase):
         self.assertAlmostEqual(factors['host_time_sync']['t'], 5.0)
         self.assertAlmostEqual(factors['host_time_framework']['t'], 80.0)
         self.assertAlmostEqual(
-            sum(factors[k]['t'] for k in gpuassessment.mod_host_calls_doc), 100.0)
+            sum(factors[k]['t'] for k in gpuassessment.mod_host_calls_doc
+                if factors[k]['t'] != 'Non-Avail'), 100.0)
+        self.assertEqual(factors['host_time_mpi']['t'], 'Non-Avail')
+        self.assertEqual(factors['host_time_outside_calls']['t'], 'Non-Avail')
         self.assertTrue(has_metrics(factors, ['t']))
+
+    def test_extrae_split_with_mpi(self):
+        # Extrae MPI+CUDA: the MPI calls are a part of the split, and the
+        # rest is outside MPI and GPU calls (not outside CUDA calls).
+        raw = _raw({'t': {'runtime': 1000.0, 'host_calls_units': 2,
+                          'host_calls_launch': 200.0, 'host_calls_sync': 100.0,
+                          'host_calls_memory': 50.0, 'host_calls_graph': 0.0,
+                          'host_calls_other': 50.0, 'host_calls_mpi': 300.0}})
+        factors = create_host_calls_factors(raw, ['t'])
+        self.assertAlmostEqual(factors['host_time_mpi']['t'], 15.0)
+        self.assertAlmostEqual(factors['host_time_outside_calls']['t'], 65.0)
+        self.assertEqual(factors['host_time_framework']['t'], 'Non-Avail')
+        self.assertAlmostEqual(
+            sum(factors[k]['t'] for k in gpuassessment.mod_host_calls_doc
+                if factors[k]['t'] != 'Non-Avail'), 100.0)
 
     def test_traces_without_split(self):
         raw = _raw({'extrae': {'runtime': 1000.0}})
