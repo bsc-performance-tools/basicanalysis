@@ -2071,6 +2071,154 @@ metrics:
     sources:
       - basicanalysis_gpu_hwc
 
+  dev_transfer_time:
+    name: Transfer Time Outside Kernels
+    short_name: Transfers outside kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Time the devices spend in memory transfers while no kernel runs, added over the devices, in seconds.
+    formula:
+      text: Transfers outside kernels = B - G
+      latex: T_{xfer} = B - G
+      variables:
+        B: >-
+          Per device, the time with at least one stream running a kernel or a memory transfer, added over the devices.
+        G: >-
+          Kernel Time: per device, the time with at least one stream running a kernel, added over the devices.
+    interpretation:
+      reading: >-
+        In Extrae traces, from the Running and Memory transfer states of the GPU streams. Transfers that overlap kernels are not counted.
+      low: >-
+        Transfers are short or overlap kernels.
+      high: >-
+        Transfers take device time on their own; they may delay kernels.
+    next_steps:
+      - Inspect the memory calls of the call breakdown.
+      - Consider fewer, larger or asynchronous transfers overlapped with kernels.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_gpu_busy:
+    name: GPU Busy
+    short_name: GPU busy
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Fraction of the execution in which the devices run kernels or memory transfers.
+    formula:
+      text: GPU Busy = B / (D x T)
+      latex: \mathrm{GPU~Busy} = \frac{B}{D \cdot T}
+      variables:
+        B: >-
+          Per device, the time with at least one stream running a kernel or a memory transfer, added over the devices.
+        D: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        In Extrae traces, from the states of the GPU streams. Without transfers outside kernels it equals the kernel time over D x T.
+      low: >-
+        The devices are idle most of the execution; inspect the Host time.
+      high: >-
+        The devices are busy most of the execution.
+    next_steps:
+      - Compare with Device Orchestration Efficiency.
+      - Inspect where the Host time goes while the devices are idle.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_launches:
+    name: Kernel Launches
+    short_name: Launches
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Number of kernel executions on all the GPU streams.
+    formula:
+      text: Launches = sum over streams and kernels of the executions
+      latex: L = \sum_{s,k} L_{s,k}
+      variables:
+        L_s,k: >-
+          Executions of kernel k on stream s.
+    interpretation:
+      reading: >-
+        Context for the mean kernel duration: many launches of short kernels add launch overhead.
+      low: >-
+        Few kernel executions.
+      high: >-
+        Many kernel executions; check their duration.
+    next_steps:
+      - Inspect the Kernel Launch Configuration.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_mean:
+    name: Mean Kernel Duration
+    short_name: Mean kernel
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean duration of a kernel execution, in microseconds.
+    formula:
+      text: Mean kernel duration = sum over streams of the kernel time / Launches
+      latex: \bar{t}_k = \frac{\sum_s G_s}{L}
+      variables:
+        G_s: >-
+          Time of stream s running kernels.
+        L: >-
+          Kernel Launches.
+    interpretation:
+      reading: >-
+        Kernels of a few microseconds are close to the launch cost; their Host launch time can exceed their device time.
+      low: >-
+        Short kernels; launch overhead may dominate.
+      high: >-
+        Long kernels; launch overhead is small.
+    next_steps:
+      - Inspect the launch calls of the call breakdown.
+      - Consider kernel fusion or CUDA graphs for many short kernels.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_concurrency:
+    name: Kernel Concurrency
+    short_name: Concurrency
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean number of streams running kernels at the same time, while some kernel runs.
+    formula:
+      text: Concurrency = sum over streams of the kernel time / G
+      latex: C = \frac{\sum_s G_s}{G}
+      variables:
+        G_s: >-
+          Time of stream s running kernels.
+        G: >-
+          Kernel Time: per device, the time with at least one stream running a kernel, added over the devices.
+    interpretation:
+      reading: >-
+        Above 1, kernels of several streams (or processes sharing a device) overlap.
+      low: >-
+        Kernels run one after the other.
+      high: >-
+        Kernels of several streams overlap on the devices.
+    next_steps:
+      - Check the streams per device in the trace.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
   dev_kernel_time:
     name: Kernel Time
     short_name: Kernel time

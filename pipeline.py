@@ -181,6 +181,8 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
                 raw_data, trace_list),
             "kernel_launch_config": gpuassessment.create_kernel_launch_config(
                 raw_data, trace_list),
+            "gpu_usage_factors": gpuassessment.create_gpu_usage_factors(
+                raw_data, trace_list),
             "scaling_info": scaling_info,
         }, trace_list, trace_mode, cmdl_args)
 
@@ -383,7 +385,8 @@ def generate_reports(metrics_result, analysis_result, trace_list, trace_processe
 
             # GPU assessment metrics: Scaling work, percentages over kernel
             # time and Host time split (Complementary Metrics view).
-            for name in ('device_work', 'kernel_pct', 'host_calls'):
+            for name in ('gpu_usage', 'device_work', 'kernel_pct',
+                         'host_calls'):
                 factors = metrics_result.get(name + "_factors")
                 if gpuassessment.has_metrics(factors, trace_list):
                     for printer in (gpuassessment.print_table,

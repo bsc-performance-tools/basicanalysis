@@ -186,5 +186,26 @@ class ExtraeGpuTest(unittest.TestCase):
             {}, ['t'], {'t': 'Detailed+MPI+CUDA'}))
 
 
+    def test_gpu_usage(self):
+        # 2 devices, 10 s: kernels 8 s (union per device, added), kernels or
+        # transfers 10 s; kernel time on the streams 12 s in 6 launches.
+        raw = {'count_devices': {'t': 2.0}, 'runtime': {'t': 10.0e6},
+               'useful_device': {'t': 8.0e6},
+               'useful_memtransf_device': {'t': 10.0e6},
+               'extrae_kernels': {'t': [
+                   {'time_us': 9.0e6, 'launches': 4.0},
+                   {'time_us': 3.0e6, 'launches': 2.0}]}}
+        factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])
+        self.assertAlmostEqual(factors['dev_transfer_time']['t'], 2.0)
+        self.assertAlmostEqual(factors['dev_gpu_busy']['t'], 50.0)
+        self.assertEqual(factors['dev_kernel_launches']['t'], 6.0)
+        self.assertAlmostEqual(factors['dev_kernel_mean']['t'], 2.0e6)
+        self.assertAlmostEqual(factors['dev_kernel_concurrency']['t'], 1.5)
+        # Not for traces without the kernel table (nsys2prv).
+        raw['extrae_kernels'] = {}
+        factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])
+        self.assertEqual(factors['dev_gpu_busy']['t'], 'Non-Avail')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -87,6 +87,17 @@ mod_host_calls_doc = OrderedDict([
     ('host_time_other', 'Host Time in Other CUDA Calls'),
 ])
 
+# GPU usage of Extrae GPU traces (Complementary Metrics, section GPU Usage
+# Over the Execution), from the Running and Memory transfer states of the
+# GPU streams and the kernel table (extrae_kernels).
+mod_gpu_usage_doc = OrderedDict([
+    ('dev_transfer_time', 'Transfer Time Outside Kernels (s)'),
+    ('dev_gpu_busy', 'GPU Busy'),
+    ('dev_kernel_launches', 'Kernel Launches'),
+    ('dev_kernel_mean', 'Mean Kernel Duration (us)'),
+    ('dev_kernel_concurrency', 'Kernel Concurrency'),
+])
+
 mod_device_work_doc = OrderedDict([
     ('dev_kernel_time', 'Kernel Time (s)'),
     ('dev_comp_scale_unscaled', 'Device Computation Scalability (unscaled)'),
@@ -450,6 +461,42 @@ CUDA_CALL_GROUP_LABELS = OrderedDict([
 ])
 
 
+def create_gpu_usage_factors(raw_data, trace_list):
+    """GPU usage of Extrae GPU traces: {metric key: {trace: value}}.
+
+    useful_device and useful_memtransf_device are, added over the devices,
+    the union of the kernel (Running) intervals of the streams of a device,
+    without and with the memory transfers (us). The kernel table gives the
+    kernel time added over the streams and the launches."""
+    factors = OrderedDict(
+        (key, {trace: 'Non-Avail' for trace in trace_list})
+        for key in mod_gpu_usage_doc
+    )
+    for trace in trace_list:
+        kernels = (raw_data.get('extrae_kernels') or {}).get(trace) or []
+        if not kernels:
+            continue
+        devices = _number(_raw(raw_data, 'count_devices', trace))
+        runtime = _number(_raw(raw_data, 'runtime', trace))
+        busy_kernel = _number(_raw(raw_data, 'useful_device', trace))
+        busy = _number(_raw(raw_data, 'useful_memtransf_device', trace))
+        stream_time = sum(entry['time_us'] for entry in kernels)
+        launches = [entry.get('launches') for entry in kernels]
+        if busy is not None and busy_kernel is not None:
+            factors['dev_transfer_time'][trace] = max(
+                0.0, busy - busy_kernel) / 1.0e6
+            if devices and runtime:
+                factors['dev_gpu_busy'][trace] = (
+                    100.0 * busy / (devices * runtime))
+        if busy_kernel:
+            factors['dev_kernel_concurrency'][trace] = (
+                stream_time / busy_kernel)
+        if all(count is not None for count in launches) and sum(launches):
+            factors['dev_kernel_launches'][trace] = sum(launches)
+            factors['dev_kernel_mean'][trace] = stream_time / sum(launches)
+    return factors
+
+
 def create_kernel_launch_config(raw_data, trace_list):
     """Kernel launch configuration of Extrae GPU traces, for the report and
     kernel_launch_config.csv: a list of {'kernel', 'short', 'traces':
@@ -593,14 +640,28 @@ def format_value(key, value):
     number = _number(value)
     if number is None:
         return '{}'.format(value)
-    if key == 'dev_kernel_time':
+    if key in ('dev_kernel_time', 'dev_transfer_time'):
         return '{0:.3f}'.format(number)
+    if key == 'dev_kernel_launches':
+        return '{0:,.0f}'.format(number)
+    if key == 'dev_kernel_mean':
+        return '{0:,.1f}'.format(number)
+    if key == 'dev_kernel_concurrency':
+        return '{0:.2f}'.format(number)
     if key in mod_work_ratio_doc:
         return format_ratio(number)
     return '{0:.2f}%'.format(number)
 
 
 TABLES = {
+    'gpu_usage': {
+        'doc': mod_gpu_usage_doc,
+        'title': (' GPU usage over the execution (Extrae): transfers outside '
+                  'kernels, GPU busy,\n launches, mean kernel duration and '
+                  'kernel concurrency:'),
+        'csv': 'gpu_usage_metrics.csv',
+        'csv_title': 'GPU Usage',
+    },
     'device_work': {
         'doc': mod_device_work_doc,
         'title': (' Scaling work: kernel time and scalability of the work measured by the '

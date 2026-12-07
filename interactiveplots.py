@@ -870,6 +870,7 @@ def _build_gpu_assessment_metric_info():
         + list(gpuassessment.mod_work_ratio_doc.items())
         + list(gpuassessment.mod_kernel_pct_doc.items())
         + list(gpuassessment.mod_host_calls_doc.items())
+        + list(gpuassessment.mod_gpu_usage_doc.items())
     }
 
     return METRIC_PROVIDER.build(presentation)
@@ -880,6 +881,7 @@ GPU_ASSESSMENT_METRIC_INFO = _build_gpu_assessment_metric_info()
 DEVICE_WORK_ORDER = list(gpuassessment.mod_device_work_doc)
 KERNEL_PCT_ORDER = list(gpuassessment.mod_kernel_pct_doc)
 HOST_CALLS_ORDER = list(gpuassessment.mod_host_calls_doc)
+GPU_USAGE_ORDER = list(gpuassessment.mod_gpu_usage_doc)
 WORK_RATIO_ORDER = list(gpuassessment.mod_work_ratio_doc)
 
 # Complementary Metrics, in the order of the analysis
@@ -898,6 +900,16 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("dev_hwc_gpu_active", "GPU Active (HW counters)"),
             ("dev_hwc_achieved_occupancy", "Achieved Occupancy (run average)"),
             ("dev_hwc_gpc_clock", "GPC Clock"),
+        ])],
+        # Extrae GPU traces (no GPU counters): from the states of the GPU
+        # streams and the kernel table.
+        "extrae_groups": [(None, [
+            ("dev_kernel_time", "Kernel Time"),
+            ("dev_transfer_time", "Transfer Time Outside Kernels"),
+            ("dev_gpu_busy", "GPU Busy (kernels or transfers)"),
+            ("dev_kernel_launches", "Kernel Launches"),
+            ("dev_kernel_mean", "Mean Kernel Duration"),
+            ("dev_kernel_concurrency", "Kernel Concurrency (streams)"),
         ])],
     }),
     ("kernel_config", {
@@ -967,6 +979,11 @@ GPU_ASSESSMENT_UNITS = {
     for key in DEVICE_WORK_ORDER + KERNEL_PCT_ORDER + HOST_CALLS_ORDER
 }
 GPU_ASSESSMENT_UNITS.update({key: "\u00d7" for key in WORK_RATIO_ORDER})
+GPU_ASSESSMENT_UNITS.update({
+    "dev_transfer_time": "s", "dev_gpu_busy": "%",
+    "dev_kernel_launches": "", "dev_kernel_mean": "\u00b5s",
+    "dev_kernel_concurrency": "",
+})
 
 
 HYBRID_ORDER = [
@@ -2748,8 +2765,10 @@ def _build_grouped_indicator_card_html(groups, sources, trace_list,
                     text = "{0:.2f}%".format(value)
                 else:
                     text = gpuassessment.format_value(metric_key, value)
-                    if metric_key == "dev_kernel_time":
-                        text += "\u00a0s"
+                    unit = {"dev_kernel_time": "s", "dev_transfer_time": "s",
+                            "dev_kernel_mean": "\u00b5s"}.get(metric_key)
+                    if unit:
+                        text += "\u00a0" + unit
                 lines.append(
                     "<td><button type='button' "
                     "class='device-hwc-indicator-value' "
@@ -2900,6 +2919,11 @@ def _build_extrae_complementary_guidance_html():
             factors of it.
         </p>
         <ol>
+            <li>
+                <strong>GPU Usage Over the Execution</strong>: how much of
+                the execution the GPUs ran kernels or transfers, how many
+                kernels, how long, and how many streams at once.
+            </li>
             <li>
                 <strong>Kernel Launch Configuration</strong>: the kernels
                 with the most kernel time, how often and how long they run,
@@ -3297,6 +3321,8 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         sources[key] = metrics_result.get("work_ratio_factors") or {}
     for key in KERNEL_PCT_ORDER:
         sources[key] = metrics_result.get("kernel_pct_factors") or {}
+    for key in GPU_USAGE_ORDER:
+        sources[key] = metrics_result.get("gpu_usage_factors") or {}
     if _has_device_hwc_metrics(metrics_result, trace_list):
         for key in DEVICE_HWC_CHAIN_ORDER + DEVICE_HWC_INDICATOR_ORDER:
             sources[key] = metrics_result.get("device_hwc_factors") or {}
@@ -3328,8 +3354,10 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             metrics_result.get("kernel_launch_config") or [],
             trace_list, trace_labels, printable=printable)
     spec = COMPLEMENTARY_SECTIONS["characterization"]
-    cards["characterization"] = "" if extrae else card(
-        "characterization", spec["groups"], spec["table_label"])
+    cards["characterization"] = card(
+        "characterization",
+        spec["extrae_groups"] if extrae else spec["groups"],
+        spec["table_label"])
 
     spec = COMPLEMENTARY_SECTIONS["activity"]
     activity = "" if extrae else card(
