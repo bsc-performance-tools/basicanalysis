@@ -101,6 +101,10 @@ host_calls_raw_data_doc = OrderedDict(
        ('transfer_h2d_bytes', 'Bytes of the Host-to-Device transfers'),
        ('transfer_d2h_count', 'Device-to-Host transfers (total)'),
        ('transfer_d2h_bytes', 'Bytes of the Device-to-Host transfers'),
+       ('transfer_h2d_large_count', 'Host-to-Device transfers of 2 KB or '
+        'more'),
+       ('transfer_d2h_large_count', 'Device-to-Host transfers of 2 KB or '
+        'more'),
        ('kernel_streams_total', 'GPU streams with kernels (total over the '
         'processes)'),
        ('kernel_stream_processes', 'Processes with GPU streams with kernels'),
@@ -149,9 +153,11 @@ mod_gpu_usage_doc = OrderedDict([
     ('dev_h2d_transfers', 'Host-to-Device Transfers'),
     ('dev_h2d_volume', 'Host-to-Device Volume (MB)'),
     ('dev_h2d_mean_size', 'Mean Host-to-Device Transfer Size (bytes)'),
+    ('dev_h2d_small_pct', 'Host-to-Device Transfers below 2 KB (%)'),
     ('dev_d2h_transfers', 'Device-to-Host Transfers'),
     ('dev_d2h_volume', 'Device-to-Host Volume (MB)'),
     ('dev_d2h_mean_size', 'Mean Device-to-Host Transfer Size (bytes)'),
+    ('dev_d2h_small_pct', 'Device-to-Host Transfers below 2 KB (%)'),
     # GPU activity during the Host MPI calls (Extrae MPI + GPU traces).
     ('dev_no_kernel_in_mpi', 'No Kernel Running During Host MPI'),
     ('dev_mpi_in_no_kernel', 'Host in MPI While No Kernel Runs'),
@@ -623,6 +629,12 @@ def create_gpu_usage_factors(raw_data, trace_list):
             if count:
                 factors['dev_{}_mean_size'.format(direction)][trace] = (
                     volume / count)
+                large = _number(_raw(
+                    raw_data, 'transfer_{}_large_count'.format(direction),
+                    trace))
+                if large is not None:
+                    factors['dev_{}_small_pct'.format(direction)][trace] = (
+                        100.0 * (count - large) / count)
     return factors
 
 

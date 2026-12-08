@@ -313,7 +313,18 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(raw['transfer_h2d_count'], 6.0)
         self.assertEqual(raw['transfer_h2d_bytes'], 5000.0)
         self.assertEqual(raw['transfer_d2h_count'], 2.0)
+        # Without the tables of the large transfers: no small share.
+        self.assertNotIn('transfer_h2d_large_count', raw)
         self.assertEqual(extraegpu.transfers({}), {})
+        # 2 of the 6 H2D transfers are 2 KB or more; all D2H are.
+        stats['transfer_h2d_large_count'] = self.write('h2dl', table(
+            list(zip(labels, [[9, 9], [1, 0], [9, 9], [1, 0]])),
+            ['Running', 'Memory']))
+        stats['transfer_d2h_large_count'] = self.write('d2hl', table(
+            list(zip(labels, [[9, 9], [1, 0], [9, 9], [1, 0]])),
+            ['Running', 'Memory']))
+        raw = extraegpu.transfers(stats)
+        self.assertEqual(raw['transfer_h2d_large_count'], 2.0)
         raw = {key: {'t': value} for key, value in raw.items()}
         raw.update({'count_devices': {'t': 1.0}, 'runtime': {'t': 100.0},
                     'useful_device': {'t': 20.0},
@@ -329,6 +340,8 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertAlmostEqual(factors['dev_d2h_mean_size']['t'], 1.0e6)
         self.assertEqual(gpuassessment.format_value(
             'dev_h2d_mean_size', 5000 / 6), '833')
+        self.assertAlmostEqual(factors['dev_h2d_small_pct']['t'], 400 / 6)
+        self.assertAlmostEqual(factors['dev_d2h_small_pct']['t'], 0.0)
 
 
     def test_stream_usage(self):

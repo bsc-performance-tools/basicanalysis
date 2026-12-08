@@ -927,9 +927,11 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("dev_h2d_transfers", "Host-to-Device Transfers"),
             ("dev_h2d_volume", "Host-to-Device Volume"),
             ("dev_h2d_mean_size", "Mean Host-to-Device Transfer Size"),
+            ("dev_h2d_small_pct", "Host-to-Device Transfers below 2 KB (%)"),
             ("dev_d2h_transfers", "Device-to-Host Transfers"),
             ("dev_d2h_volume", "Device-to-Host Volume"),
             ("dev_d2h_mean_size", "Mean Device-to-Host Transfer Size"),
+            ("dev_d2h_small_pct", "Device-to-Host Transfers below 2 KB (%)"),
         ])],
     }),
     ("kernel_config", {
@@ -1039,6 +1041,7 @@ GPU_ASSESSMENT_UNITS.update({
     "dev_transfer_busy_pct": "%", "dev_h2d_transfers": "",
     "dev_d2h_transfers": "", "dev_h2d_volume": "MB", "dev_d2h_volume": "MB",
     "dev_h2d_mean_size": "B", "dev_d2h_mean_size": "B",
+    "dev_h2d_small_pct": "%", "dev_d2h_small_pct": "%",
     "dev_launches_per_mpi": "", "host_time_between_mpi": "\u00b5s",
 })
 

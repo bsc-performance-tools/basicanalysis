@@ -83,10 +83,16 @@ CFGS = OrderedDict([
     ('transfer_h2d_bytes', ()),
     ('transfer_d2h_count', ()),
     ('transfer_d2h_bytes', ()),
+    ('transfer_h2d_large_count', ()),
+    ('transfer_d2h_large_count', ()),
     ('stream_concurrency', ('kernel',)),
 ])
 TRANSFER_CFGS = ('transfer_h2d_count', 'transfer_h2d_bytes',
                  'transfer_d2h_count', 'transfer_d2h_bytes')
+# Transfers of SMALL_TRANSFER_BYTES or more (the rest are small transfers);
+# the size is the filter of the cfgs (size > 2047).
+SMALL_TRANSFER_BYTES = 2048
+LARGE_TRANSFER_CFGS = ('transfer_h2d_large_count', 'transfer_d2h_large_count')
 
 # Ranges of the kernel duration distribution: (key, lowest ns, highest ns),
 # the highest excluded. The first starts at 1 ns: the control window is 0
@@ -349,12 +355,17 @@ def transfers(stats):
     """Host-to-Device and Device-to-Host transfers, added over the GPU
     streams: raw data {'transfer_h2d_count', 'transfer_h2d_bytes',
     'transfer_d2h_count', 'transfer_d2h_bytes'}; {} without the tables.
-    The Host rows are left out (they also have the MPI messages)."""
+    The Host rows are left out (they also have the MPI messages). With
+    their tables it also gives {'transfer_h2d_large_count',
+    'transfer_d2h_large_count'}: the transfers of SMALL_TRANSFER_BYTES or
+    more."""
     raw = {}
-    for name in TRANSFER_CFGS:
+    for name in TRANSFER_CFGS + LARGE_TRANSFER_CFGS:
         header, rows = _read_table(stats.get(name))
         if not header:
-            return {}
+            if name in TRANSFER_CFGS:
+                return {}
+            continue
         raw[name] = sum(
             sum(_number(text) or 0.0 for text in fields)
             for label, fields in rows if not is_host_row(label))

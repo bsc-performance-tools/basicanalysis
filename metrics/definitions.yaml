@@ -2553,6 +2553,52 @@ metrics:
     sources:
       - basicanalysis_gpu_assessment
 
+  dev_h2d_small_pct:
+    name: Host-to-Device Transfers below 2 KB
+    short_name: H2D small transfers
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host-to-Device transfers smaller than 2 KB (2048 bytes), by number of transfers.
+    formula:
+      text: Small transfers = (Host-to-Device transfers - those of 2 KB or more) / Host-to-Device transfers x 100
+    interpretation:
+      reading: >-
+        The time of a small transfer is mostly its fixed cost (call and latency), not its size: many small transfers use the link poorly even when the volume is low. Read it with the Transfer Time Outside Kernels (% of GPU Busy) to see whether they matter.
+      low: >-
+        Most transfers are 2 KB or more.
+      high: >-
+        Most transfers are small.
+    next_steps:
+      - If the transfer time is significant, group the small transfers or keep the data on the GPU.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2h_small_pct:
+    name: Device-to-Host Transfers below 2 KB
+    short_name: D2H small transfers
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Device-to-Host transfers smaller than 2 KB (2048 bytes), by number of transfers.
+    formula:
+      text: Small transfers = (Device-to-Host transfers - those of 2 KB or more) / Device-to-Host transfers x 100
+    interpretation:
+      reading: >-
+        The time of a small transfer is mostly its fixed cost (call and latency), not its size: many small transfers use the link poorly even when the volume is low. Read it with the Transfer Time Outside Kernels (% of GPU Busy) to see whether they matter.
+      low: >-
+        Most transfers are 2 KB or more.
+      high: >-
+        Most transfers are small.
+    next_steps:
+      - If the transfer time is significant, group the small transfers or keep the data on the GPU.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
   dev_no_kernel_in_mpi:
     name: No Kernel Running During Host MPI
     short_name: No kernel in MPI
