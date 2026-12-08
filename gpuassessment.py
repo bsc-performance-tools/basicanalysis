@@ -158,6 +158,16 @@ mod_gpu_usage_doc = OrderedDict([
     ('dev_d2h_volume', 'Device-to-Host Volume (MB)'),
     ('dev_d2h_mean_size', 'Mean Device-to-Host Transfer Size (bytes)'),
     ('dev_d2h_small_pct', 'Device-to-Host Transfers below 2 KB (%)'),
+    # Work of each GPU (Extrae GPU traces).
+    ('dev_processes_per_gpu', 'Processes per GPU'),
+    ('dev_gpu_active_mean', 'Kernel-Active Time per GPU, Mean (s)'),
+    ('dev_gpu_active_max', 'Kernel-Active Time per GPU, Maximum (s)'),
+    ('dev_gpu_active_balance', 'Kernel-Active Time per GPU, Mean / Maximum '
+     '(%)'),
+    ('dev_gpu_launch_balance', 'Kernel Launches per GPU, Mean / Maximum '
+     '(%)'),
+    ('dev_gpu_kernel_mean_spread', 'Mean Kernel Duration, Longest / '
+     'Shortest over the GPUs'),
     # GPU activity during the Host MPI calls (Extrae MPI + GPU traces).
     ('dev_no_kernel_in_mpi', 'No Kernel Running During Host MPI'),
     ('dev_mpi_in_no_kernel', 'Host in MPI While No Kernel Runs'),
@@ -635,7 +645,89 @@ def create_gpu_usage_factors(raw_data, trace_list):
                 if large is not None:
                     factors['dev_{}_small_pct'.format(direction)][trace] = (
                         100.0 * (count - large) / count)
+        _gpu_distribution_factors(factors, raw_data, trace)
     return factors
+
+
+def _gpu_distribution_factors(factors, raw_data, trace):
+    """Summary of the work of each GPU (raw data extrae_gpus): processes
+    per GPU, kernel-active time per GPU (mean, maximum, mean / maximum =
+    Device Load Balance), launches per GPU (mean / maximum) and the spread
+    of the mean kernel duration over the GPUs (longest / shortest)."""
+    gpus = [gpu for gpu in (_raw(raw_data, 'extrae_gpus', trace) or [])
+            if isinstance(gpu, dict)]
+    if not gpus:
+        return
+    count = float(len(gpus))
+    factors['dev_processes_per_gpu'][trace] = sum(
+        gpu['processes'] for gpu in gpus) / count
+    active = [gpu['active_us'] for gpu in gpus]
+    factors['dev_gpu_active_mean'][trace] = sum(active) / count / 1.0e6
+    factors['dev_gpu_active_max'][trace] = max(active) / 1.0e6
+    if max(active) > 0:
+        factors['dev_gpu_active_balance'][trace] = (
+            100.0 * sum(active) / count / max(active))
+    launches = [gpu['launches'] for gpu in gpus]
+    if all(value is not None for value in launches) and max(launches) > 0:
+        factors['dev_gpu_launch_balance'][trace] = (
+            100.0 * sum(launches) / count / max(launches))
+        means = [gpu['kernel_time_us'] / gpu['launches'] for gpu in gpus
+                 if gpu['launches']]
+        if means and min(means) > 0:
+            factors['dev_gpu_kernel_mean_spread'][trace] = (
+                max(means) / min(means))
+
+
+def create_gpu_distribution(raw_data, trace_list):
+    """Work of each GPU of the Extrae GPU traces, for the report and
+    gpu_distribution.csv: {trace: [{'device', 'processes', 'active_s',
+    'active_pct_max', 'kernel_time_s', 'launches', 'mean_us'}]} in the
+    order of the GPUs; active_pct_max is the kernel-active time in % of the
+    GPU with the most."""
+    result = OrderedDict()
+    for trace in trace_list:
+        gpus = [gpu for gpu in (_raw(raw_data, 'extrae_gpus', trace) or [])
+                if isinstance(gpu, dict)]
+        if not gpus:
+            continue
+        most = max(gpu['active_us'] for gpu in gpus)
+        result[trace] = [{
+            'device': gpu['device'],
+            'processes': gpu['processes'],
+            'active_s': gpu['active_us'] / 1.0e6,
+            'active_pct_max': (100.0 * gpu['active_us'] / most
+                               if most > 0 else None),
+            'kernel_time_s': gpu['kernel_time_us'] / 1.0e6,
+            'launches': gpu['launches'],
+            'mean_us': (gpu['kernel_time_us'] / gpu['launches']
+                        if gpu['launches'] else None),
+        } for gpu in gpus]
+    return result
+
+
+def print_gpu_distribution_csv(rows, trace_list, trace_labels):
+    """Write gpu_distribution.csv: one row per GPU of each execution."""
+    if not rows:
+        return
+    file_path = os.path.join(os.getcwd(), 'gpu_distribution.csv')
+    with open(file_path, 'w') as output:
+        output.write('Execution,GPU,Processes,Kernel-Active Time (s),'
+                     'Kernel-Active Time (% of the busiest GPU),'
+                     'Kernel Time added over the streams (s),'
+                     'Kernel Launches,Mean Kernel Duration (us)\n')
+        for trace, label in zip(trace_list, trace_labels):
+            for gpu in rows.get(trace, []):
+                output.write('"{}","{}",{},{:.6f},{},{:.6f},{},{}\n'.format(
+                    label, gpu['device'], gpu['processes'], gpu['active_s'],
+                    '' if gpu['active_pct_max'] is None
+                    else '{:.2f}'.format(gpu['active_pct_max']),
+                    gpu['kernel_time_s'],
+                    '' if gpu['launches'] is None
+                    else '{:.0f}'.format(gpu['launches']),
+                    '' if gpu['mean_us'] is None
+                    else '{:.3f}'.format(gpu['mean_us'])))
+    print('======== Output File: GPU Distribution ========')
+    print('GPU distribution written to {}'.format(file_path))
 
 
 def _mpi_gpu_activity(factors, raw_data, trace, launches):
@@ -946,8 +1038,12 @@ def format_value(key, value):
         return '{0:,.2f}'.format(number)
     if key == 'dev_kernel_concurrency':
         return '{0:.2f}'.format(number)
-    if key == 'dev_streams_per_process':
+    if key in ('dev_streams_per_process', 'dev_processes_per_gpu'):
         return '{0:.1f}'.format(number)
+    if key in ('dev_gpu_active_mean', 'dev_gpu_active_max'):
+        return '{0:.3f}'.format(number)
+    if key == 'dev_gpu_kernel_mean_spread':
+        return '{0:.2f}'.format(number)
     if key == 'dev_stream_max_concurrent':
         return '{0:.0f}'.format(number)
     if key in mod_work_ratio_doc:

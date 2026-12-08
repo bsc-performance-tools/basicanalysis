@@ -414,3 +414,53 @@ def stream_usage(stats):
         raw['stream_concurrent_time'] = concurrent / NS_PER_US
         raw['stream_max_concurrent'] = most
     return raw
+
+
+def per_gpu(stats, thread_devices, active_by_device):
+    """Work of each GPU: list of {'device', 'processes', 'active_us',
+    'kernel_time_us', 'launches'}, in the order of the devices.
+
+    thread_devices: [(thread object 'THREAD a.t.s', device key or None)] in
+    the order of the .row (the order of the rows of the tables);
+    active_by_device: {device key: kernel-active time in us} (the Running
+    state of the streams of the GPU merged, as the Device Load Balance).
+    kernel_time_us is added over the streams (it can exceed active_us when
+    streams overlap); launches from kernel_count (None without it)."""
+    if not active_by_device:
+        return []
+    gpus = OrderedDict(
+        (device, {'device': device, 'processes': set(),
+                  'active_us': float(active_by_device[device]),
+                  'kernel_time_us': 0.0, 'launches': None})
+        for device in sorted(active_by_device, key=_natural_key))
+    for name, key, scale in (('kernel_time', 'kernel_time_us', NS_PER_US),
+                             ('kernel_count', 'launches', 1.0)):
+        _header, rows = _read_table(stats.get(name))
+        if len(rows) != len(thread_devices):
+            continue
+        for (label, fields), (thread_obj, device) in zip(rows,
+                                                         thread_devices):
+            if device not in gpus or is_host_row(label):
+                continue
+            value = sum(_number(text) or 0.0 for text in fields) / scale
+            gpu = gpus[device]
+            gpu[key] = (gpu[key] or 0.0) + value
+            if value > 0:
+                gpu['processes'].add(_task_of(thread_obj))
+    result = []
+    for gpu in gpus.values():
+        gpu['processes'] = len(gpu['processes'])
+        result.append(gpu)
+    return result
+
+
+def _task_of(thread_obj):
+    """Task of a thread object 'THREAD a.t.s' ('a.t')."""
+    parts = str(thread_obj).split()[-1].split('.')
+    return '.'.join(parts[:2])
+
+
+def _natural_key(text):
+    """Sort key with the numbers as numbers (node1:D2 before node1:D10)."""
+    return [int(part) if part.isdigit() else part
+            for part in re.split(r'(\d+)', str(text))]

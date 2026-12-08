@@ -3749,6 +3749,14 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             trace_raw_data['useful_memtransf_device'] = gpu_agg['useful_memtransf_device_total']
             trace_raw_data['useful_memtransf_device_max'] = gpu_agg['useful_memtransf_device_max']
             gpu_measures = True
+            # Work of each GPU (Complementary Metrics of Extrae traces).
+            thread_to_device = build_thread_to_device_map_from_row(row_path)
+            trace_raw_data['extrae_gpus'] = extraegpu.per_gpu(
+                extrae_gpu_stats,
+                [(thread_obj, thread_to_device.get(thread_obj))
+                 for thread_obj in parse_row_thread_labels(row_path)],
+                {device: values['useful_total']
+                 for device, values in gpu_agg['per_device'].items()})
 
             if gpu_agg['unknown_useful_threads']:
                 print('==WARNING== Unknown useful thread ids: ' +
@@ -4169,6 +4177,10 @@ def merge_trace_results(results, trace_list):
         # report and kernel_launch_config.csv; not written to rawdata.csv.
         raw_data.setdefault('extrae_kernels', {})[trace] = \
             trace_raw_data.get('extrae_kernels', [])
+        # Work of each GPU (Extrae GPU traces), for the report and
+        # gpu_distribution.csv; not written to rawdata.csv.
+        raw_data.setdefault('extrae_gpus', {})[trace] = \
+            trace_raw_data.get('extrae_gpus', [])
 
         io_data[trace] = result["io_data"]
 

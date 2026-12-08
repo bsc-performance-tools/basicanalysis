@@ -937,6 +937,22 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
     ("kernel_config", {
         "title": "Kernel Launch Configuration",
     }),
+    # Extrae GPU traces: the work of each GPU (where the imbalance is).
+    ("gpu_distribution", {
+        "title": "Work per GPU",
+        "table_label": "Work of the GPUs",
+        "extrae_groups": [(None, [
+            ("dev_processes_per_gpu", "Processes per GPU"),
+            ("dev_gpu_active_mean", "Kernel-Active Time per GPU, Mean"),
+            ("dev_gpu_active_max", "Kernel-Active Time per GPU, Maximum"),
+            ("dev_gpu_active_balance",
+             "Kernel-Active Time, Mean / Maximum (%) = Device Load Balance"),
+            ("dev_gpu_launch_balance",
+             "Kernel Launches, Mean / Maximum (%)"),
+            ("dev_gpu_kernel_mean_spread",
+             "Mean Kernel Duration, Longest / Shortest GPU (\u00d7)"),
+        ])],
+    }),
     ("activity", {
         "title": "Compute and Memory Intensity",
         "table_label": "Activity of the GPU units (%)",
@@ -1042,6 +1058,9 @@ GPU_ASSESSMENT_UNITS.update({
     "dev_d2h_transfers": "", "dev_h2d_volume": "MB", "dev_d2h_volume": "MB",
     "dev_h2d_mean_size": "B", "dev_d2h_mean_size": "B",
     "dev_h2d_small_pct": "%", "dev_d2h_small_pct": "%",
+    "dev_processes_per_gpu": "", "dev_gpu_active_mean": "s",
+    "dev_gpu_active_max": "s", "dev_gpu_active_balance": "%",
+    "dev_gpu_launch_balance": "%", "dev_gpu_kernel_mean_spread": "",
     "dev_launches_per_mpi": "", "host_time_between_mpi": "\u00b5s",
 })
 
@@ -2826,6 +2845,8 @@ def _build_grouped_indicator_card_html(groups, sources, trace_list,
                 else:
                     text = gpuassessment.format_value(metric_key, value)
                     unit = {"dev_kernel_time": "s", "dev_transfer_time": "s",
+                            "dev_gpu_active_mean": "s",
+                            "dev_gpu_active_max": "s",
                             "dev_kernel_mean": "\u00b5s",
                             "dev_h2d_volume": "MB", "dev_d2h_volume": "MB",
                             "dev_h2d_mean_size": "B",
@@ -3435,6 +3456,84 @@ def _build_kernel_scaling_html(rows, trace_list, trace_labels):
             body="".join(body))
 
 
+GPU_DISTRIBUTION_MAX_ROWS = 64
+
+
+def _build_gpu_distribution_html(rows, trace_list, trace_labels,
+                                 printable=False):
+    """Work per GPU (Extrae GPU traces): for each execution, a table with
+    one row per GPU (processes, kernel-active time with a bar in % of the
+    busiest GPU, launches, mean kernel duration), from
+    gpuassessment.create_gpu_distribution. The last execution is open, the
+    others folded (all open in the printable report). Returns "" without
+    rows."""
+
+    blocks = []
+    shown_traces = [(trace, label) for trace, label in zip(trace_list,
+                                                           trace_labels)
+                    if rows.get(trace)]
+    for index, (trace, label) in enumerate(shown_traces):
+        gpus = rows[trace]
+        body = []
+        for gpu in gpus[:GPU_DISTRIBUTION_MAX_ROWS]:
+            pct = gpu["active_pct_max"]
+            bar = ("<div style='background:#e5e7eb;border-radius:2px;"
+                   "height:8px;width:120px;display:inline-block;"
+                   "vertical-align:middle;margin-right:6px'>"
+                   "<div style='background:#2563eb;border-radius:2px;"
+                   "height:8px;width:{0:.0f}%'></div></div>"
+                   .format(max(0.0, min(100.0, pct)))
+                   if pct is not None else "")
+            body.append(
+                "<tr><td style='text-align:left'><code>{device}</code></td>"
+                "<td>{processes}</td><td>{active:.3f}\u00a0s</td>"
+                "<td style='text-align:left;white-space:nowrap'>{bar}"
+                "{pct}</td><td>{launches}</td><td>{mean}</td></tr>".format(
+                    device=html.escape(str(gpu["device"])),
+                    processes=gpu["processes"], active=gpu["active_s"],
+                    bar=bar,
+                    pct="{0:.1f}%".format(pct) if pct is not None
+                    else "\u2013",
+                    launches="{0:,.0f}".format(gpu["launches"])
+                    if gpu["launches"] is not None else "\u2013",
+                    mean="{0:,.1f}\u00a0\u00b5s".format(gpu["mean_us"])
+                    if gpu["mean_us"] is not None else "\u2013"))
+        more = len(gpus) - GPU_DISTRIBUTION_MAX_ROWS
+        if more > 0:
+            body.append("<tr><td colspan='6' style='text-align:left'>{} more "
+                        "GPUs in <code>gpu_distribution.csv</code></td></tr>"
+                        .format(more))
+        table = (
+            "<div class='metric-table-card gpu-assessment-card' "
+            "data-export-name='complementary-gpu-distribution'>"
+            "<div class='efficiency-table-wrapper'>"
+            "<table class='metric-table device-hwc-indicators "
+            "gpu-assessment-indicators cm-call-table'>"
+            "<thead><tr><th class='metric-column-header'>GPU</th>"
+            "<th>Processes</th><th>Kernel-active time</th>"
+            "<th>% of the busiest GPU</th><th>Launches</th>"
+            "<th>Mean kernel duration</th></tr></thead>"
+            "<tbody>{}</tbody></table></div></div>").format("".join(body))
+        is_open = printable or index == len(shown_traces) - 1
+        blocks.append(
+            "<details class='cm-gpu-distribution'{open}><summary>{label}: "
+            "{count} GPU{plural}</summary>{table}</details>".format(
+                open=" open" if is_open else "",
+                label=html.escape(label), count=len(gpus),
+                plural="" if len(gpus) == 1 else "s", table=table))
+    if not blocks:
+        return ""
+    note = (
+        "Each GPU of each execution. Kernel-active time: time with at least "
+        "one kernel running on the GPU (the base of the Device Load "
+        "Balance). Mean kernel duration: kernel time added over the streams "
+        "of the GPU / launches. GPUs are told apart by the GPU labels of the "
+        "trace; with older Extrae versions every process can label its GPU "
+        "as D1. All the GPUs are in <code>gpu_distribution.csv</code>.")
+    return "<p class='trace-header-note'>{}</p>{}".format(
+        note, "".join(blocks))
+
+
 def _is_extrae_complementary(metrics_result):
     """Whether the Complementary Metrics view is the one of Extrae GPU
     traces (kernel launch configuration, Host time per runtime): only
@@ -3560,6 +3659,16 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             metrics_result.get("kernel_scaling") or [], trace_list,
             trace_labels)
     cards["workload"] = workload
+
+    if extrae:
+        spec = COMPLEMENTARY_SECTIONS["gpu_distribution"]
+        distribution = card("gpu-distribution", spec["extrae_groups"],
+                            spec["table_label"])
+        if distribution:
+            distribution += _build_gpu_distribution_html(
+                metrics_result.get("gpu_distribution") or {}, trace_list,
+                trace_labels, printable=printable)
+        cards["gpu_distribution"] = distribution
 
     cards["host_mpi"] = card(
         "host-mpi", COMPLEMENTARY_SECTIONS["host_mpi"]["extrae_groups"],
@@ -3701,6 +3810,13 @@ COMPLEMENTARY_EVIDENCE_EXTRAE = OrderedDict([
          "the Host time in memory calls and the memory calls of the call "
          "breakdown."),
     ]),
+    ("dev_load_balance", [
+        ("gpu_distribution",
+         "the kernel-active time of each GPU (the busiest one sets this "
+         "factor), with its launches and mean kernel duration: more kernels "
+         "or longer kernels on the busiest GPU? Also how many processes "
+         "share each GPU."),
+    ]),
     ("dev_comp_scale", [
         ("kernel_config",
          "the launch configuration of each kernel in each execution."),
@@ -3715,6 +3831,7 @@ COMPLEMENTARY_EVIDENCE_EXTRAE = OrderedDict([
 COMPLEMENTARY_EVIDENCE_FACTORS = {
     "host_parallel_eff": "Host Parallel Efficiency",
     "dev_offload_eff": "Device Offload Efficiency",
+    "dev_load_balance": "Device Load Balance",
     "dev_orches_eff": "Device Orchestration Efficiency",
     "dev_comm_eff": "Device Communication Efficiency",
     "dev_comp_scale": "Device Computation Scalability",

@@ -2599,6 +2599,144 @@ metrics:
     sources:
       - basicanalysis_gpu_assessment
 
+  dev_processes_per_gpu:
+    name: Processes per GPU
+    short_name: Processes per GPU
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean number of processes that run kernels on each GPU.
+    formula:
+      text: Processes per GPU = processes with kernels on a GPU, added over the GPUs / GPUs
+    interpretation:
+      reading: >-
+        GPUs are told apart by the labels of the GPU streams in the trace (as for the Device Load Balance). With older Extrae versions every process can label its GPU as D1: processes bound to different GPUs then look like one shared GPU.
+      low: >-
+        1: each process has its own GPU.
+      high: >-
+        Several processes share each GPU; their kernels can overlap on it.
+    next_steps:
+      - If the value does not match how the GPUs were bound, check the GPU labels of the trace (.row).
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_gpu_active_mean:
+    name: Kernel-Active Time per GPU, Mean
+    short_name: GPU active mean
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean over the GPUs of the time with at least one kernel running on the GPU, in seconds.
+    formula:
+      text: Mean = kernel-active time added over the GPUs / GPUs
+    interpretation:
+      reading: >-
+        Read it with the maximum: their ratio is the Device Load Balance.
+      low: >-
+        Little kernel time per GPU.
+      high: >-
+        Much kernel time per GPU.
+    next_steps:
+      - Compare it with the maximum and with the per-GPU table.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_gpu_active_max:
+    name: Kernel-Active Time per GPU, Maximum
+    short_name: GPU active max
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Kernel-active time of the GPU with the most, in seconds.
+    formula:
+      text: Maximum = maximum over the GPUs of the kernel-active time
+    interpretation:
+      reading: >-
+        The busiest GPU sets the Device Load Balance.
+      low: >-
+        Close to the mean: balanced GPUs.
+      high: >-
+        Well above the mean: one or a few GPUs have more work.
+    next_steps:
+      - Find the GPU in the per-GPU table and the kernels or processes that run on it.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_gpu_active_balance:
+    name: Kernel-Active Time per GPU, Mean / Maximum
+    short_name: GPU active balance
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean kernel-active time per GPU divided by the maximum, in %. It is the Device Load Balance of the Heterogeneous Model.
+    formula:
+      text: Balance = mean kernel-active time per GPU / maximum x 100
+    interpretation:
+      reading: >-
+        Shown here next to the per-GPU values that explain it.
+      low: >-
+        Some GPUs run kernels much longer than others.
+      high: >-
+        The GPUs run kernels for about the same time.
+    next_steps:
+      - "Compare the launches and the mean kernel duration per GPU: more kernels or longer kernels on the busiest GPU?"
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_gpu_launch_balance:
+    name: Kernel Launches per GPU, Mean / Maximum
+    short_name: GPU launch balance
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean number of kernel launches per GPU divided by the maximum, in %.
+    formula:
+      text: Launch balance = mean launches per GPU / maximum x 100
+    interpretation:
+      reading: >-
+        With the kernel-active balance: if the launches are balanced but the time is not, the same kernels take longer on some GPUs (more work per kernel or a slower GPU).
+      low: >-
+        Some GPUs receive many more kernels.
+      high: >-
+        The GPUs receive about the same number of kernels.
+    next_steps:
+      - Read it with the Mean Kernel Duration spread.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_gpu_kernel_mean_spread:
+    name: Mean Kernel Duration, Longest / Shortest over the GPUs
+    short_name: Kernel mean spread
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean kernel duration of the GPU with the longest kernels divided by that of the GPU with the shortest, as a ratio.
+    formula:
+      text: Spread = maximum over the GPUs of (kernel time / launches) / minimum
+    interpretation:
+      reading: >-
+        Kernel time is added over the streams of each GPU. 1 means the kernels take the same time on every GPU.
+      low: >-
+        About 1: same kernel durations on all GPUs.
+      high: >-
+        The kernels on some GPUs take longer: more work per kernel (data decomposition) or a slower or shared GPU.
+    next_steps:
+      - Check in the per-GPU table which GPUs have the longest kernels.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
   dev_no_kernel_in_mpi:
     name: No Kernel Running During Host MPI
     short_name: No kernel in MPI

@@ -390,6 +390,15 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(
             [item['section'] for item in evidence['dev_comm_eff']],
             ['characterization', 'host_calls'])
+        # Without the Work per GPU section: no link for the Device Load
+        # Balance; with it, the link.
+        self.assertNotIn('dev_load_balance', evidence)
+        with_gpus = interactiveplots._complementary_evidence(
+            interactiveplots._complementary_section_numbers(
+                dict(bodies, gpu_distribution='x')), extrae=True)
+        self.assertEqual([item['section'] for item in
+                          with_gpus['dev_load_balance']],
+                         ['gpu_distribution'])
         # One execution: no Work Growth section, only the launch
         # configuration for the Device Computation Scalability.
         self.assertEqual(
@@ -406,6 +415,57 @@ class ExtraeGpuTest(unittest.TestCase):
         evidence = interactiveplots._complementary_evidence(
             interactiveplots._complementary_section_numbers(bodies))
         self.assertIn('GPU Active', evidence['dev_orches_eff'][0]['text'])
+
+
+    def test_per_gpu(self):
+        # Two processes share GPU n1:D1 (stream rows 2 and 4), the third has
+        # n1:D2; the tables have the rows in the order of the .row.
+        labels = ['THREAD 1.1.1', 'GPU-D1.S1', 'THREAD 1.2.1', 'GPU-D1.S1',
+                  'THREAD 1.3.1', 'GPU-D2.S1']
+        threads = [('THREAD 1.1.1', None), ('THREAD 1.1.2', 'n1:D1'),
+                   ('THREAD 1.2.1', None), ('THREAD 1.2.2', 'n1:D1'),
+                   ('THREAD 1.3.1', None), ('THREAD 1.3.2', 'n1:D2')]
+        kernel_time = self.write('kt', table(list(zip(labels, [
+            [5000, 0], [3000, 1000], [0, 0], [2000, 0], [0, 0],
+            [1000, 1000]])), ['k1', 'k2']))
+        kernel_count = self.write('kc', table(list(zip(labels, [
+            [9, 0], [3, 1], [0, 0], [4, 0], [0, 0], [1, 1]])), ['k1', 'k2']))
+        gpus = extraegpu.per_gpu(
+            {'kernel_time': kernel_time, 'kernel_count': kernel_count},
+            threads, {'n1:D2': 2.0, 'n1:D1': 5.0})
+        self.assertEqual([gpu['device'] for gpu in gpus], ['n1:D1', 'n1:D2'])
+        self.assertEqual(gpus[0]['processes'], 2)
+        self.assertAlmostEqual(gpus[0]['kernel_time_us'], 6.0)
+        self.assertEqual(gpus[0]['launches'], 8.0)
+        self.assertEqual(gpus[1]['processes'], 1)
+        self.assertEqual(extraegpu.per_gpu({}, threads, {}), [])
+        # The tables of another trace (other rows): only the active time.
+        other = extraegpu.per_gpu({'kernel_time': kernel_time},
+                                  threads[:2], {'n1:D1': 5.0})
+        self.assertIsNone(other[0]['launches'])
+        self.assertEqual(other[0]['kernel_time_us'], 0.0)
+
+        raw = {'extrae_gpus': {'t': gpus}, 'extrae_kernels': {
+            't': [{'time_us': 6.0, 'launches': 8.0}]}}
+        factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])
+        self.assertAlmostEqual(factors['dev_processes_per_gpu']['t'], 1.5)
+        self.assertAlmostEqual(factors['dev_gpu_active_mean']['t'], 3.5e-6)
+        # Mean / maximum of the kernel-active time = Device Load Balance.
+        self.assertAlmostEqual(factors['dev_gpu_active_balance']['t'], 70.0)
+        self.assertAlmostEqual(factors['dev_gpu_launch_balance']['t'], 62.5)
+        # Mean kernel duration 0.75 us (D1) and 1 us (D2).
+        self.assertAlmostEqual(
+            factors['dev_gpu_kernel_mean_spread']['t'], 1.0 / 0.75)
+        rows = gpuassessment.create_gpu_distribution(raw, ['t'])
+        self.assertAlmostEqual(rows['t'][1]['active_pct_max'], 40.0)
+        self.assertAlmostEqual(rows['t'][0]['mean_us'], 0.75)
+        html_text = interactiveplots._build_gpu_distribution_html(
+            rows, ['t'], ['T1'])
+        self.assertIn('<code>n1:D2</code>', html_text)
+        self.assertIn('40.0%', html_text)
+        self.assertIn(' open>', html_text)
+        self.assertEqual(interactiveplots._build_gpu_distribution_html(
+            {}, ['t'], ['T1']), '')
 
 
     def test_kernel_scaling(self):

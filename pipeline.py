@@ -186,6 +186,8 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
                 kernel_launch_config, trace_list),
             "gpu_usage_factors": gpuassessment.create_gpu_usage_factors(
                 raw_data, trace_list),
+            "gpu_distribution": gpuassessment.create_gpu_distribution(
+                raw_data, trace_list),
             "scaling_info": scaling_info,
         }, trace_list, trace_mode, cmdl_args)
 
@@ -412,6 +414,12 @@ def generate_reports(metrics_result, analysis_result, trace_list, trace_processe
             if metrics_result.get("kernel_scaling"):
                 gpuassessment.print_kernel_scaling_csv(
                     metrics_result["kernel_scaling"], trace_list,
+                    hybridmetrics._build_hybrid_configuration_labels(
+                        trace_list, trace_processes, trace_tasks,
+                        trace_threads, trace_mode, raw_data))
+            if metrics_result.get("gpu_distribution"):
+                gpuassessment.print_gpu_distribution_csv(
+                    metrics_result["gpu_distribution"], trace_list,
                     hybridmetrics._build_hybrid_configuration_labels(
                         trace_list, trace_processes, trace_tasks,
                         trace_threads, trace_mode, raw_data))
