@@ -910,6 +910,11 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("dev_kernel_launches", "Kernel Launches"),
             ("dev_kernel_mean", "Mean Kernel Duration"),
             ("dev_kernel_concurrency", "Kernel Concurrency (streams)"),
+        ]), ("Kernel time by duration of the kernel executions (%)", [
+            ("dev_kernel_time_lt10us", "Below 10 \u00b5s"),
+            ("dev_kernel_time_10_100us", "10\u2013100 \u00b5s"),
+            ("dev_kernel_time_100us_1ms", "100 \u00b5s\u20131 ms"),
+            ("dev_kernel_time_ge1ms", "1 ms or more"),
         ])],
     }),
     ("kernel_config", {
@@ -1012,6 +1017,8 @@ GPU_ASSESSMENT_UNITS.update({
     "dev_kernel_launches": "", "dev_kernel_mean": "\u00b5s",
     "dev_kernel_concurrency": "",
     "dev_no_kernel_in_mpi": "%", "dev_mpi_in_no_kernel": "%",
+    "dev_kernel_time_lt10us": "%", "dev_kernel_time_10_100us": "%",
+    "dev_kernel_time_100us_1ms": "%", "dev_kernel_time_ge1ms": "%",
     "dev_launches_per_mpi": "", "host_time_between_mpi": "\u00b5s",
 })
 
@@ -2952,7 +2959,8 @@ def _build_extrae_complementary_guidance_html():
             <li>
                 <strong>GPU Usage Over the Execution</strong>: how much of
                 the execution the GPUs ran kernels or transfers, how many
-                kernels, how long, and how many streams at once.
+                kernels, how long, how many streams at once, and how the
+                kernel time splits by the duration of the kernels.
             </li>
             <li>
                 <strong>Kernel Launch Configuration</strong>: the kernels

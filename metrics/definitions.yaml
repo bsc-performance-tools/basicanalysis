@@ -2219,6 +2219,102 @@ metrics:
     sources:
       - basicanalysis_gpu_assessment
 
+  dev_kernel_time_lt10us:
+    name: Kernel Time in Kernels Below 10 us
+    short_name: Kernels below 10 us
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the kernel time spent in kernel executions below 10 microseconds.
+    formula:
+      text: Share = time of the kernel executions below 10 microseconds / time of all the kernel executions (both added over the streams)
+    interpretation:
+      reading: >-
+        Kernels of a few microseconds: their launch cost is comparable to their duration. The four ranges add up to 100%; comparing executions shows whether the kernels become finer when the work per GPU decreases.
+      low: >-
+        Little kernel time in this range.
+      high: >-
+        Most of the kernel time is in this range.
+    next_steps:
+      - Read it with the Kernel Launches, the Mean Kernel Duration and the Host Time in Kernel Launch Calls.
+      - Look for the short kernels in the Kernel Launch Configuration (Min-Max column).
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_time_10_100us:
+    name: Kernel Time in Kernels of 10-100 us
+    short_name: Kernels 10-100 us
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the kernel time spent in kernel executions between 10 and 100 microseconds.
+    formula:
+      text: Share = time of the kernel executions between 10 and 100 microseconds / time of all the kernel executions (both added over the streams)
+    interpretation:
+      reading: >-
+        Short kernels: launch overhead can still matter when they are many. The four ranges add up to 100%; comparing executions shows whether the kernels become finer when the work per GPU decreases.
+      low: >-
+        Little kernel time in this range.
+      high: >-
+        Most of the kernel time is in this range.
+    next_steps:
+      - Read it with the Kernel Launches, the Mean Kernel Duration and the Host Time in Kernel Launch Calls.
+      - Look for the short kernels in the Kernel Launch Configuration (Min-Max column).
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_time_100us_1ms:
+    name: Kernel Time in Kernels of 100 us-1 ms
+    short_name: Kernels 100 us-1 ms
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the kernel time spent in kernel executions between 100 microseconds and 1 millisecond.
+    formula:
+      text: Share = time of the kernel executions between 100 microseconds and 1 millisecond / time of all the kernel executions (both added over the streams)
+    interpretation:
+      reading: >-
+        Medium kernels: launch overhead is usually small. The four ranges add up to 100%; comparing executions shows whether the kernels become finer when the work per GPU decreases.
+      low: >-
+        Little kernel time in this range.
+      high: >-
+        Most of the kernel time is in this range.
+    next_steps:
+      - Read it with the Kernel Launches, the Mean Kernel Duration and the Host Time in Kernel Launch Calls.
+      - Look for the short kernels in the Kernel Launch Configuration (Min-Max column).
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_time_ge1ms:
+    name: Kernel Time in Kernels of 1 ms or More
+    short_name: Kernels 1 ms or more
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the kernel time spent in kernel executions of 1 millisecond or more.
+    formula:
+      text: Share = time of the kernel executions of 1 millisecond or more / time of all the kernel executions (both added over the streams)
+    interpretation:
+      reading: >-
+        Long kernels: launch overhead is negligible. The four ranges add up to 100%; comparing executions shows whether the kernels become finer when the work per GPU decreases.
+      low: >-
+        Little kernel time in this range.
+      high: >-
+        Most of the kernel time is in this range.
+    next_steps:
+      - Read it with the Kernel Launches, the Mean Kernel Duration and the Host Time in Kernel Launch Calls.
+      - Look for the short kernels in the Kernel Launch Configuration (Min-Max column).
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
   dev_no_kernel_in_mpi:
     name: No Kernel Running During Host MPI
     short_name: No kernel in MPI

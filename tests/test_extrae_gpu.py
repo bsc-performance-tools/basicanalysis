@@ -258,6 +258,44 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(factors['dev_launches_per_mpi']['t'], 'Non-Avail')
 
 
+    def test_kernel_duration_bins(self):
+        # One cfg per range from the template, with the code of the trace.
+        self.assertEqual([key for key, _low, _high
+                          in extraegpu.KERNEL_DURATION_BINS],
+                         list(gpuassessment.KERNEL_DURATION_BINS))
+        codes = extraegpu.resolve_codes(self.write('h.pcf', PCF_HIP))
+        runs = extraegpu.prepare_cfgs(os.path.join(self.dir.name, 'h'),
+                                      codes, with_mpi=False)
+        with open(runs['kernel_duration_bin_10_100us'][0]) as cfg:
+            text = cfg.read()
+        self.assertIn('Analyzer2D.Minimum: 10000.000000000000', text)
+        self.assertIn('Analyzer2D.Maximum: 100000.000000000000', text)
+        self.assertIn('evt_type 1 63500006', text)
+        self.assertNotIn('BIN_', text)
+        # Kernel time per range (ns), Host rows not counted.
+        stats = {}
+        for i, (key, _low, _high) in enumerate(
+                extraegpu.KERNEL_DURATION_BINS):
+            stats['kernel_duration_bin_' + key] = self.write(
+                key + '.csv', table([('THREAD 1.1.1', [999]),
+                                     ('GPU-D1.S1', [1000 * (i + 1)]),
+                                     ('GPU-D1.S2', [1000 * (i + 1)])],
+                                    ['range']))
+        raw = extraegpu.kernel_duration_bins(stats)
+        self.assertAlmostEqual(raw['kernel_time_bin_lt10us'], 2.0)
+        self.assertAlmostEqual(raw['kernel_time_bin_ge1ms'], 8.0)
+        self.assertEqual(extraegpu.kernel_duration_bins({}), {})
+        # % of the kernel time (20 us in all).
+        raw = {key: {'t': value} for key, value in raw.items()}
+        raw['extrae_kernels'] = {'t': [{'time_us': 20.0, 'launches': 2.0}]}
+        factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])
+        self.assertAlmostEqual(factors['dev_kernel_time_lt10us']['t'], 10.0)
+        self.assertAlmostEqual(factors['dev_kernel_time_ge1ms']['t'], 40.0)
+        del raw['kernel_time_bin_ge1ms']
+        factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])
+        self.assertEqual(factors['dev_kernel_time_lt10us']['t'], 'Non-Avail')
+
+
     def test_kernel_scaling(self):
         # Reference a: k1 60 us (6 launches), k2 40 us (4); b: k1 60 us
         # (12 launches), k2 100 us (5), new k3 20 us. Added time 80 us.

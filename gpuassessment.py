@@ -67,6 +67,15 @@ CUDA_CALL_GROUP_PATTERNS = (
 
 CUDA_CALL_GROUPS = ('launch', 'sync', 'memory', 'graph', 'other')
 
+# Kernel duration ranges of Extrae GPU traces (the cfgs are in
+# extraegpu.KERNEL_DURATION_BINS, same keys): key, label of the range.
+KERNEL_DURATION_BINS = OrderedDict([
+    ('lt10us', 'below 10 us'),
+    ('10_100us', '10-100 us'),
+    ('100us_1ms', '100 us-1 ms'),
+    ('ge1ms', '1 ms or more'),
+])
+
 # Raw data of the host time split (only written when a trace has it).
 host_calls_raw_data_doc = OrderedDict(
     [('host_calls_units', 'Host units of the CUDA call split')]
@@ -85,6 +94,9 @@ host_calls_raw_data_doc = OrderedDict(
         'and no kernel on their GPU streams (total, us)'),
        ('nompi_gpu_busy', 'Time of the processes with the Host outside MPI '
         'and a kernel on their GPU streams (total, us)')]
+    + [('kernel_time_bin_' + key,
+        'Kernel time of the executions of {} (total over the streams, us)'
+        .format(label)) for key, label in KERNEL_DURATION_BINS.items()]
 )
 
 mod_host_calls_doc = OrderedDict([
@@ -107,6 +119,12 @@ mod_gpu_usage_doc = OrderedDict([
     ('dev_kernel_launches', 'Kernel Launches'),
     ('dev_kernel_mean', 'Mean Kernel Duration (us)'),
     ('dev_kernel_concurrency', 'Kernel Concurrency'),
+    # Kernel time by duration of the kernel executions (% of the kernel time
+    # added over the streams).
+    ('dev_kernel_time_lt10us', 'Kernel Time in Kernels Below 10 us'),
+    ('dev_kernel_time_10_100us', 'Kernel Time in Kernels of 10-100 us'),
+    ('dev_kernel_time_100us_1ms', 'Kernel Time in Kernels of 100 us-1 ms'),
+    ('dev_kernel_time_ge1ms', 'Kernel Time in Kernels of 1 ms or More'),
     # GPU activity during the Host MPI calls (Extrae MPI + GPU traces).
     ('dev_no_kernel_in_mpi', 'No Kernel Running During Host MPI'),
     ('dev_mpi_in_no_kernel', 'Host in MPI While No Kernel Runs'),
@@ -546,6 +564,13 @@ def create_gpu_usage_factors(raw_data, trace_list):
             factors['dev_kernel_launches'][trace] = sum(launches)
             factors['dev_kernel_mean'][trace] = stream_time / sum(launches)
         _mpi_gpu_activity(factors, raw_data, trace, launches)
+        bins = {key: _number(_raw(raw_data, 'kernel_time_bin_' + key, trace))
+                for key in KERNEL_DURATION_BINS}
+        if all(value is not None for value in bins.values()) \
+                and sum(bins.values()) > 0:
+            for key, value in bins.items():
+                factors['dev_kernel_time_' + key][trace] = (
+                    100.0 * value / sum(bins.values()))
     return factors
 
 
@@ -862,8 +887,8 @@ TABLES = {
         'doc': mod_gpu_usage_doc,
         'title': (' GPU usage over the execution (Extrae): transfers outside '
                   'kernels, GPU busy,\n launches, mean kernel duration, '
-                  'kernel concurrency and GPU activity\n during the Host MPI '
-                  'calls:'),
+                  'kernel concurrency, kernel time by kernel duration\n and '
+                  'GPU activity during the Host MPI calls:'),
         'csv': 'gpu_usage_metrics.csv',
         'csv_title': 'GPU Usage',
     },

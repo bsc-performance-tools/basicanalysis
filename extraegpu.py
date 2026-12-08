@@ -10,6 +10,8 @@ Paraver cfgs in cfgs/extrae-gpu, run in the paramedir call of each trace:
 - kernel_grid_min/max, kernel_block_min/max: grid size (blocks per grid) and
   block size (threads per block) of each kernel;
 - kernel_duration_min/max: shortest and longest execution of each kernel;
+- kernel_duration_bin_*: time of the kernel executions in each duration range
+  (KERNEL_DURATION_BINS), from the template kernel_duration_bin.cfg;
 - mpi_gpu_state: time of each process with the Host in MPI or not and a
   kernel running on its GPU streams or not (MPI traces).
 
@@ -25,7 +27,8 @@ With them, rawdata.py writes for the trace:
   MPI);
 - extrae_kernels: one entry per kernel (time, launches, grid, block);
 - mpi_gpu_*: the time of the processes in each combination of Host in MPI
-  and kernel running (mpi_gpu_state).
+  and kernel running (mpi_gpu_state);
+- kernel_time_bin_*: the kernel time in each duration range.
 """
 
 import os
@@ -70,6 +73,20 @@ CFGS = OrderedDict([
     ('kernel_duration_max', ('kernel',)),
     ('mpi_gpu_state', ('kernel',)),
 ])
+
+# Ranges of the kernel duration distribution: (key, lowest ns, highest ns),
+# the highest excluded. The first starts at 1 ns: the control window is 0
+# outside the kernels. Each range is a cfg written from the template
+# kernel_duration_bin.cfg (paramedir histograms have bins of fixed width).
+KERNEL_DURATION_BINS = (
+    ('lt10us', 1, 10000),
+    ('10_100us', 10000, 100000),
+    ('100us_1ms', 100000, 1000000),
+    ('ge1ms', 1000000, 10 ** 15),
+)
+for _key, _low, _high in KERNEL_DURATION_BINS:
+    CFGS['kernel_duration_bin_' + _key] = ('kernel',)
+BIN_TEMPLATE = 'kernel_duration_bin'
 MPI_CFGS = ('mpi_calls_time', 'mpi_calls_count', 'mpi_gpu_state')
 
 # Columns of mpi_gpu_state (value = MPI + 2 x kernel): raw data key.
@@ -104,13 +121,27 @@ def prepare_cfgs(trace_name, codes, with_mpi):
             continue
         if any(codes.get(event) is None for event in needs):
             continue
-        with open(os.path.join(CFG_DIR, name + '.cfg')) as cfg_file:
-            text = rewrite_cfg(cfg_file.read(), mapping)
+        text = _cfg_text(name)
+        text = rewrite_cfg(text, mapping)
         cfg_path = trace_name + '.extrae_' + name + '.cfg'
         with open(cfg_path, 'w') as out:
             out.write(text)
         runs[name] = (cfg_path, trace_name + '.extrae_' + name + '.stats.csv')
     return runs
+
+
+def _cfg_text(name):
+    """Text of the cfg of name: its file in CFG_DIR, or the duration bin
+    template with the range of the bin."""
+    for key, low, high in KERNEL_DURATION_BINS:
+        if name == 'kernel_duration_bin_' + key:
+            with open(os.path.join(CFG_DIR, BIN_TEMPLATE + '.cfg')) as cfg_file:
+                text = cfg_file.read()
+            return (text.replace('BIN_MIN', '{0:.12f}'.format(low))
+                    .replace('BIN_MAX', '{0:.12f}'.format(high))
+                    .replace('BIN_DELTA', '{0:.12f}'.format(high - low)))
+    with open(os.path.join(CFG_DIR, name + '.cfg')) as cfg_file:
+        return cfg_file.read()
 
 
 def _read_table(path):
@@ -282,4 +313,19 @@ def mpi_gpu_state(stats):
         raw[key] = sum(
             (_number(fields[index]) or 0.0) if index < len(fields) else 0.0
             for _label, fields in rows) / NS_PER_US
+    return raw
+
+
+def kernel_duration_bins(stats):
+    """Kernel time (us, added over the GPU streams) in each duration range
+    of KERNEL_DURATION_BINS: raw data {'kernel_time_bin_<key>'}; {} without
+    the tables."""
+    raw = {}
+    for key, _low, _high in KERNEL_DURATION_BINS:
+        header, rows = _read_table(stats.get('kernel_duration_bin_' + key))
+        if not header:
+            return {}
+        raw['kernel_time_bin_' + key] = sum(
+            (_number(fields[0]) or 0.0) if fields else 0.0
+            for label, fields in rows if not is_host_row(label)) / NS_PER_US
     return raw
