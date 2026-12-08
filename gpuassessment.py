@@ -97,6 +97,10 @@ host_calls_raw_data_doc = OrderedDict(
     + [('kernel_time_bin_' + key,
         'Kernel time of the executions of {} (total over the streams, us)'
         .format(label)) for key, label in KERNEL_DURATION_BINS.items()]
+    + [('transfer_h2d_count', 'Host-to-Device transfers (total)'),
+       ('transfer_h2d_bytes', 'Bytes of the Host-to-Device transfers'),
+       ('transfer_d2h_count', 'Device-to-Host transfers (total)'),
+       ('transfer_d2h_bytes', 'Bytes of the Device-to-Host transfers')]
 )
 
 mod_host_calls_doc = OrderedDict([
@@ -125,6 +129,14 @@ mod_gpu_usage_doc = OrderedDict([
     ('dev_kernel_time_10_100us', 'Kernel Time in Kernels of 10-100 us'),
     ('dev_kernel_time_100us_1ms', 'Kernel Time in Kernels of 100 us-1 ms'),
     ('dev_kernel_time_ge1ms', 'Kernel Time in Kernels of 1 ms or More'),
+    # Transfers between the Host and the GPUs.
+    ('dev_transfer_busy_pct', 'Transfer Time Outside Kernels (% of GPU Busy)'),
+    ('dev_h2d_transfers', 'Host-to-Device Transfers'),
+    ('dev_h2d_volume', 'Host-to-Device Volume (MB)'),
+    ('dev_h2d_mean_size', 'Mean Host-to-Device Transfer Size (bytes)'),
+    ('dev_d2h_transfers', 'Device-to-Host Transfers'),
+    ('dev_d2h_volume', 'Device-to-Host Volume (MB)'),
+    ('dev_d2h_mean_size', 'Mean Device-to-Host Transfer Size (bytes)'),
     # GPU activity during the Host MPI calls (Extrae MPI + GPU traces).
     ('dev_no_kernel_in_mpi', 'No Kernel Running During Host MPI'),
     ('dev_mpi_in_no_kernel', 'Host in MPI While No Kernel Runs'),
@@ -554,6 +566,9 @@ def create_gpu_usage_factors(raw_data, trace_list):
         if busy is not None and busy_kernel is not None:
             factors['dev_transfer_time'][trace] = max(
                 0.0, busy - busy_kernel) / 1.0e6
+            if busy > 0:
+                factors['dev_transfer_busy_pct'][trace] = (
+                    100.0 * max(0.0, busy - busy_kernel) / busy)
             if devices and runtime:
                 factors['dev_gpu_busy'][trace] = (
                     100.0 * busy / (devices * runtime))
@@ -571,6 +586,18 @@ def create_gpu_usage_factors(raw_data, trace_list):
             for key, value in bins.items():
                 factors['dev_kernel_time_' + key][trace] = (
                     100.0 * value / sum(bins.values()))
+        for direction in ('h2d', 'd2h'):
+            count = _number(_raw(raw_data, 'transfer_{}_count'.format(
+                direction), trace))
+            volume = _number(_raw(raw_data, 'transfer_{}_bytes'.format(
+                direction), trace))
+            if count is None or volume is None:
+                continue
+            factors['dev_{}_transfers'.format(direction)][trace] = count
+            factors['dev_{}_volume'.format(direction)][trace] = volume / 1.0e6
+            if count:
+                factors['dev_{}_mean_size'.format(direction)][trace] = (
+                    volume / count)
     return factors
 
 
@@ -873,6 +900,11 @@ def format_value(key, value):
         return '{0:,.0f}'.format(number)
     if key in ('dev_kernel_mean', 'host_time_between_mpi'):
         return '{0:,.1f}'.format(number)
+    if key in ('dev_h2d_transfers', 'dev_d2h_transfers',
+               'dev_h2d_mean_size', 'dev_d2h_mean_size'):
+        return '{0:,.0f}'.format(number)
+    if key in ('dev_h2d_volume', 'dev_d2h_volume'):
+        return '{0:,.3f}'.format(number)
     if key == 'dev_launches_per_mpi':
         return '{0:,.2f}'.format(number)
     if key == 'dev_kernel_concurrency':
@@ -887,8 +919,8 @@ TABLES = {
         'doc': mod_gpu_usage_doc,
         'title': (' GPU usage over the execution (Extrae): transfers outside '
                   'kernels, GPU busy,\n launches, mean kernel duration, '
-                  'kernel concurrency, kernel time by kernel duration\n and '
-                  'GPU activity during the Host MPI calls:'),
+                  'kernel concurrency, kernel time by kernel duration,\n '
+                  'transfers and GPU activity during the Host MPI calls:'),
         'csv': 'gpu_usage_metrics.csv',
         'csv_title': 'GPU Usage',
     },

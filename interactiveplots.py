@@ -915,6 +915,15 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("dev_kernel_time_10_100us", "10\u2013100 \u00b5s"),
             ("dev_kernel_time_100us_1ms", "100 \u00b5s\u20131 ms"),
             ("dev_kernel_time_ge1ms", "1 ms or more"),
+        ]), ("Transfers between the Host and the GPUs", [
+            ("dev_transfer_busy_pct",
+             "Transfer Time Outside Kernels (% of GPU busy)"),
+            ("dev_h2d_transfers", "Host-to-Device Transfers"),
+            ("dev_h2d_volume", "Host-to-Device Volume"),
+            ("dev_h2d_mean_size", "Mean Host-to-Device Transfer Size"),
+            ("dev_d2h_transfers", "Device-to-Host Transfers"),
+            ("dev_d2h_volume", "Device-to-Host Volume"),
+            ("dev_d2h_mean_size", "Mean Device-to-Host Transfer Size"),
         ])],
     }),
     ("kernel_config", {
@@ -1019,6 +1028,9 @@ GPU_ASSESSMENT_UNITS.update({
     "dev_no_kernel_in_mpi": "%", "dev_mpi_in_no_kernel": "%",
     "dev_kernel_time_lt10us": "%", "dev_kernel_time_10_100us": "%",
     "dev_kernel_time_100us_1ms": "%", "dev_kernel_time_ge1ms": "%",
+    "dev_transfer_busy_pct": "%", "dev_h2d_transfers": "",
+    "dev_d2h_transfers": "", "dev_h2d_volume": "MB", "dev_d2h_volume": "MB",
+    "dev_h2d_mean_size": "B", "dev_d2h_mean_size": "B",
     "dev_launches_per_mpi": "", "host_time_between_mpi": "\u00b5s",
 })
 
@@ -2803,7 +2815,10 @@ def _build_grouped_indicator_card_html(groups, sources, trace_list,
                 else:
                     text = gpuassessment.format_value(metric_key, value)
                     unit = {"dev_kernel_time": "s", "dev_transfer_time": "s",
-                            "dev_kernel_mean": "\u00b5s"}.get(metric_key)
+                            "dev_kernel_mean": "\u00b5s",
+                            "dev_h2d_volume": "MB", "dev_d2h_volume": "MB",
+                            "dev_h2d_mean_size": "B",
+                            "dev_d2h_mean_size": "B"}.get(metric_key)
                     if unit:
                         text += "\u00a0" + unit
                 lines.append(
@@ -2959,8 +2974,9 @@ def _build_extrae_complementary_guidance_html():
             <li>
                 <strong>GPU Usage Over the Execution</strong>: how much of
                 the execution the GPUs ran kernels or transfers, how many
-                kernels, how long, how many streams at once, and how the
-                kernel time splits by the duration of the kernels.
+                kernels, how long, how many streams at once, how the
+                kernel time splits by the duration of the kernels, and the
+                transfers between the Host and the GPUs in each direction.
             </li>
             <li>
                 <strong>Kernel Launch Configuration</strong>: the kernels
@@ -14002,8 +14018,8 @@ def _build_interactive_report_document(workspace_html,
                         : value >= 1 ? value.toFixed(2)
                         : value.toPrecision(3)
                     ) + "\u00d7";
-                } else if (info.unit === "s") {
-                    valueText = value.toFixed(3) + " s";
+                } else if (info.unit === "s" || info.unit === "MB") {
+                    valueText = value.toFixed(3) + " " + info.unit;
                 } else {
                     valueText = value.toFixed(0) + " " + info.unit;
                 }

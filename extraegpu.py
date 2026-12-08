@@ -12,6 +12,8 @@ Paraver cfgs in cfgs/extrae-gpu, run in the paramedir call of each trace:
 - kernel_duration_min/max: shortest and longest execution of each kernel;
 - kernel_duration_bin_*: time of the kernel executions in each duration range
   (KERNEL_DURATION_BINS), from the template kernel_duration_bin.cfg;
+- transfer_h2d/d2h_count/bytes: Host-to-Device and Device-to-Host transfers
+  (communications with a size between the Host and the GPU streams);
 - mpi_gpu_state: time of each process with the Host in MPI or not and a
   kernel running on its GPU streams or not (MPI traces).
 
@@ -28,7 +30,8 @@ With them, rawdata.py writes for the trace:
 - extrae_kernels: one entry per kernel (time, launches, grid, block);
 - mpi_gpu_*: the time of the processes in each combination of Host in MPI
   and kernel running (mpi_gpu_state);
-- kernel_time_bin_*: the kernel time in each duration range.
+- kernel_time_bin_*: the kernel time in each duration range;
+- transfer_*: number and bytes of the transfers in each direction.
 """
 
 import os
@@ -72,7 +75,13 @@ CFGS = OrderedDict([
     ('kernel_duration_min', ('kernel',)),
     ('kernel_duration_max', ('kernel',)),
     ('mpi_gpu_state', ('kernel',)),
+    ('transfer_h2d_count', ()),
+    ('transfer_h2d_bytes', ()),
+    ('transfer_d2h_count', ()),
+    ('transfer_d2h_bytes', ()),
 ])
+TRANSFER_CFGS = ('transfer_h2d_count', 'transfer_h2d_bytes',
+                 'transfer_d2h_count', 'transfer_d2h_bytes')
 
 # Ranges of the kernel duration distribution: (key, lowest ns, highest ns),
 # the highest excluded. The first starts at 1 ns: the control window is 0
@@ -328,4 +337,20 @@ def kernel_duration_bins(stats):
         raw['kernel_time_bin_' + key] = sum(
             (_number(fields[0]) or 0.0) if fields else 0.0
             for label, fields in rows if not is_host_row(label)) / NS_PER_US
+    return raw
+
+
+def transfers(stats):
+    """Host-to-Device and Device-to-Host transfers, added over the GPU
+    streams: raw data {'transfer_h2d_count', 'transfer_h2d_bytes',
+    'transfer_d2h_count', 'transfer_d2h_bytes'}; {} without the tables.
+    The Host rows are left out (they also have the MPI messages)."""
+    raw = {}
+    for name in TRANSFER_CFGS:
+        header, rows = _read_table(stats.get(name))
+        if not header:
+            return {}
+        raw[name] = sum(
+            sum(_number(text) or 0.0 for text in fields)
+            for label, fields in rows if not is_host_row(label))
     return raw

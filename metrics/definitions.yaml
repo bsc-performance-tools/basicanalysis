@@ -2315,6 +2315,175 @@ metrics:
     sources:
       - basicanalysis_gpu_assessment
 
+  dev_transfer_busy_pct:
+    name: Transfer Time Outside Kernels (% of GPU Busy)
+    short_name: Transfers in busy time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU busy time (kernels or transfers) in which the GPUs only transfer data.
+    formula:
+      text: Transfers in busy time = (time with kernels or transfers - time with kernels) / time with kernels or transfers, per device, added over the devices
+    interpretation:
+      reading: >-
+        The same transfer time weighs more when the GPUs are busy for a short part of the execution: 5 ms of transfers in 100 ms are 5% of the elapsed time but 20% of a 25 ms busy time.
+      low: >-
+        The GPU busy time is mostly kernels.
+      high: >-
+        An important part of the GPU work is moving data, not computing.
+    next_steps:
+      - Look at the number and mean size of the transfers in each direction.
+      - Consider keeping the data on the GPU between kernels.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_h2d_transfers:
+    name: Host-to-Device Transfers
+    short_name: H2D transfers
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Number of Host-to-Device memory transfers of the execution, added over the GPU streams.
+    formula:
+      text: Host-to-Device transfers = number of copies from the Host to the GPU recorded in the trace
+    interpretation:
+      reading: >-
+        Compare it with the number of iterations or kernel launches: many transfers per iteration point to data moving back and forth.
+      low: >-
+        Few transfers.
+      high: >-
+        Many transfers; check their size.
+    next_steps:
+      - Read it with the Mean Host-to-Device Transfer Size.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_h2d_volume:
+    name: Host-to-Device Volume
+    short_name: H2D volume
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Data moved from the Host to the GPU, in megabytes.
+    formula:
+      text: Host-to-Device volume = sum of the sizes of the Host-to-Device transfers
+    interpretation:
+      reading: >-
+        The amount of data the execution moves in this direction.
+      low: >-
+        Little data moved.
+      high: >-
+        Much data moved; check whether it must cross the Host-GPU link.
+    next_steps:
+      - Compare the volume between executions with the Workload Ratio.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_h2d_mean_size:
+    name: Mean Host-to-Device Transfer Size
+    short_name: H2D mean size
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean size of the Host-to-Device transfers, in bytes.
+    formula:
+      text: Mean size = Host-to-Device volume / Host-to-Device transfers
+    interpretation:
+      reading: >-
+        Small transfers (a few KB or less) are dominated by their fixed cost and use the link poorly.
+      low: >-
+        Many small transfers: consider grouping them.
+      high: >-
+        Large transfers.
+    next_steps:
+      - Group small transfers or keep the data on the GPU.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2h_transfers:
+    name: Device-to-Host Transfers
+    short_name: D2H transfers
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Number of Device-to-Host memory transfers of the execution, added over the GPU streams.
+    formula:
+      text: Device-to-Host transfers = number of copies from the GPU to the Host recorded in the trace
+    interpretation:
+      reading: >-
+        Compare it with the number of iterations or kernel launches: many transfers per iteration point to data moving back and forth.
+      low: >-
+        Few transfers.
+      high: >-
+        Many transfers; check their size.
+    next_steps:
+      - Read it with the Mean Device-to-Host Transfer Size.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2h_volume:
+    name: Device-to-Host Volume
+    short_name: D2H volume
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Data moved from the GPU to the Host, in megabytes.
+    formula:
+      text: Device-to-Host volume = sum of the sizes of the Device-to-Host transfers
+    interpretation:
+      reading: >-
+        The amount of data the execution moves in this direction.
+      low: >-
+        Little data moved.
+      high: >-
+        Much data moved; check whether it must cross the Host-GPU link.
+    next_steps:
+      - Compare the volume between executions with the Workload Ratio.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2h_mean_size:
+    name: Mean Device-to-Host Transfer Size
+    short_name: D2H mean size
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean size of the Device-to-Host transfers, in bytes.
+    formula:
+      text: Mean size = Device-to-Host volume / Device-to-Host transfers
+    interpretation:
+      reading: >-
+        Small transfers (a few KB or less) are dominated by their fixed cost and use the link poorly.
+      low: >-
+        Many small transfers: consider grouping them.
+      high: >-
+        Large transfers.
+    next_steps:
+      - Group small transfers or keep the data on the GPU.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
   dev_no_kernel_in_mpi:
     name: No Kernel Running During Host MPI
     short_name: No kernel in MPI

@@ -296,6 +296,41 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(factors['dev_kernel_time_lt10us']['t'], 'Non-Avail')
 
 
+    def test_transfers(self):
+        # Columns are states (added); the Host rows (MPI messages) are left
+        # out.
+        labels = ['THREAD 1.1.1', 'GPU-D1.S1', 'THREAD 1.2.1', 'GPU-D2.S1']
+        values = {'transfer_h2d_count': [[9, 9], [3, 1], [9, 9], [2, 0]],
+                  'transfer_h2d_bytes': [[9, 9], [4000, 0], [9, 9],
+                                         [1000, 0]],
+                  'transfer_d2h_count': [[9, 9], [1, 0], [9, 9], [1, 0]],
+                  'transfer_d2h_bytes': [[9, 9], [2e6, 0], [9, 9],
+                                         [0, 0]]}
+        stats = {name: self.write(name, table(list(zip(labels, rows)),
+                                              ['Running', 'Memory']))
+                 for name, rows in values.items()}
+        raw = extraegpu.transfers(stats)
+        self.assertEqual(raw['transfer_h2d_count'], 6.0)
+        self.assertEqual(raw['transfer_h2d_bytes'], 5000.0)
+        self.assertEqual(raw['transfer_d2h_count'], 2.0)
+        self.assertEqual(extraegpu.transfers({}), {})
+        raw = {key: {'t': value} for key, value in raw.items()}
+        raw.update({'count_devices': {'t': 1.0}, 'runtime': {'t': 100.0},
+                    'useful_device': {'t': 20.0},
+                    'useful_memtransf_device': {'t': 25.0},
+                    'extrae_kernels': {'t': [{'time_us': 20.0,
+                                              'launches': 2.0}]}})
+        factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])
+        # 5 of 25 busy: 20% (5% of the elapsed time).
+        self.assertAlmostEqual(factors['dev_transfer_busy_pct']['t'], 20.0)
+        self.assertEqual(factors['dev_h2d_transfers']['t'], 6.0)
+        self.assertAlmostEqual(factors['dev_h2d_volume']['t'], 0.005)
+        self.assertAlmostEqual(factors['dev_h2d_mean_size']['t'], 5000 / 6)
+        self.assertAlmostEqual(factors['dev_d2h_mean_size']['t'], 1.0e6)
+        self.assertEqual(gpuassessment.format_value(
+            'dev_h2d_mean_size', 5000 / 6), '833')
+
+
     def test_kernel_scaling(self):
         # Reference a: k1 60 us (6 launches), k2 40 us (4); b: k1 60 us
         # (12 launches), k2 100 us (5), new k3 20 us. Added time 80 us.
