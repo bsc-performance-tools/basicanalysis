@@ -130,6 +130,13 @@ class ExtraeGpuTest(unittest.TestCase):
                                                   [128, 0]]),
             'kernel_grid_max': stats_table('gx', [[0, 0], [256, 31], [0, 0],
                                                   [128, 0]]),
+            # Durations in ns; the Host rows are not counted.
+            'kernel_duration_min': stats_table('dn', [[100, 0],
+                                                      [1000, 1000],
+                                                      [0, 0], [400, 0]]),
+            'kernel_duration_max': stats_table('dx', [[9000, 0],
+                                                      [2000, 1000],
+                                                      [0, 0], [600, 0]]),
         }
         kernels = extraegpu.parse_kernels(stats)
         self.assertEqual([k['short'] for k in kernels], ['PdV_kernel', 'b'])
@@ -138,6 +145,9 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual((kernels[0]['grid_min'], kernels[0]['grid_max']),
                          (128.0, 256.0))
         self.assertIsNone(kernels[0]['block_min'])
+        self.assertAlmostEqual(kernels[0]['duration_min'], 0.4)
+        self.assertAlmostEqual(kernels[0]['duration_max'], 2.0)
+        self.assertAlmostEqual(kernels[1]['duration_max'], 1.0)
 
     def test_host_split_with_mpi(self):
         calls = ['cudaLaunch', 'cudaDeviceSynchronize']
@@ -168,7 +178,8 @@ class ExtraeGpuTest(unittest.TestCase):
         raw = {'extrae_kernels': {'t': [
             {'name': KERNEL, 'short': 'PdV_kernel', 'time_us': 300.0,
              'launches': 3.0, 'grid_min': 115200.0, 'grid_max': 115200.0,
-             'block_min': 256.0, 'block_max': 256.0},
+             'block_min': 256.0, 'block_max': 256.0,
+             'duration_min': 50.0, 'duration_max': 1250.5},
             {'name': KERNEL + '2', 'short': 'PdV_kernel', 'time_us': 100.0,
              'launches': 1.0, 'grid_min': 31.0, 'grid_max': 64.0,
              'block_min': 256.0, 'block_max': 256.0}]}}
@@ -181,6 +192,8 @@ class ExtraeGpuTest(unittest.TestCase):
             rows, ['t'], ['T'])
         self.assertIn('115,200', html_text)
         self.assertIn('31–64', html_text)
+        self.assertIn('50.0–1,250.5', html_text)
+        self.assertEqual(rows[1]['traces']['t']['min_us'], None)
         # The Extrae view: kernel launch configuration, no nsys2prv cards.
         metrics = {'kernel_launch_config': rows}
         self.assertTrue(interactiveplots._has_complementary_metrics(

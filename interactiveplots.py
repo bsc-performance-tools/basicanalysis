@@ -3256,6 +3256,12 @@ def _kernel_size_text(low, high):
     return "{0:,.0f}\u2013{1:,.0f}".format(low, high)
 
 
+def _kernel_duration_range_text(low, high):
+    if low is None or high is None:
+        return "Non-Avail"
+    return "{0:,.1f}\u2013{1:,.1f}".format(low, high)
+
+
 def _build_kernel_config_html(kernels, trace_list, trace_labels,
                               printable=False):
     """Kernel Launch Configuration (Extrae GPU traces): the kernels with the
@@ -3269,10 +3275,10 @@ def _build_kernel_config_html(kernels, trace_list, trace_labels,
     head1 = ["<th rowspan='2' class='metric-column-header'>Kernel</th>"]
     head2 = []
     for label in trace_labels:
-        head1.append("<th colspan='5'>{}</th>".format(html.escape(label)))
+        head1.append("<th colspan='6'>{}</th>".format(html.escape(label)))
         head2.append("<th>% Kernel time</th><th>Launches</th>"
-                     "<th>Mean (\u00b5s)</th><th>Grid (blocks)</th>"
-                     "<th>Block (threads)</th>")
+                     "<th>Mean (\u00b5s)</th><th>Min\u2013Max (\u00b5s)</th>"
+                     "<th>Grid (blocks)</th><th>Block (threads)</th>")
     body = []
     for row in rows:
         cells = ["<td style='text-align:left;white-space:nowrap' "
@@ -3282,7 +3288,7 @@ def _build_kernel_config_html(kernels, trace_list, trace_labels,
         for trace in trace_list:
             entry = row["traces"].get(trace)
             if entry is None:
-                cells.append("<td colspan='5'>\u2013</td>")
+                cells.append("<td colspan='6'>\u2013</td>")
                 continue
             launches = entry.get("launches")
             mean = entry.get("mean_us")
@@ -3293,6 +3299,9 @@ def _build_kernel_config_html(kernels, trace_list, trace_labels,
             cells.append("<td>{}</td>".format(
                 "{0:,.1f}".format(mean) if mean is not None
                 else "Non-Avail"))
+            cells.append("<td style='white-space:nowrap'>{}</td>".format(
+                _kernel_duration_range_text(
+                    entry.get("min_us"), entry.get("max_us"))))
             cells.append("<td>{}</td>".format(_kernel_size_text(
                 entry.get("grid_min"), entry.get("grid_max"))))
             cells.append("<td>{}</td>".format(_kernel_size_text(
@@ -3301,7 +3310,9 @@ def _build_kernel_config_html(kernels, trace_list, trace_labels,
 
     more = len(kernels) - len(rows)
     note = (
-        "Kernels with the largest share of the kernel time{}. Grid: blocks "
+        "Kernels with the largest share of the kernel time{}. Min\u2013Max: "
+        "shortest and longest execution; a wide range next to the mean "
+        "shows executions of very different length. Grid: blocks "
         "per grid; Block: threads per block (a range when the launches "
         "differ). A grid with fewer blocks than the GPU has SMs leaves SMs "
         "idle; many short launches point to launch overhead. Hover a name "

@@ -581,9 +581,10 @@ def _mpi_gpu_activity(factors, raw_data, trace, launches):
 def create_kernel_launch_config(raw_data, trace_list):
     """Kernel launch configuration of Extrae GPU traces, for the report and
     kernel_launch_config.csv: a list of {'kernel', 'short', 'traces':
-    {trace: {'pct', 'launches', 'mean_us', 'grid_min', 'grid_max',
-    'block_min', 'block_max'}}}, the kernels with the largest share of the
-    kernel time first. pct is in % of the kernel time of the execution."""
+    {trace: {'pct', 'launches', 'mean_us', 'min_us', 'max_us', 'grid_min',
+    'grid_max', 'block_min', 'block_max'}}}, the kernels with the largest
+    share of the kernel time first. pct is in % of the kernel time of the
+    execution; min_us and max_us are the shortest and longest execution."""
     kernels = OrderedDict()
     for trace in trace_list:
         entries = (raw_data.get('extrae_kernels') or {}).get(trace) or []
@@ -601,6 +602,8 @@ def create_kernel_launch_config(raw_data, trace_list):
                 'launches': launches,
                 'mean_us': (entry['time_us'] / launches
                             if launches else None),
+                'min_us': entry.get('duration_min'),
+                'max_us': entry.get('duration_max'),
                 'grid_min': entry.get('grid_min'),
                 'grid_max': entry.get('grid_max'),
                 'block_min': entry.get('block_min'),
@@ -746,8 +749,9 @@ def print_kernel_scaling_csv(rows, trace_list, trace_labels):
 
 def print_kernel_launch_config_csv(kernels, trace_list, trace_labels):
     """Write kernel_launch_config.csv: one row per kernel, with, per trace,
-    the % of the kernel time, launches, mean duration (us), grid (blocks per
-    grid) and block (threads per block); a range when it changes."""
+    the % of the kernel time, launches, mean, minimum and maximum duration
+    (us), grid (blocks per grid) and block (threads per block); a range when
+    it changes."""
     if not kernels:
         return
     file_path = os.path.join(os.getcwd(), 'kernel_launch_config.csv')
@@ -756,6 +760,8 @@ def print_kernel_launch_config_csv(kernels, trace_list, trace_labels):
         header += ['"{} % Kernel time"'.format(label),
                    '"{} Launches"'.format(label),
                    '"{} Mean duration (us)"'.format(label),
+                   '"{} Min duration (us)"'.format(label),
+                   '"{} Max duration (us)"'.format(label),
                    '"{} Grid (blocks)"'.format(label),
                    '"{} Block (threads)"'.format(label)]
     with open(file_path, 'w') as output:
@@ -766,13 +772,15 @@ def print_kernel_launch_config_csv(kernels, trace_list, trace_labels):
             for trace in trace_list:
                 entry = row['traces'].get(trace)
                 if entry is None:
-                    line += ['0.000000', '0', '', '', '']
+                    line += ['0.000000', '0', '', '', '', '', '']
                     continue
                 line.append('{0:.6f}'.format(entry['pct']))
                 line.append('{0:.0f}'.format(entry['launches'])
                             if entry['launches'] is not None else 'Non-Avail')
-                line.append('{0:.3f}'.format(entry['mean_us'])
-                            if entry['mean_us'] is not None else 'Non-Avail')
+                for key in ('mean_us', 'min_us', 'max_us'):
+                    line.append('{0:.3f}'.format(entry[key])
+                                if entry.get(key) is not None
+                                else 'Non-Avail')
                 line.append(_size_text(entry['grid_min'], entry['grid_max']))
                 line.append(_size_text(entry['block_min'],
                                        entry['block_max']))

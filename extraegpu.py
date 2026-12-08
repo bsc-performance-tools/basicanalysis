@@ -9,6 +9,7 @@ Paraver cfgs in cfgs/extrae-gpu, run in the paramedir call of each trace:
   on each GPU stream;
 - kernel_grid_min/max, kernel_block_min/max: grid size (blocks per grid) and
   block size (threads per block) of each kernel;
+- kernel_duration_min/max: shortest and longest execution of each kernel;
 - mpi_gpu_state: time of each process with the Host in MPI or not and a
   kernel running on its GPU streams or not (MPI traces).
 
@@ -65,6 +66,8 @@ CFGS = OrderedDict([
     ('kernel_grid_max', ('kernel', 'grid')),
     ('kernel_block_min', ('kernel', 'block')),
     ('kernel_block_max', ('kernel', 'block')),
+    ('kernel_duration_min', ('kernel',)),
+    ('kernel_duration_max', ('kernel',)),
     ('mpi_gpu_state', ('kernel',)),
 ])
 MPI_CFGS = ('mpi_calls_time', 'mpi_calls_count', 'mpi_gpu_state')
@@ -170,11 +173,12 @@ def short_kernel_name(name):
 
 def parse_kernels(stats):
     """Kernels of the GPU streams: list of {'name', 'short', 'time_us',
-    'launches', 'grid_min', 'grid_max', 'block_min', 'block_max'} (None when
-    not in the trace), added over the streams, largest time first.
+    'launches', 'grid_min', 'grid_max', 'block_min', 'block_max',
+    'duration_min', 'duration_max'} (None when not in the trace; durations
+    in us), added over the streams, largest time first.
 
     stats: {cfg name: stats path} (kernel_time, kernel_count,
-    kernel_grid_min/max, kernel_block_min/max)."""
+    kernel_grid_min/max, kernel_block_min/max, kernel_duration_min/max)."""
     header, time_rows = _read_table(stats.get('kernel_time'))
     if not header:
         return []
@@ -183,7 +187,8 @@ def parse_kernels(stats):
     # in every process with older Extrae versions).
     tables = {}
     for name in ('kernel_count', 'kernel_grid_min', 'kernel_grid_max',
-                 'kernel_block_min', 'kernel_block_max'):
+                 'kernel_block_min', 'kernel_block_max',
+                 'kernel_duration_min', 'kernel_duration_max'):
         table_header, rows = _read_table(stats.get(name))
         if len(rows) == len(time_rows):
             tables[name] = (table_header, rows)
@@ -199,7 +204,8 @@ def parse_kernels(stats):
             entry = kernels.setdefault(kernel, {
                 'name': kernel, 'short': short_kernel_name(kernel),
                 'time_us': 0.0, 'launches': None, 'grid_min': None,
-                'grid_max': None, 'block_min': None, 'block_max': None})
+                'grid_max': None, 'block_min': None, 'block_max': None,
+                'duration_min': None, 'duration_max': None})
             entry['time_us'] += time_ns / NS_PER_US
             for name, (table_header, table) in tables.items():
                 if kernel not in table_header:
@@ -212,15 +218,17 @@ def parse_kernels(stats):
                     continue
                 if name == 'kernel_count':
                     entry['launches'] = (entry['launches'] or 0.0) + value
+                    continue
+                if name.startswith('kernel_duration_'):
+                    value /= NS_PER_US
+                key = name[len('kernel_'):]
+                old = entry[key]
+                if old is None:
+                    entry[key] = value
+                elif key.endswith('_min'):
+                    entry[key] = min(old, value)
                 else:
-                    key = name[len('kernel_'):]
-                    old = entry[key]
-                    if old is None:
-                        entry[key] = value
-                    elif key.endswith('_min'):
-                        entry[key] = min(old, value)
-                    else:
-                        entry[key] = max(old, value)
+                    entry[key] = max(old, value)
     return sorted(kernels.values(), key=lambda entry: -entry['time_us'])
 
 
