@@ -2545,6 +2545,89 @@ metrics:
     sources:
       - basicanalysis_gpu_assessment
 
+  dev_kernel_launches_ratio:
+    name: Kernel Launches Ratio
+    short_name: Launches ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Ratio of the number of kernel executions relative to the reference execution.
+    formula:
+      text: Launches ratio = L / L_ref
+      latex: \frac{L}{L_{ref}}
+      variables:
+        L: >-
+          Kernel executions on all the GPU streams.
+        L_ref: >-
+          Kernel executions in the reference execution.
+    interpretation:
+      reading: >-
+        With the same work split in more processes, each process launches its own kernels: the launches grow with the processes while the work per kernel shrinks.
+      low: >-
+        Fewer launches than the reference.
+      high: >-
+        More launches than the reference; with a Mean Kernel Duration Ratio below 1, launch overhead grows.
+    next_steps:
+      - Compare with the Mean Kernel Duration Ratio and the Host Time in Kernel Launch Calls.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_mean_ratio:
+    name: Mean Kernel Duration Ratio
+    short_name: Mean kernel ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Ratio of the mean kernel duration relative to the reference execution.
+    formula:
+      text: Mean kernel ratio = mean kernel duration / mean kernel duration_ref
+      latex: \frac{\bar{t}_k}{\bar{t}_{k,ref}}
+      variables:
+        mean kernel duration: >-
+          Kernel time added over the streams / kernel executions.
+    interpretation:
+      reading: >-
+        Below 1, kernels get shorter (less work per kernel); short kernels get closer to the launch cost.
+      low: >-
+        Shorter kernels than the reference.
+      high: >-
+        Longer kernels than the reference.
+    next_steps:
+      - Inspect the grid sizes in the Kernel Launch Configuration.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_transfer_time_ratio:
+    name: Transfer Time Ratio
+    short_name: Transfer ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Ratio of the device time in memory transfers outside kernels relative to the reference execution.
+    formula:
+      text: Transfer ratio = T_xfer / T_xfer,ref
+      latex: \frac{T_{xfer}}{T_{xfer,ref}}
+      variables:
+        T_xfer: >-
+          Transfer Time Outside Kernels, added over the devices.
+    interpretation:
+      reading: >-
+        Compare with the Workload Ratio: transfers that grow faster than the workload (for example halo exchanges through the Host) add device time.
+      low: >-
+        Less transfer time than the reference.
+      high: >-
+        More transfer time than the reference.
+    next_steps:
+      - Inspect the memory calls of the call breakdown.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
   dev_sm_issue_ratio:
     name: SM Issue Activity Ratio
     short_name: SM issue ratio

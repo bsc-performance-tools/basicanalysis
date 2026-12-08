@@ -954,6 +954,19 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("dev_dram_read_ratio", "DRAM Read Volume Ratio"),
             ("dev_dram_write_ratio", "DRAM Write Volume Ratio"),
         ])],
+        # Extrae GPU traces (no GPU counters).
+        "extrae_ratio_groups": [(None, [
+            ("dev_workload_ratio", "Workload Ratio"),
+            ("dev_kernel_time_ratio", "Kernel Time Ratio"),
+            ("dev_kernel_launches_ratio", "Kernel Launches Ratio"),
+            ("dev_kernel_mean_ratio", "Mean Kernel Duration Ratio"),
+            ("dev_transfer_time_ratio", "Transfer Time Ratio"),
+        ])],
+        "extrae_scalability_groups": [(None, [
+            ("dev_workload_ratio", "Workload Ratio"),
+            ("dev_comp_scale_unscaled",
+             "Device Computation Scalability (unscaled)"),
+        ])],
         "scalability_label": "Scalability (%)",
         "scalability_groups": [(None, [
             ("dev_workload_ratio", "Workload Ratio"),
@@ -2930,6 +2943,12 @@ def _build_extrae_complementary_guidance_html():
                 and their grid and block sizes.
             </li>
             <li>
+                <strong>Work Growth with the Workload</strong> (two or more
+                executions): the kernel time, launches, mean kernel duration
+                and transfer time compared with the reference, next to the
+                Workload Ratio.
+            </li>
+            <li>
                 <strong>Where the Host Time Goes</strong>: the time of the
                 Host units in MPI calls, in each group of GPU library calls
                 and outside them, with the call breakdown.
@@ -3373,14 +3392,23 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
 
     spec = COMPLEMENTARY_SECTIONS["workload"]
     workload = ""
-    if len(trace_list) > 1 and not extrae:
-        ratios = card("work-ratio", spec["ratio_groups"], spec["ratio_label"],
-                      card_class="cm-view-ratios")
-        if printable:
+    prefix = "extrae_" if extrae else ""
+    if len(trace_list) > 1:
+        ratios = card("work-ratio", spec[prefix + "ratio_groups"],
+                      spec["ratio_label"], card_class="cm-view-ratios")
+        # Extrae: the only scalability is the Device Computation
+        # Scalability (unscaled), N/A with strong scaling; without it the
+        # card would only repeat the workload row.
+        has_scalability = not extrae or any(
+            _clean_value(_read_metric(
+                metrics_result.get("device_work_factors") or {},
+                "dev_comp_scale_unscaled", trace)) is not None
+            for trace in trace_list)
+        if printable or not has_scalability:
             workload = ratios
         else:
             scalability = card("work-scalability",
-                               spec["scalability_groups"],
+                               spec[prefix + "scalability_groups"],
                                spec["scalability_label"],
                                card_class="cm-view-scalability")
             if ratios or scalability:

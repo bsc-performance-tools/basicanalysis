@@ -207,5 +207,21 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(factors['dev_gpu_busy']['t'], 'Non-Avail')
 
 
+    def test_work_ratios(self):
+        raw = {'count_devices': {'a': 1.0, 'b': 2.0},
+               'useful_device': {'a': 10.0, 'b': 12.0},
+               'useful_memtransf_device': {'a': 11.0, 'b': 16.0},
+               'extrae_kernels': {
+                   'a': [{'time_us': 10.0, 'launches': 10.0}],
+                   'b': [{'time_us': 12.0, 'launches': 40.0}]}}
+        factors = gpuassessment.create_work_ratio_factors(
+            raw, ['a', 'b'], None)
+        self.assertAlmostEqual(factors['dev_kernel_time_ratio']['b'], 1.2)
+        self.assertAlmostEqual(factors['dev_kernel_launches_ratio']['b'], 4.0)
+        self.assertAlmostEqual(factors['dev_kernel_mean_ratio']['b'], 0.3)
+        self.assertAlmostEqual(factors['dev_transfer_time_ratio']['b'], 4.0)
+        self.assertEqual(factors['dev_kernel_launches_ratio']['a'], 1.0)
+
+
 if __name__ == '__main__':
     unittest.main()

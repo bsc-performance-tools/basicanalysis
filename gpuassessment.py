@@ -126,6 +126,10 @@ mod_work_ratio_doc = OrderedDict([
     ('dev_tensor_ratio', 'Tensor Core Activity Ratio'),
     ('dev_dram_read_ratio', 'DRAM Read Volume Ratio'),
     ('dev_dram_write_ratio', 'DRAM Write Volume Ratio'),
+    # Extrae GPU traces (kernel table and stream states).
+    ('dev_kernel_launches_ratio', 'Kernel Launches Ratio'),
+    ('dev_kernel_mean_ratio', 'Mean Kernel Duration Ratio'),
+    ('dev_transfer_time_ratio', 'Transfer Time Ratio'),
 ])
 
 WORK_RATIO_INTEGRALS = OrderedDict([
@@ -343,6 +347,10 @@ def create_work_ratio_factors(raw_data, trace_list, scaling_info):
                 continue
             factors[key][trace] = (integral / integral_ref
                                    if integral_ref > 0 else 'NaN')
+        for key, value, value_ref in _extrae_work(raw_data, trace,
+                                                  reference):
+            factors[key][trace] = (value / value_ref if value_ref
+                                   else 'NaN')
 
     # Without any counter or kernel ratio, the workload row alone says
     # nothing: leave the table empty.
@@ -352,6 +360,33 @@ def create_work_ratio_factors(raw_data, trace_list, scaling_info):
         for trace in trace_list:
             factors['dev_workload_ratio'][trace] = 'Non-Avail'
     return factors
+
+
+def _extrae_work(raw_data, trace, reference):
+    """(ratio key, value, reference value) of the Extrae work: kernel
+    launches, mean kernel duration (kernel time on the streams / launches)
+    and transfer time outside kernels. Empty when a trace has no kernel
+    table (nsys2prv traces)."""
+    def work(name):
+        kernels = (raw_data.get('extrae_kernels') or {}).get(name) or []
+        launches = [entry.get('launches') for entry in kernels]
+        if not kernels or any(count is None for count in launches) \
+                or not sum(launches):
+            return None
+        busy = _number(_raw(raw_data, 'useful_memtransf_device', name))
+        kernel = _number(_raw(raw_data, 'useful_device', name))
+        transfer = (max(0.0, busy - kernel)
+                    if busy is not None and kernel is not None else None)
+        stream_time = sum(entry['time_us'] for entry in kernels)
+        return {'dev_kernel_launches_ratio': sum(launches),
+                'dev_kernel_mean_ratio': stream_time / sum(launches),
+                'dev_transfer_time_ratio': transfer}
+
+    values, values_ref = work(trace), work(reference)
+    if values is None or values_ref is None:
+        return []
+    return [(key, values[key], values_ref[key]) for key in values
+            if values[key] is not None and values_ref[key] is not None]
 
 
 def format_ratio(value):
