@@ -2963,7 +2963,8 @@ def _build_extrae_complementary_guidance_html():
                 <strong>Work Growth with the Workload</strong> (two or more
                 executions): the kernel time, launches, mean kernel duration
                 and transfer time compared with the reference, next to the
-                Workload Ratio.
+                Workload Ratio, and the same per kernel, with the kernels
+                that add the most kernel time first.
             </li>
             <li>
                 <strong>Where the Host Time Goes</strong>: the time of the
@@ -3320,6 +3321,73 @@ def _build_kernel_config_html(kernels, trace_list, trace_labels,
             body="".join(body))
 
 
+def _build_kernel_scaling_html(rows, trace_list, trace_labels):
+    """Per-Kernel Scaling (Extrae GPU traces, two or more executions): for
+    the kernels with the largest share of the added kernel time, their % of
+    the kernel time of the reference and, per execution after it, the
+    time, launches and mean duration ratios and the % of the added kernel
+    time (gpuassessment.create_kernel_scaling). Returns "" without rows."""
+
+    if not rows or len(trace_list) < 2:
+        return ""
+    shown = rows[:KERNEL_CONFIG_ROWS]
+    reference = html.escape(trace_labels[0])
+    head1 = ["<th rowspan='2' class='metric-column-header'>Kernel</th>",
+             "<th rowspan='2'>% Kernel time<br>({})</th>".format(reference)]
+    head2 = []
+    for label in trace_labels[1:]:
+        head1.append("<th colspan='4'>{}</th>".format(html.escape(label)))
+        head2.append("<th>Time</th><th>Launches</th><th>Mean</th>"
+                     "<th>% of added<br>kernel time</th>")
+
+    def ratio_cell(value, status):
+        if value is None:
+            return "<td>{}</td>".format(status or "Non-Avail")
+        return "<td>{}</td>".format(gpuassessment.format_ratio(value))
+    body = []
+    for row in shown:
+        cells = ["<td style='text-align:left;white-space:nowrap' "
+                 "title='{}'><code>{}</code></td>".format(
+                     html.escape(row["kernel"], quote=True),
+                     html.escape(row["display"])),
+                 "<td>{0:.2f}%</td>".format(row["ref_pct"])]
+        for trace in trace_list[1:]:
+            entry = row["traces"].get(trace)
+            if entry is None:
+                cells.append("<td colspan='4'>\u2013</td>")
+                continue
+            for key in ("time_ratio", "launches_ratio", "mean_ratio"):
+                cells.append(ratio_cell(entry[key], entry["status"]))
+            share = entry["added_share"]
+            cells.append("<td>{}</td>".format(
+                "{0:+.1f}%".format(share) if share is not None else "\u2013"))
+        body.append("<tr>" + "".join(cells) + "</tr>")
+
+    more = len(rows) - len(shown)
+    note = (
+        "Per-kernel scaling: each kernel compared with the reference ({ref})."
+        " Time, Launches and Mean are \u00d7 the reference; read them with "
+        "the Workload Ratio. % of added kernel time: the part of the change "
+        "of the kernel time (sum over the streams) that comes from the "
+        "kernel; the kernels that limit the Device Computation Scalability "
+        "come first{more}. All the kernels are in "
+        "<code>kernel_scaling.csv</code>.").format(
+        ref=reference,
+        more="; {} more kernels are not listed".format(more)
+        if more > 0 else "")
+    return (
+        "<p class='trace-header-note'>{note}</p>"
+        "<div class='metric-table-card gpu-assessment-card' "
+        "data-export-name='complementary-kernel-scaling'>"
+        "<div class='efficiency-table-wrapper'>"
+        "<table class='metric-table device-hwc-indicators "
+        "gpu-assessment-indicators cm-call-table'>"
+        "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
+        "<tbody>{body}</tbody></table></div></div>").format(
+            note=note, head1="".join(head1), head2="".join(head2),
+            body="".join(body))
+
+
 def _is_extrae_complementary(metrics_result):
     """Whether the Complementary Metrics view is the one of Extrae GPU
     traces (kernel launch configuration, Host time per runtime): only
@@ -3440,6 +3508,10 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                     + _cm_switch_html([("ratios", "Ratios"),
                                        ("scalability", "Scalability")])
                     + ratios + scalability + "</div>")
+    if extrae and workload:
+        workload += _build_kernel_scaling_html(
+            metrics_result.get("kernel_scaling") or [], trace_list,
+            trace_labels)
     cards["workload"] = workload
 
     cards["host_mpi"] = card(

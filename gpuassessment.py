@@ -631,6 +631,119 @@ def _size_text(low, high):
     return '{0:.0f}-{1:.0f}'.format(low, high)
 
 
+# Share of the added kernel time is only given when the kernel time changes
+# by at least this fraction of the reference (otherwise the shares of a tiny
+# change are large and meaningless).
+KERNEL_SCALING_MIN_CHANGE = 0.01
+
+
+def create_kernel_scaling(kernels, trace_list):
+    """Per-kernel scaling of Extrae GPU traces (two or more executions),
+    for the report and kernel_scaling.csv, from the kernel launch
+    configuration (create_kernel_launch_config): a list of {'kernel',
+    'display', 'ref_pct', 'traces': {trace: {'time_ratio', 'launches_ratio',
+    'mean_ratio', 'added_share', 'status'}}} for the traces after the
+    reference (the first one).
+
+    The ratios are value / value of the reference (None when the kernel or
+    the value is missing in one of them; status 'new' or 'absent' then).
+    added_share is the % of the change of the kernel time (sum of the kernel
+    times of the streams, T - T_ref) that comes from the kernel:
+    100 x (t - t_ref) / (T - T_ref); None when the kernel time changes by
+    less than KERNEL_SCALING_MIN_CHANGE of the reference. The kernels with
+    the largest share of the added kernel time come first."""
+    if len(trace_list) < 2 or not kernels:
+        return []
+    reference = trace_list[0]
+    totals = {trace: sum(row['traces'][trace]['time_us'] for row in kernels
+                         if trace in row['traces'])
+              for trace in trace_list}
+    if not totals[reference]:
+        return []
+
+    def ratio(value, value_ref):
+        if value is None or not value_ref:
+            return None
+        return value / value_ref
+
+    rows = []
+    for row in kernels:
+        entry_ref = row['traces'].get(reference)
+        out = {'kernel': row['kernel'], 'display': row['display'],
+               'ref_pct': entry_ref['pct'] if entry_ref else 0.0,
+               'traces': OrderedDict()}
+        for trace in trace_list[1:]:
+            if not totals[trace]:
+                continue
+            entry = row['traces'].get(trace)
+            time = entry['time_us'] if entry else 0.0
+            time_ref = entry_ref['time_us'] if entry_ref else 0.0
+            change = totals[trace] - totals[reference]
+            status = ('new' if entry_ref is None
+                      else 'absent' if entry is None else '')
+            out['traces'][trace] = {
+                'time_ratio': ratio(time, time_ref) if not status else None,
+                'launches_ratio': (ratio(entry.get('launches'),
+                                         entry_ref.get('launches'))
+                                   if not status else None),
+                'mean_ratio': (ratio(entry.get('mean_us'),
+                                     entry_ref.get('mean_us'))
+                               if not status else None),
+                'added_share': (100.0 * (time - time_ref) / change
+                                if abs(change) >= KERNEL_SCALING_MIN_CHANGE
+                                * totals[reference] else None),
+                'status': status,
+            }
+        rows.append(out)
+
+    def weight(row):
+        shares = [abs(v['added_share']) for v in row['traces'].values()
+                  if v['added_share'] is not None]
+        return (-(max(shares) if shares else 0.0), -row['ref_pct'])
+    return sorted(rows, key=weight)
+
+
+def print_kernel_scaling_csv(rows, trace_list, trace_labels):
+    """Write kernel_scaling.csv: one row per kernel, with its % of the
+    kernel time of the reference and, per execution after the reference,
+    the time, launches and mean duration ratios and the % of the added
+    kernel time."""
+    if not rows:
+        return
+    file_path = os.path.join(os.getcwd(), 'kernel_scaling.csv')
+    header = ['"Kernel"', '"Full name"',
+              '"{} % Kernel time"'.format(trace_labels[0])]
+    for label in trace_labels[1:]:
+        header += ['"{} Time ratio"'.format(label),
+                   '"{} Launches ratio"'.format(label),
+                   '"{} Mean duration ratio"'.format(label),
+                   '"{} % of added kernel time"'.format(label)]
+
+    def text(value, status=''):
+        if value is None:
+            return status or 'Non-Avail'
+        return '{0:.6f}'.format(value)
+    with open(file_path, 'w') as output:
+        output.write(','.join(header) + '\n')
+        for row in rows:
+            line = ['"{}"'.format(row['display'].replace('"', "'")),
+                    '"{}"'.format(row['kernel'].replace('"', "'")),
+                    '{0:.6f}'.format(row['ref_pct'])]
+            for trace in trace_list[1:]:
+                entry = row['traces'].get(trace)
+                if entry is None:
+                    line += ['Non-Avail'] * 4
+                    continue
+                line += [text(entry['time_ratio'], entry['status']),
+                         text(entry['launches_ratio'], entry['status']),
+                         text(entry['mean_ratio'], entry['status']),
+                         text(entry['added_share'])]
+            output.write(','.join(line) + '\n')
+    print('======== Output File: Kernel Scaling ========')
+    print('Kernel Scaling written to {}'.format(file_path))
+    print('')
+
+
 def print_kernel_launch_config_csv(kernels, trace_list, trace_labels):
     """Write kernel_launch_config.csv: one row per kernel, with, per trace,
     the % of the kernel time, launches, mean duration (us), grid (blocks per

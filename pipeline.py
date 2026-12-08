@@ -157,6 +157,8 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
             )
 
         add_io_metrics(other_metrics, raw_data, io_data, trace_list)
+        kernel_launch_config = gpuassessment.create_kernel_launch_config(
+            raw_data, trace_list)
 
         return _without_simulated_metrics(raw_data, {
             "kind": "hybrid",
@@ -179,8 +181,9 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
                 raw_data, trace_list),
             "host_call_breakdown": gpuassessment.create_host_call_breakdown(
                 raw_data, trace_list),
-            "kernel_launch_config": gpuassessment.create_kernel_launch_config(
-                raw_data, trace_list),
+            "kernel_launch_config": kernel_launch_config,
+            "kernel_scaling": gpuassessment.create_kernel_scaling(
+                kernel_launch_config, trace_list),
             "gpu_usage_factors": gpuassessment.create_gpu_usage_factors(
                 raw_data, trace_list),
             "scaling_info": scaling_info,
@@ -403,6 +406,12 @@ def generate_reports(metrics_result, analysis_result, trace_list, trace_processe
             if metrics_result.get("kernel_launch_config"):
                 gpuassessment.print_kernel_launch_config_csv(
                     metrics_result["kernel_launch_config"], trace_list,
+                    hybridmetrics._build_hybrid_configuration_labels(
+                        trace_list, trace_processes, trace_tasks,
+                        trace_threads, trace_mode, raw_data))
+            if metrics_result.get("kernel_scaling"):
+                gpuassessment.print_kernel_scaling_csv(
+                    metrics_result["kernel_scaling"], trace_list,
                     hybridmetrics._build_hybrid_configuration_labels(
                         trace_list, trace_processes, trace_tasks,
                         trace_threads, trace_mode, raw_data))

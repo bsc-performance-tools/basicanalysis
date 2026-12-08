@@ -245,6 +245,48 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(factors['dev_launches_per_mpi']['t'], 'Non-Avail')
 
 
+    def test_kernel_scaling(self):
+        # Reference a: k1 60 us (6 launches), k2 40 us (4); b: k1 60 us
+        # (12 launches), k2 100 us (5), new k3 20 us. Added time 80 us.
+        def kernel(name, time, launches):
+            return {'name': name, 'short': name, 'time_us': time,
+                    'launches': launches}
+        raw = {'extrae_kernels': {
+            'a': [kernel('k1', 60.0, 6.0), kernel('k2', 40.0, 4.0)],
+            'b': [kernel('k2', 100.0, 5.0), kernel('k1', 60.0, 12.0),
+                  kernel('k3', 20.0, 1.0)]}}
+        config = gpuassessment.create_kernel_launch_config(raw, ['a', 'b'])
+        rows = gpuassessment.create_kernel_scaling(config, ['a', 'b'])
+        self.assertEqual([row['kernel'] for row in rows], ['k2', 'k3', 'k1'])
+        k2 = rows[0]['traces']['b']
+        self.assertAlmostEqual(k2['time_ratio'], 2.5)
+        self.assertAlmostEqual(k2['launches_ratio'], 1.25)
+        self.assertAlmostEqual(k2['mean_ratio'], 2.0)
+        self.assertAlmostEqual(k2['added_share'], 75.0)
+        self.assertEqual(rows[1]['traces']['b']['status'], 'new')
+        self.assertIsNone(rows[1]['traces']['b']['time_ratio'])
+        self.assertAlmostEqual(rows[1]['traces']['b']['added_share'], 25.0)
+        k1 = rows[2]['traces']['b']
+        self.assertAlmostEqual(k1['time_ratio'], 1.0)
+        self.assertAlmostEqual(k1['mean_ratio'], 0.5)
+        self.assertAlmostEqual(k1['added_share'], 0.0)
+        self.assertAlmostEqual(rows[0]['ref_pct'], 40.0)
+        # Report table, and nothing with a single execution.
+        html_table = interactiveplots._build_kernel_scaling_html(
+            rows, ['a', 'b'], ['A', 'B'])
+        self.assertIn('2.50\u00d7', html_table)
+        self.assertIn('+75.0%', html_table)
+        self.assertIn('new', html_table)
+        self.assertEqual(gpuassessment.create_kernel_scaling(config, ['a']),
+                         [])
+        # A change below 1% of the reference: no shares.
+        raw['extrae_kernels']['b'] = [kernel('k1', 60.5, 6.0),
+                                      kernel('k2', 40.0, 4.0)]
+        config = gpuassessment.create_kernel_launch_config(raw, ['a', 'b'])
+        rows = gpuassessment.create_kernel_scaling(config, ['a', 'b'])
+        self.assertIsNone(rows[0]['traces']['b']['added_share'])
+
+
     def test_work_ratios(self):
         raw = {'count_devices': {'a': 1.0, 'b': 2.0},
                'useful_device': {'a': 10.0, 'b': 12.0},
