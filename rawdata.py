@@ -3721,6 +3721,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
         trace_raw_data.update(
             extraegpu.kernel_duration_bins(extrae_gpu_stats))
         trace_raw_data.update(extraegpu.transfers(extrae_gpu_stats))
+        trace_raw_data.update(extraegpu.stream_usage(extrae_gpu_stats))
         trace_raw_data['extrae_kernels'] = extraegpu.parse_kernels(
             extrae_gpu_stats)
 

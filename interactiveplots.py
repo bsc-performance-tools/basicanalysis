@@ -909,7 +909,13 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("dev_gpu_busy", "GPU Busy (kernels or transfers)"),
             ("dev_kernel_launches", "Kernel Launches"),
             ("dev_kernel_mean", "Mean Kernel Duration"),
-            ("dev_kernel_concurrency", "Kernel Concurrency (streams)"),
+            ("dev_kernel_concurrency", "Kernel Concurrency (per GPU)"),
+        ]), ("Streams of each process", [
+            ("dev_streams_per_process", "Streams with Kernels per Process"),
+            ("dev_stream_overlap",
+             "Kernel-Active Time with Two or More Streams Busy (%)"),
+            ("dev_stream_max_concurrent",
+             "Most Streams Running Kernels at Once"),
         ]), ("Kernel time by duration of the kernel executions (%)", [
             ("dev_kernel_time_lt10us", "Below 10 \u00b5s"),
             ("dev_kernel_time_10_100us", "10\u2013100 \u00b5s"),
@@ -1028,6 +1034,8 @@ GPU_ASSESSMENT_UNITS.update({
     "dev_no_kernel_in_mpi": "%", "dev_mpi_in_no_kernel": "%",
     "dev_kernel_time_lt10us": "%", "dev_kernel_time_10_100us": "%",
     "dev_kernel_time_100us_1ms": "%", "dev_kernel_time_ge1ms": "%",
+    "dev_streams_per_process": "", "dev_stream_overlap": "%",
+    "dev_stream_max_concurrent": "",
     "dev_transfer_busy_pct": "%", "dev_h2d_transfers": "",
     "dev_d2h_transfers": "", "dev_h2d_volume": "MB", "dev_d2h_volume": "MB",
     "dev_h2d_mean_size": "B", "dev_d2h_mean_size": "B",
@@ -2974,7 +2982,8 @@ def _build_extrae_complementary_guidance_html():
             <li>
                 <strong>GPU Usage Over the Execution</strong>: how much of
                 the execution the GPUs ran kernels or transfers, how many
-                kernels, how long, how many streams at once, how the
+                kernels, how long, how many streams at once (on each GPU and
+                within each process), how the
                 kernel time splits by the duration of the kernels, and the
                 transfers between the Host and the GPUs in each direction.
             </li>

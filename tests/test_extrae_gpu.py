@@ -331,6 +331,34 @@ class ExtraeGpuTest(unittest.TestCase):
             'dev_h2d_mean_size', 5000 / 6), '833')
 
 
+    def test_stream_usage(self):
+        # Process 1: 2 streams with kernels (and one without); process 2: 1.
+        # The kernel event on a Host row (older Extrae) is not a stream.
+        labels = ['THREAD 1.1.1', 'GPU-D1.S1', 'GPU-D1.S2', 'GPU-D1.S3',
+                  'THREAD 1.2.1', 'GPU-D1.S1']
+        kernel_time = self.write('kt', table(
+            list(zip(labels, [[5, 0], [100, 0], [0, 30], [0, 0], [0, 0],
+                              [50, 0]])), [KERNEL, 'b']))
+        # Time with 1, 2, 3 streams busy (ns), per process.
+        concurrency = self.write('sc', table(
+            [('TASK 1.1', [6000, 3000, 1000]), ('TASK 1.2', [10000, 0, 0])],
+            ['1', '2', '3']))
+        raw = extraegpu.stream_usage({'kernel_time': kernel_time,
+                                      'stream_concurrency': concurrency})
+        self.assertEqual(raw['kernel_streams_total'], 3.0)
+        self.assertEqual(raw['kernel_stream_processes'], 2.0)
+        self.assertAlmostEqual(raw['stream_active_time'], 20.0)
+        self.assertAlmostEqual(raw['stream_concurrent_time'], 4.0)
+        self.assertEqual(raw['stream_max_concurrent'], 3.0)
+        self.assertEqual(extraegpu.stream_usage({}), {})
+        raw = {key: {'t': value} for key, value in raw.items()}
+        raw['extrae_kernels'] = {'t': [{'time_us': 20.0, 'launches': 2.0}]}
+        factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])
+        self.assertAlmostEqual(factors['dev_streams_per_process']['t'], 1.5)
+        self.assertAlmostEqual(factors['dev_stream_overlap']['t'], 20.0)
+        self.assertEqual(factors['dev_stream_max_concurrent']['t'], 3.0)
+
+
     def test_kernel_scaling(self):
         # Reference a: k1 60 us (6 launches), k2 40 us (4); b: k1 60 us
         # (12 launches), k2 100 us (5), new k3 20 us. Added time 80 us.

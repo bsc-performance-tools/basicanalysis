@@ -14,6 +14,8 @@ Paraver cfgs in cfgs/extrae-gpu, run in the paramedir call of each trace:
   (KERNEL_DURATION_BINS), from the template kernel_duration_bin.cfg;
 - transfer_h2d/d2h_count/bytes: Host-to-Device and Device-to-Host transfers
   (communications with a size between the Host and the GPU streams);
+- stream_concurrency: time of each process with 1, 2, ... of its streams
+  running kernels at once;
 - mpi_gpu_state: time of each process with the Host in MPI or not and a
   kernel running on its GPU streams or not (MPI traces).
 
@@ -31,7 +33,9 @@ With them, rawdata.py writes for the trace:
 - mpi_gpu_*: the time of the processes in each combination of Host in MPI
   and kernel running (mpi_gpu_state);
 - kernel_time_bin_*: the kernel time in each duration range;
-- transfer_*: number and bytes of the transfers in each direction.
+- transfer_*: number and bytes of the transfers in each direction;
+- kernel_streams_* / stream_*: streams with kernels per process and the
+  time with several of them running kernels at once.
 """
 
 import os
@@ -79,6 +83,7 @@ CFGS = OrderedDict([
     ('transfer_h2d_bytes', ()),
     ('transfer_d2h_count', ()),
     ('transfer_d2h_bytes', ()),
+    ('stream_concurrency', ('kernel',)),
 ])
 TRANSFER_CFGS = ('transfer_h2d_count', 'transfer_h2d_bytes',
                  'transfer_d2h_count', 'transfer_d2h_bytes')
@@ -353,4 +358,48 @@ def transfers(stats):
         raw[name] = sum(
             sum(_number(text) or 0.0 for text in fields)
             for label, fields in rows if not is_host_row(label))
+    return raw
+
+
+def stream_usage(stats):
+    """Streams of the processes: raw data {'kernel_streams_total',
+    'kernel_stream_processes'} (streams with kernel time and processes with
+    them, from kernel_time: the stream rows follow the Host row of their
+    process) and {'stream_active_time', 'stream_concurrent_time',
+    'stream_max_concurrent'} (us with at least one / two or more streams of
+    a process running kernels, added over the processes, and the most
+    streams at once, from stream_concurrency). Each part is left out
+    without its table."""
+    raw = {}
+    _header, rows = _read_table(stats.get('kernel_time'))
+    if rows:
+        per_process = []
+        for label, fields in rows:
+            if is_host_row(label):
+                per_process.append(0)
+            elif per_process and sum(_number(text) or 0.0
+                                     for text in fields) > 0:
+                per_process[-1] += 1
+        used = [count for count in per_process if count]
+        raw['kernel_streams_total'] = float(sum(used))
+        raw['kernel_stream_processes'] = float(len(used))
+    header, rows = _read_table(stats.get('stream_concurrency'))
+    if header:
+        active = concurrent = 0.0
+        most = 0.0
+        for index, column in enumerate(header):
+            level = _number(column)
+            if not level:
+                continue
+            time_ns = sum((_number(fields[index]) or 0.0)
+                          if index < len(fields) else 0.0
+                          for _label, fields in rows)
+            active += time_ns
+            if level >= 2:
+                concurrent += time_ns
+            if time_ns > 0:
+                most = max(most, level)
+        raw['stream_active_time'] = active / NS_PER_US
+        raw['stream_concurrent_time'] = concurrent / NS_PER_US
+        raw['stream_max_concurrent'] = most
     return raw

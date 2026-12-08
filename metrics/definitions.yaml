@@ -2219,6 +2219,75 @@ metrics:
     sources:
       - basicanalysis_gpu_assessment
 
+  dev_streams_per_process:
+    name: Streams with Kernels per Process
+    short_name: Streams per process
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean number of GPU streams with kernel executions in each process that launches kernels.
+    formula:
+      text: Streams per process = streams with kernel time / processes with such streams
+    interpretation:
+      reading: >-
+        Several streams allow kernels of a process to overlap, but do not make them overlap: read it with the Kernel-Active Time with Two or More Streams Busy.
+      low: >-
+        One stream per process: the kernels of a process run one after the other.
+      high: >-
+        Several streams per process.
+    next_steps:
+      - If there are several streams but little overlap, check in Paraver whether the kernels of different streams depend on each other or are synchronized.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_stream_overlap:
+    name: Kernel-Active Time with Two or More Streams Busy
+    short_name: Stream overlap
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the time in which a process runs kernels that has kernels on two or more of its streams at the same time, added over the processes.
+    formula:
+      text: Stream overlap = time with two or more streams of a process running kernels / time with at least one, both added over the processes
+    interpretation:
+      reading: >-
+        Measured within each process. The Kernel Concurrency is measured per GPU, so it also counts processes that share a GPU; a high Kernel Concurrency with a low stream overlap means the overlap comes from processes sharing the GPU.
+      low: >-
+        The kernels of each process run one after the other, even with several streams; this is not necessarily a problem.
+      high: >-
+        The kernels of different streams of a process overlap.
+    next_steps:
+      - Read it with the Streams with Kernels per Process and the Most Streams Running Kernels at Once.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_stream_max_concurrent:
+    name: Most Streams Running Kernels at Once
+    short_name: Max streams at once
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Largest number of streams of one process running kernels at the same time in the execution.
+    formula:
+      text: Max streams at once = maximum over the processes and the time of the number of streams running kernels
+    interpretation:
+      reading: >-
+        The highest overlap reached; it can happen for a very short time, so read it with the Kernel-Active Time with Two or More Streams Busy.
+      low: >-
+        1: the kernels of a process never overlap.
+      high: >-
+        Several streams of a process run kernels at the same time at some point.
+    next_steps:
+      - Read it with the stream overlap.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
   dev_kernel_time_lt10us:
     name: Kernel Time in Kernels Below 10 us
     short_name: Kernels below 10 us

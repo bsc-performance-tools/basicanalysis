@@ -100,7 +100,16 @@ host_calls_raw_data_doc = OrderedDict(
     + [('transfer_h2d_count', 'Host-to-Device transfers (total)'),
        ('transfer_h2d_bytes', 'Bytes of the Host-to-Device transfers'),
        ('transfer_d2h_count', 'Device-to-Host transfers (total)'),
-       ('transfer_d2h_bytes', 'Bytes of the Device-to-Host transfers')]
+       ('transfer_d2h_bytes', 'Bytes of the Device-to-Host transfers'),
+       ('kernel_streams_total', 'GPU streams with kernels (total over the '
+        'processes)'),
+       ('kernel_stream_processes', 'Processes with GPU streams with kernels'),
+       ('stream_active_time', 'Time of the processes with at least one '
+        'stream running kernels (total, us)'),
+       ('stream_concurrent_time', 'Time of the processes with two or more '
+        'streams running kernels (total, us)'),
+       ('stream_max_concurrent', 'Most streams of a process running kernels '
+        'at once')]
 )
 
 mod_host_calls_doc = OrderedDict([
@@ -123,6 +132,12 @@ mod_gpu_usage_doc = OrderedDict([
     ('dev_kernel_launches', 'Kernel Launches'),
     ('dev_kernel_mean', 'Mean Kernel Duration (us)'),
     ('dev_kernel_concurrency', 'Kernel Concurrency'),
+    # Streams of each process (Extrae GPU traces).
+    ('dev_streams_per_process', 'Streams with Kernels per Process'),
+    ('dev_stream_overlap', 'Kernel-Active Time with Two or More Streams '
+     'Busy'),
+    ('dev_stream_max_concurrent', 'Most Streams of a Process Running Kernels '
+     'at Once'),
     # Kernel time by duration of the kernel executions (% of the kernel time
     # added over the streams).
     ('dev_kernel_time_lt10us', 'Kernel Time in Kernels Below 10 us'),
@@ -586,6 +601,16 @@ def create_gpu_usage_factors(raw_data, trace_list):
             for key, value in bins.items():
                 factors['dev_kernel_time_' + key][trace] = (
                     100.0 * value / sum(bins.values()))
+        streams = _number(_raw(raw_data, 'kernel_streams_total', trace))
+        processes = _number(_raw(raw_data, 'kernel_stream_processes', trace))
+        if streams is not None and processes:
+            factors['dev_streams_per_process'][trace] = streams / processes
+        active = _number(_raw(raw_data, 'stream_active_time', trace))
+        overlap = _number(_raw(raw_data, 'stream_concurrent_time', trace))
+        if active and overlap is not None:
+            factors['dev_stream_overlap'][trace] = 100.0 * overlap / active
+            factors['dev_stream_max_concurrent'][trace] = _number(
+                _raw(raw_data, 'stream_max_concurrent', trace))
         for direction in ('h2d', 'd2h'):
             count = _number(_raw(raw_data, 'transfer_{}_count'.format(
                 direction), trace))
@@ -909,6 +934,10 @@ def format_value(key, value):
         return '{0:,.2f}'.format(number)
     if key == 'dev_kernel_concurrency':
         return '{0:.2f}'.format(number)
+    if key == 'dev_streams_per_process':
+        return '{0:.1f}'.format(number)
+    if key == 'dev_stream_max_concurrent':
+        return '{0:.0f}'.format(number)
     if key in mod_work_ratio_doc:
         return format_ratio(number)
     return '{0:.2f}%'.format(number)
@@ -919,7 +948,8 @@ TABLES = {
         'doc': mod_gpu_usage_doc,
         'title': (' GPU usage over the execution (Extrae): transfers outside '
                   'kernels, GPU busy,\n launches, mean kernel duration, '
-                  'kernel concurrency, kernel time by kernel duration,\n '
+                  'kernel concurrency, streams per process,\n kernel time by '
+                  'kernel duration, '
                   'transfers and GPU activity during the Host MPI calls:'),
         'csv': 'gpu_usage_metrics.csv',
         'csv_title': 'GPU Usage',
