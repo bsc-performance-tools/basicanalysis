@@ -359,6 +359,42 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(factors['dev_stream_max_concurrent']['t'], 3.0)
 
 
+    def test_evidence_links(self):
+        # The Metric Details of the factors link to the sections of the
+        # Extrae view that are shown, in the order of the view.
+        import json
+        bodies = {'characterization': 'x', 'kernel_config': 'x',
+                  'host_calls': 'x', 'host_mpi': 'x'}
+        html_text = interactiveplots._evidence_and_sections(
+            bodies, 'device-hwc', extrae=True)
+        evidence = json.loads(html_text.split(
+            'window.complementaryEvidence = ')[1].split(';</script>')[0])
+        self.assertEqual(
+            [item['section'] for item in evidence['dev_orches_eff']],
+            ['characterization', 'kernel_config', 'host_calls', 'host_mpi'])
+        self.assertIn('not the Device Communication Efficiency',
+                      evidence['dev_orches_eff'][3]['text'])
+        self.assertEqual(
+            [item['section'] for item in evidence['dev_comm_eff']],
+            ['characterization', 'host_calls'])
+        # One execution: no Work Growth section, only the launch
+        # configuration for the Device Computation Scalability.
+        self.assertEqual(
+            [item['section'] for item in evidence['dev_comp_scale']],
+            ['kernel_config'])
+        # Without MPI there is no GPU Activity During Host MPI section.
+        del bodies['host_mpi']
+        evidence = interactiveplots._complementary_evidence(
+            interactiveplots._complementary_section_numbers(bodies),
+            extrae=True)
+        self.assertNotIn('host_mpi', [item['section'] for item in
+                                      evidence['dev_orches_eff']])
+        # The nsys2prv view keeps its own links.
+        evidence = interactiveplots._complementary_evidence(
+            interactiveplots._complementary_section_numbers(bodies))
+        self.assertIn('GPU Active', evidence['dev_orches_eff'][0]['text'])
+
+
     def test_kernel_scaling(self):
         # Reference a: k1 60 us (6 launches), k2 40 us (4); b: k1 60 us
         # (12 launches), k2 100 us (5), new k3 20 us. Added time 80 us.

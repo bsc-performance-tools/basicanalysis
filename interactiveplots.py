@@ -3661,6 +3661,54 @@ COMPLEMENTARY_EVIDENCE = OrderedDict([
 ])
 
 
+# The same for the view of Extrae GPU traces (no GPU counters): its own
+# sections and texts.
+COMPLEMENTARY_EVIDENCE_EXTRAE = OrderedDict([
+    ("host_parallel_eff", [
+        ("host_calls",
+         "the Host time in MPI calls, in each group of GPU calls and outside "
+         "them, and which calls (call breakdown)."),
+    ]),
+    ("dev_offload_eff", [
+        ("host_calls",
+         "which groups of GPU calls (launch, synchronization, memory) and "
+         "MPI calls take the Host time, and which calls (call breakdown)."),
+    ]),
+    ("dev_orches_eff", [
+        ("characterization",
+         "GPU Busy; short kernels (Mean Kernel Duration, kernel time by "
+         "duration) and the streams of each process: does the GPU get "
+         "enough work per launch?"),
+        ("kernel_config",
+         "the kernels with many short launches (Launches, Min\u2013Max)."),
+        ("host_calls",
+         "the Host time in launch calls (submission cost), synchronization "
+         "calls (the Host waits) and outside MPI and GPU calls (Host "
+         "computation)."),
+        ("host_mpi",
+         "whether the GPU waits while the Host is in MPI (Host MPI time "
+         "lowers this factor, not the Device Communication Efficiency) and "
+         "how many kernels are launched between MPI calls."),
+    ]),
+    ("dev_comm_eff", [
+        ("characterization",
+         "Transfers between the Host and the GPUs: share of the GPU busy "
+         "time, number and mean size in each direction."),
+        ("host_calls",
+         "the Host time in memory calls and the memory calls of the call "
+         "breakdown."),
+    ]),
+    ("dev_comp_scale", [
+        ("kernel_config",
+         "the launch configuration of each kernel in each execution."),
+        ("workload",
+         "kernel time, launches and mean kernel duration \u00d7 the "
+         "reference, next to the Workload Ratio; Per-Kernel Scaling: the "
+         "kernels that add the most kernel time."),
+    ]),
+])
+
+
 COMPLEMENTARY_EVIDENCE_FACTORS = {
     "host_parallel_eff": "Host Parallel Efficiency",
     "dev_offload_eff": "Device Offload Efficiency",
@@ -3670,12 +3718,15 @@ COMPLEMENTARY_EVIDENCE_FACTORS = {
 }
 
 
-def _complementary_evidence(numbers):
+def _complementary_evidence(numbers, extrae=False):
     """{factor key: [{section, number, title, text}]} for the sections shown
-    (numbers from _complementary_section_numbers)."""
+    (numbers from _complementary_section_numbers); extrae: the view of
+    Extrae GPU traces (COMPLEMENTARY_EVIDENCE_EXTRAE)."""
 
     evidence = OrderedDict()
-    for key, items in COMPLEMENTARY_EVIDENCE.items():
+    mapping = (COMPLEMENTARY_EVIDENCE_EXTRAE if extrae
+               else COMPLEMENTARY_EVIDENCE)
+    for key, items in mapping.items():
         shown = [
             {"section": name,
              "title": COMPLEMENTARY_SECTIONS[name]["title"], "text": text}
@@ -3686,15 +3737,16 @@ def _complementary_evidence(numbers):
     return evidence
 
 
-def _evidence_and_sections(bodies, id_prefix, evidence=True):
+def _evidence_and_sections(bodies, id_prefix, evidence=True, extrae=False):
     """Numbered sections of the Complementary Metrics view. In the
     interactive view (id_prefix device-hwc) it also publishes the evidence
-    for the Metric Details of the factors (window.complementaryEvidence)."""
+    for the Metric Details of the factors (window.complementaryEvidence);
+    extrae: the view of Extrae GPU traces."""
 
     script = ""
     if id_prefix == "device-hwc" and evidence:
         evidence = _complementary_evidence(
-            _complementary_section_numbers(bodies))
+            _complementary_section_numbers(bodies), extrae=extrae)
         if evidence:
             script = ("<script>window.complementaryEvidence = {};</script>"
                       .format(json.dumps(evidence)))
@@ -3986,7 +4038,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
                 if table_html else ""
             ),
         ), id_prefix="device-hwc",
-            evidence=not _is_extrae_complementary(metrics_result)),
+            extrae=_is_extrae_complementary(metrics_result)),
         efficiency_scale_html=(
             _build_efficiency_scale_html() if has_hwc else ""
         ),
