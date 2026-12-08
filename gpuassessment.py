@@ -73,7 +73,18 @@ host_calls_raw_data_doc = OrderedDict(
     + [('host_calls_' + group,
         'Time of the Host units in {} CUDA calls (total, us)'.format(group))
        for group in CUDA_CALL_GROUPS]
-    + [('host_calls_mpi', 'Time of the Host units in MPI calls (total, us)')]
+    + [('host_calls_mpi', 'Time of the Host units in MPI calls (total, us)'),
+       ('host_calls_mpi_count', 'Number of MPI calls of the Host units'),
+       # Extrae MPI + GPU traces (extraegpu.mpi_gpu_state): time of the
+       # processes, added over them.
+       ('mpi_gpu_idle', 'Time of the processes with the Host in MPI and '
+        'no kernel on their GPU streams (total, us)'),
+       ('mpi_gpu_busy', 'Time of the processes with the Host in MPI and '
+        'a kernel on their GPU streams (total, us)'),
+       ('nompi_gpu_idle', 'Time of the processes with the Host outside MPI '
+        'and no kernel on their GPU streams (total, us)'),
+       ('nompi_gpu_busy', 'Time of the processes with the Host outside MPI '
+        'and a kernel on their GPU streams (total, us)')]
 )
 
 mod_host_calls_doc = OrderedDict([
@@ -96,6 +107,11 @@ mod_gpu_usage_doc = OrderedDict([
     ('dev_kernel_launches', 'Kernel Launches'),
     ('dev_kernel_mean', 'Mean Kernel Duration (us)'),
     ('dev_kernel_concurrency', 'Kernel Concurrency'),
+    # GPU activity during the Host MPI calls (Extrae MPI + GPU traces).
+    ('dev_no_kernel_in_mpi', 'No Kernel Running During Host MPI'),
+    ('dev_mpi_in_no_kernel', 'Host in MPI While No Kernel Runs'),
+    ('dev_launches_per_mpi', 'Kernel Launches per MPI Call'),
+    ('host_time_between_mpi', 'Mean Host Time Between MPI Calls (us)'),
 ])
 
 mod_device_work_doc = OrderedDict([
@@ -529,7 +545,37 @@ def create_gpu_usage_factors(raw_data, trace_list):
         if all(count is not None for count in launches) and sum(launches):
             factors['dev_kernel_launches'][trace] = sum(launches)
             factors['dev_kernel_mean'][trace] = stream_time / sum(launches)
+        _mpi_gpu_activity(factors, raw_data, trace, launches)
     return factors
+
+
+def _mpi_gpu_activity(factors, raw_data, trace, launches):
+    """GPU activity during the Host MPI calls (Extrae MPI + GPU traces),
+    from the time of the processes in each combination of Host in MPI and
+    kernel running on their streams (mpi_gpu_*), the MPI calls and the
+    kernel launches."""
+    idle_mpi = _number(_raw(raw_data, 'mpi_gpu_idle', trace))
+    busy_mpi = _number(_raw(raw_data, 'mpi_gpu_busy', trace))
+    idle_other = _number(_raw(raw_data, 'nompi_gpu_idle', trace))
+    if idle_mpi is not None and busy_mpi is not None \
+            and idle_mpi + busy_mpi > 0:
+        factors['dev_no_kernel_in_mpi'][trace] = (
+            100.0 * idle_mpi / (idle_mpi + busy_mpi))
+    if idle_mpi is not None and idle_other is not None \
+            and idle_mpi + idle_other > 0:
+        factors['dev_mpi_in_no_kernel'][trace] = (
+            100.0 * idle_mpi / (idle_mpi + idle_other))
+    calls = _number(_raw(raw_data, 'host_calls_mpi_count', trace))
+    if not calls:
+        return
+    if all(count is not None for count in launches) and launches:
+        factors['dev_launches_per_mpi'][trace] = sum(launches) / calls
+    units = _number(_raw(raw_data, 'host_calls_units', trace))
+    runtime = _number(_raw(raw_data, 'runtime', trace))
+    mpi = _number(_raw(raw_data, 'host_calls_mpi', trace))
+    if units and runtime and mpi is not None:
+        factors['host_time_between_mpi'][trace] = max(
+            0.0, units * runtime - mpi) / calls
 
 
 def create_kernel_launch_config(raw_data, trace_list):
@@ -679,8 +725,10 @@ def format_value(key, value):
         return '{0:.3f}'.format(number)
     if key == 'dev_kernel_launches':
         return '{0:,.0f}'.format(number)
-    if key == 'dev_kernel_mean':
+    if key in ('dev_kernel_mean', 'host_time_between_mpi'):
         return '{0:,.1f}'.format(number)
+    if key == 'dev_launches_per_mpi':
+        return '{0:,.2f}'.format(number)
     if key == 'dev_kernel_concurrency':
         return '{0:.2f}'.format(number)
     if key in mod_work_ratio_doc:
@@ -692,8 +740,9 @@ TABLES = {
     'gpu_usage': {
         'doc': mod_gpu_usage_doc,
         'title': (' GPU usage over the execution (Extrae): transfers outside '
-                  'kernels, GPU busy,\n launches, mean kernel duration and '
-                  'kernel concurrency:'),
+                  'kernels, GPU busy,\n launches, mean kernel duration, '
+                  'kernel concurrency and GPU activity\n during the Host MPI '
+                  'calls:'),
         'csv': 'gpu_usage_metrics.csv',
         'csv_title': 'GPU Usage',
     },

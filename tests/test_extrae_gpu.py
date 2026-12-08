@@ -85,6 +85,13 @@ class ExtraeGpuTest(unittest.TestCase):
             text = cfg.read()
         self.assertIn('evt_type 1 63500006', text)
         self.assertIn('evt_type 1 63500011', text)
+        self.assertNotIn('mpi_gpu_state', runs)
+        runs = extraegpu.prepare_cfgs(os.path.join(self.dir.name, 'h'),
+                                      codes, with_mpi=True)
+        with open(runs['mpi_gpu_state'][0]) as cfg:
+            text = cfg.read()
+        self.assertIn('evt_type 1 63500006', text)
+        self.assertIn('evt_type 3 50000001 50000002 50000003', text)
         # Without grid and block events, only the kernel time and count.
         codes = extraegpu.resolve_codes(self.write('o.pcf', PCF_OLD))
         runs = extraegpu.prepare_cfgs(os.path.join(self.dir.name, 'o'),
@@ -205,6 +212,37 @@ class ExtraeGpuTest(unittest.TestCase):
         raw['extrae_kernels'] = {}
         factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])
         self.assertEqual(factors['dev_gpu_busy']['t'], 'Non-Avail')
+
+
+    def test_mpi_gpu_state(self):
+        # Two processes; columns = MPI + 2 x kernel, in ns.
+        path = self.write('s.csv', table(
+            [('TASK 1.1', [6000, 3000, 9000, 1000, 0]),
+             ('TASK 1.2', [4000, 1000, 11000, 0, 0])],
+            ['0', '1', '2', '3', '4']))
+        raw = extraegpu.mpi_gpu_state({'mpi_gpu_state': path})
+        self.assertAlmostEqual(raw['nompi_gpu_idle'], 10.0)
+        self.assertAlmostEqual(raw['mpi_gpu_idle'], 4.0)
+        self.assertAlmostEqual(raw['nompi_gpu_busy'], 20.0)
+        self.assertAlmostEqual(raw['mpi_gpu_busy'], 1.0)
+        self.assertEqual(extraegpu.mpi_gpu_state({}), {})
+        # 2 Host units, 20 us each, 5 us in 10 MPI calls, 30 launches.
+        raw.update({'host_calls_mpi_count': 10.0, 'host_calls_units': 2.0,
+                    'runtime': 20.0, 'host_calls_mpi': 5.0})
+        raw = {key: {'t': value} for key, value in raw.items()}
+        raw['extrae_kernels'] = {'t': [{'time_us': 21.0, 'launches': 30.0}]}
+        factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])
+        self.assertAlmostEqual(factors['dev_no_kernel_in_mpi']['t'], 80.0)
+        self.assertAlmostEqual(
+            factors['dev_mpi_in_no_kernel']['t'], 100.0 * 4.0 / 14.0)
+        self.assertAlmostEqual(factors['dev_launches_per_mpi']['t'], 3.0)
+        self.assertAlmostEqual(factors['host_time_between_mpi']['t'], 3.5)
+        # Without MPI: Non-Avail, and no section in the view.
+        for key in ('mpi_gpu_idle', 'mpi_gpu_busy', 'host_calls_mpi_count'):
+            del raw[key]
+        factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])
+        self.assertEqual(factors['dev_no_kernel_in_mpi']['t'], 'Non-Avail')
+        self.assertEqual(factors['dev_launches_per_mpi']['t'], 'Non-Avail')
 
 
     def test_work_ratios(self):

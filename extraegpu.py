@@ -8,7 +8,9 @@ Paraver cfgs in cfgs/extrae-gpu, run in the paramedir call of each trace:
 - kernel_time / kernel_count: time and number of executions of each kernel
   on each GPU stream;
 - kernel_grid_min/max, kernel_block_min/max: grid size (blocks per grid) and
-  block size (threads per block) of each kernel.
+  block size (threads per block) of each kernel;
+- mpi_gpu_state: time of each process with the Host in MPI or not and a
+  kernel running on its GPU streams or not (MPI traces).
 
 The event codes change with the Extrae version (the kernel event is 63000006
 in some versions and 63000009 in others; HIP uses 63500000...), so each cfg
@@ -20,7 +22,9 @@ With them, rawdata.py writes for the trace:
 - host_calls_units / host_calls_<group> / host_calls_mpi / host_calls_by_name:
   the Host time split of the Complementary Metrics view (as nsys2prv, plus
   MPI);
-- extrae_kernels: one entry per kernel (time, launches, grid, block).
+- extrae_kernels: one entry per kernel (time, launches, grid, block);
+- mpi_gpu_*: the time of the processes in each combination of Host in MPI
+  and kernel running (mpi_gpu_state).
 """
 
 import os
@@ -61,8 +65,17 @@ CFGS = OrderedDict([
     ('kernel_grid_max', ('kernel', 'grid')),
     ('kernel_block_min', ('kernel', 'block')),
     ('kernel_block_max', ('kernel', 'block')),
+    ('mpi_gpu_state', ('kernel',)),
 ])
-MPI_CFGS = ('mpi_calls_time', 'mpi_calls_count')
+MPI_CFGS = ('mpi_calls_time', 'mpi_calls_count', 'mpi_gpu_state')
+
+# Columns of mpi_gpu_state (value = MPI + 2 x kernel): raw data key.
+MPI_GPU_STATES = OrderedDict([
+    ('0', 'nompi_gpu_idle'),
+    ('1', 'mpi_gpu_idle'),
+    ('2', 'nompi_gpu_busy'),
+    ('3', 'mpi_gpu_busy'),
+])
 
 
 def resolve_codes(pcf_path):
@@ -236,6 +249,29 @@ def host_split(stats, with_mpi):
                                               labels, scale=1.0)
         raw['host_calls_mpi'] = sum(
             sum(mpi_calls.get(host, {}).values()) for host in hosts)
+        if mpi_counts:
+            raw['host_calls_mpi_count'] = sum(
+                sum(mpi_counts.get(host, {}).values()) for host in hosts)
         by_name.update(host_calls_by_name(mpi_calls, mpi_counts, hosts))
     raw['host_calls_by_name'] = by_name
+    return raw
+
+
+def mpi_gpu_state(stats):
+    """Time of the processes (us, added over them) in each combination of
+    Host in MPI and kernel running on their GPU streams: raw data
+    {'nompi_gpu_idle', 'mpi_gpu_idle', 'nompi_gpu_busy', 'mpi_gpu_busy'};
+    {} without the table (traces without MPI)."""
+    header, rows = _read_table(stats.get('mpi_gpu_state'))
+    if not header or not rows:
+        return {}
+    raw = {}
+    for column, key in MPI_GPU_STATES.items():
+        if column not in header:
+            raw[key] = 0.0
+            continue
+        index = header.index(column)
+        raw[key] = sum(
+            (_number(fields[index]) or 0.0) if index < len(fields) else 0.0
+            for _label, fields in rows) / NS_PER_US
     return raw

@@ -2219,6 +2219,111 @@ metrics:
     sources:
       - basicanalysis_gpu_assessment
 
+  dev_no_kernel_in_mpi:
+    name: No Kernel Running During Host MPI
+    short_name: No kernel in MPI
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host MPI time of the processes during which no kernel runs on the GPU streams of the process.
+    formula:
+      text: No kernel during MPI = sum over processes of the MPI time without kernels / sum over processes of the MPI time
+      latex: \frac{\sum_p M^{idle}_p}{\sum_p (M^{idle}_p + M^{busy}_p)}
+      variables:
+        M^{idle}_p: >-
+          Time of process p with its Host in an MPI call and no kernel on its GPU streams.
+        M^{busy}_p: >-
+          Time of process p with its Host in an MPI call and a kernel on its GPU streams.
+    interpretation:
+      reading: >-
+        Near 100%, the GPU of the process waits while its Host is in MPI: the MPI time is not overlapped with kernels and lowers the Device Orchestration Efficiency.
+      low: >-
+        Kernels keep running during the MPI calls (MPI overlapped with GPU work).
+      high: >-
+        The GPU waits for the Host during the MPI calls.
+    next_steps:
+      - Look at the MPI calls with the most time in the call breakdown.
+      - Consider launching kernels before the MPI calls (asynchronous communication) or GPU-aware communication.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_mpi_in_no_kernel:
+    name: Host in MPI While No Kernel Runs
+    short_name: MPI in GPU idle
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the time without kernels on the GPU streams of the processes during which their Host is in an MPI call.
+    formula:
+      text: MPI in time without kernels = sum over processes of the MPI time without kernels / sum over processes of the time without kernels
+      latex: \frac{\sum_p M^{idle}_p}{\sum_p (M^{idle}_p + O^{idle}_p)}
+      variables:
+        M^{idle}_p: >-
+          Time of process p with its Host in an MPI call and no kernel on its GPU streams.
+        O^{idle}_p: >-
+          Time of process p with its Host outside MPI and no kernel on its GPU streams.
+    interpretation:
+      reading: >-
+        The part of the GPU idle time that the Host spends in MPI. The rest is Host time outside MPI: other GPU calls, transfers or Host computation.
+      low: >-
+        The GPU waits for the Host outside MPI (Host computation, synchronization or transfers).
+      high: >-
+        Most of the GPU idle time comes with the Host in MPI.
+    next_steps:
+      - If low, look at the Host time outside MPI and GPU calls and at the transfers.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_launches_per_mpi:
+    name: Kernel Launches per MPI Call
+    short_name: Launches per MPI
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean number of kernels launched between two MPI calls of the Host.
+    formula:
+      text: Launches per MPI call = kernel launches / MPI calls of the Host
+    interpretation:
+      reading: >-
+        A few kernels between MPI calls means the Host gives the GPU little work before it communicates again.
+      low: >-
+        Fine-grained alternation of MPI calls and GPU work.
+      high: >-
+        Many kernels between MPI calls.
+    next_steps:
+      - Read it with the Mean Host Time Between MPI Calls and the Mean Kernel Duration.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  host_time_between_mpi:
+    name: Mean Host Time Between MPI Calls
+    short_name: Time between MPI
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean time of the Host outside MPI between two MPI calls, in microseconds.
+    formula:
+      text: Time between MPI calls = (Host units x elapsed time - Host MPI time) / MPI calls of the Host
+    interpretation:
+      reading: >-
+        Short intervals leave little time to launch GPU work between MPI calls.
+      low: >-
+        Fine-grained MPI communication.
+      high: >-
+        Long phases without MPI.
+    next_steps:
+      - Read it with the Kernel Launches per MPI Call.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
   dev_kernel_time:
     name: Kernel Time
     short_name: Kernel time

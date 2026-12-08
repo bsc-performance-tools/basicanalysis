@@ -985,6 +985,21 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "title": "Where the Host Time Goes",
         "table_label": "Host time (%)",
     }),
+    # Extrae MPI + GPU traces: does the GPU wait while the Host is in MPI?
+    # (Orchestration evidence of the POP GPU assessments.)
+    ("host_mpi", {
+        "title": "GPU Activity During Host MPI",
+        "table_label": "GPU activity and Host MPI",
+        "extrae_groups": [(None, [
+            ("dev_no_kernel_in_mpi",
+             "No Kernel Running During Host MPI (% of Host MPI time)"),
+            ("dev_mpi_in_no_kernel",
+             "Host in MPI While No Kernel Runs (% of time without kernels)"),
+            ("dev_launches_per_mpi", "Kernel Launches per MPI Call"),
+            ("host_time_between_mpi",
+             "Mean Host Time Between MPI Calls (\u00b5s)"),
+        ])],
+    }),
 ])
 
 GPU_ASSESSMENT_UNITS = {
@@ -996,6 +1011,8 @@ GPU_ASSESSMENT_UNITS.update({
     "dev_transfer_time": "s", "dev_gpu_busy": "%",
     "dev_kernel_launches": "", "dev_kernel_mean": "\u00b5s",
     "dev_kernel_concurrency": "",
+    "dev_no_kernel_in_mpi": "%", "dev_mpi_in_no_kernel": "%",
+    "dev_launches_per_mpi": "", "host_time_between_mpi": "\u00b5s",
 })
 
 
@@ -2953,6 +2970,12 @@ def _build_extrae_complementary_guidance_html():
                 Host units in MPI calls, in each group of GPU library calls
                 and outside them, with the call breakdown.
             </li>
+            <li>
+                <strong>GPU Activity During Host MPI</strong> (MPI
+                executions): whether the GPU streams of a process run
+                kernels while its Host is in MPI, and how many kernels the
+                Host launches between MPI calls.
+            </li>
         </ol>
     """ + _build_metric_interaction_hint_html() + """
     </details>
@@ -3418,6 +3441,10 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                                        ("scalability", "Scalability")])
                     + ratios + scalability + "</div>")
     cards["workload"] = workload
+
+    cards["host_mpi"] = card(
+        "host-mpi", COMPLEMENTARY_SECTIONS["host_mpi"]["extrae_groups"],
+        COMPLEMENTARY_SECTIONS["host_mpi"]["table_label"]) if extrae else ""
 
     spec = COMPLEMENTARY_SECTIONS["host_calls"]
     cards["host_calls"] = _build_indicator_card_html(
