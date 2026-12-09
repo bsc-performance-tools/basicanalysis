@@ -469,6 +469,45 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertIn("<details class='cm-kernel-scaling'>", table)
 
 
+    def test_transfers_plot(self):
+        factors = {'dev_h2d_transfers': {'a': 40.0},
+                   'dev_h2d_small_pct': {'a': 100.0},
+                   'dev_h2d_volume': {'a': 0.0006},
+                   'dev_d2h_transfers': {'a': 548.0},
+                   'dev_d2h_small_pct': {'a': 0.0},
+                   'dev_d2h_volume': {'a': 1.12}}
+        plot = interactiveplots._build_transfers_plot_html(
+            factors, ['a'], ['A'])
+        self.assertIn('Below 2 KB', plot)
+        self.assertIn('Volume (MB)', plot)
+        self.assertEqual(interactiveplots._build_transfers_plot_html(
+            {}, ['a'], ['A']), '')
+        # No transfers in the trace (SOD2D HIP): no plot.
+        self.assertEqual(interactiveplots._build_transfers_plot_html(
+            {'dev_h2d_transfers': {'a': 0.0},
+             'dev_d2h_transfers': {'a': 0.0}}, ['a'], ['A']), '')
+
+    def test_kernel_config_plot(self):
+        kernels = [{'kernel': 'k1', 'display': 'k1', 'traces': {
+            'a': {'pct': 90.0, 'launches': 10.0, 'mean_us': 900.0,
+                  'min_us': 800.0, 'max_us': 1000.0}}},
+                   {'kernel': 'k2', 'display': 'k2', 'traces': {
+            'a': {'pct': 10.0, 'launches': 1000.0, 'mean_us': 1.0,
+                  'min_us': None, 'max_us': None}}}]
+        plot = interactiveplots._build_kernel_config_plot_html(
+            kernels, ['a'], ['A'])
+        self.assertIn('largest share of the kernel time', plot)
+        self.assertIn('Launches and mean duration', plot)
+        self.assertEqual(interactiveplots._build_kernel_config_plot_html(
+            [], ['a'], ['A']), '')
+        table = interactiveplots._build_kernel_config_html(
+            kernels, ['a'], ['A'])
+        self.assertIn("<details class='cm-kernel-config'>", table)
+        self.assertIn("<details class='cm-kernel-config' open>",
+                      interactiveplots._build_kernel_config_html(
+                          kernels, ['a'], ['A'], printable=True))
+
+
     def test_per_gpu(self):
         # Two processes share GPU n1:D1 (stream rows 2 and 4), the third has
         # n1:D2; the tables have the rows in the order of the .row.

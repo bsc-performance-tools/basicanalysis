@@ -3314,6 +3314,12 @@ def _build_mpi_gpu_states_bar_html(states, trace_list, trace_labels):
 KERNEL_SCALING_PLOT_ROWS = 10
 KERNEL_SCALING_PLOT_COLOURS = ["#257de0", "#f47230", "#00b894", "#9b2c5e",
                                "#f2a600", "#008a17"]
+# Colour of execution i in the plots with one colour per execution.
+EXECUTION_COLOURS = KERNEL_SCALING_PLOT_COLOURS
+
+
+def _execution_colour(index):
+    return EXECUTION_COLOURS[index % len(EXECUTION_COLOURS)]
 
 
 def _build_kernel_scaling_plot_html(rows, trace_list, trace_labels):
@@ -3334,8 +3340,8 @@ def _build_kernel_scaling_plot_html(rows, trace_list, trace_labels):
             shares.append(entry.get("added_share"))
         if all(share is None for share in shares):
             continue
-        colour = KERNEL_SCALING_PLOT_COLOURS[
-            index % len(KERNEL_SCALING_PLOT_COLOURS)]
+        # index 0 is the second execution (the reference has no bar).
+        colour = _execution_colour(index + 1)
         fig.add_trace(go.Bar(
             y=names, x=shares, orientation="h", name=label,
             marker=dict(color=colour, line=dict(color="#ffffff", width=2)),
@@ -3367,6 +3373,198 @@ def _build_kernel_scaling_plot_html(rows, trace_list, trace_labels):
             "<div class='cm-kernel-scaling-plot' role='img' aria-label='Share "
             "of the added kernel time of the kernels that add the most (values "
             "in the table below)'>" + _io_plot_html(fig) + "</div>")
+
+
+# Kernel Launch Configuration plots: kernels in the bars, and the reference
+# line of the scatter (kernels shorter than this are dominated by the launch).
+KERNEL_CONFIG_PLOT_ROWS = 15
+KERNEL_SHORT_US = 10.0
+
+
+def _build_kernel_config_plot_html(kernels, trace_list, trace_labels):
+    """Plots of the Kernel Launch Configuration (Extrae GPU traces): the %
+    of the kernel time of the kernels with the largest share (bars, one per
+    execution), and launches against mean duration of every kernel (log
+    axes, marker area as the % of the kernel time, one colour per
+    execution). Returns "" without kernels."""
+
+    if not kernels:
+        return ""
+    shown = kernels[:KERNEL_CONFIG_PLOT_ROWS]
+    names = [row["display"] for row in shown]
+    bars = go.Figure()
+    for index, (trace, label) in enumerate(zip(trace_list, trace_labels)):
+        pcts = [(row["traces"].get(trace) or {}).get("pct") for row in shown]
+        if all(pct is None for pct in pcts):
+            continue
+        bars.add_trace(go.Bar(
+            y=names, x=pcts, orientation="h", name=label,
+            marker=dict(color=_execution_colour(index),
+                        line=dict(color="#ffffff", width=1)),
+            hovertemplate=("<b>%{y}</b> " + html.escape(label)
+                           + "<br>%{x:.2f}% of the kernel time"
+                           "<extra></extra>"),
+        ))
+    height = 120 + 22 * len(names) * max(1, len(bars.data)) ** 0.6
+    bars.update_layout(
+        height=height, autosize=True, barmode="group", bargap=0.2,
+        bargroupgap=0.05, margin=dict(l=20, r=20, t=45, b=35),
+        legend=dict(orientation="h", yanchor="bottom",
+                    y=1.0 + 25.0 / height, xanchor="left", x=0.0),
+        paper_bgcolor="white", plot_bgcolor="white",
+    )
+    bars.update_xaxes(ticksuffix="%", showgrid=True, gridcolor="#e3e8ee",
+                      zeroline=False, rangemode="tozero")
+    bars.update_yaxes(autorange="reversed", automargin=True,
+                      categoryorder="array", categoryarray=names,
+                      tickfont=dict(family="monospace", size=12))
+
+    scatter = go.Figure()
+    most = max([entry.get("pct") or 0.0 for row in kernels
+                for entry in row["traces"].values()] + [1e-9])
+    for index, (trace, label) in enumerate(zip(trace_list, trace_labels)):
+        points = []
+        for row in kernels:
+            entry = row["traces"].get(trace)
+            if not entry or not entry.get("launches") \
+                    or not entry.get("mean_us"):
+                continue
+            points.append((row, entry))
+        if not points:
+            continue
+        scatter.add_trace(go.Scatter(
+            x=[entry["launches"] for _row, entry in points],
+            y=[entry["mean_us"] for _row, entry in points],
+            mode="markers", name=label,
+            marker=dict(
+                color=_execution_colour(index), opacity=0.75,
+                size=[8 + 32 * (entry["pct"] / most) ** 0.5
+                      for _row, entry in points],
+                line=dict(color="#ffffff", width=1)),
+            customdata=[[row["display"], entry["pct"],
+                         _kernel_duration_range_text(
+                             entry.get("min_us"), entry.get("max_us"))]
+                        for row, entry in points],
+            hovertemplate=("<b>%{customdata[0]}</b> " + html.escape(label)
+                           + "<br>%{x:,.0f} launches, mean %{y:,.1f} \u00b5s"
+                           "<br>min\u2013max %{customdata[2]} \u00b5s"
+                           "<br>%{customdata[1]:.2f}% of the kernel time"
+                           "<extra></extra>"),
+        ))
+    scatter_html = ""
+    if scatter.data:
+        scatter.add_hline(
+            y=KERNEL_SHORT_US, line=dict(color="#1a1a1a", width=1,
+                                         dash="dash"))
+        scatter.update_layout(
+            height=460, autosize=True, margin=dict(l=20, r=20, t=45, b=35),
+            legend=dict(orientation="h", yanchor="bottom", y=1.02,
+                        xanchor="left", x=0.0),
+            paper_bgcolor="white", plot_bgcolor="white",
+        )
+        scatter.update_xaxes(type="log", title_text="Launches", dtick=1,
+                             showgrid=True, gridcolor="#e3e8ee")
+        scatter.update_yaxes(type="log", dtick=1,
+                             title_text="Mean duration (\u00b5s)",
+                             showgrid=True, gridcolor="#e3e8ee")
+        scatter_html = (
+            "<p class='cm-plot-title' style='font-weight:600;margin:12px 0 0 "
+            "0'>Launches and mean duration of every kernel (marker size: % "
+            "of the kernel time; dashed line: 10 \u00b5s)</p>"
+            "<div class='cm-kernel-scatter' role='img' aria-label='Launches "
+            "against mean duration of every kernel (values in "
+            "kernel_launch_config.csv)'>" + _io_plot_html(scatter) + "</div>")
+    return (
+        "<p class='cm-plot-title' style='font-weight:600;margin:12px 0 0 "
+        "0'>Kernels with the largest share of the kernel time (% of the "
+        "kernel time)</p>"
+        "<div class='cm-kernel-bars' role='img' aria-label='Share of the "
+        "kernel time of the kernels with the most (values in the table "
+        "below)'>" + _io_plot_html(bars) + "</div>" + scatter_html)
+
+
+# Transfers between the Host and the GPUs: transfers below 2 KB and of 2 KB
+# or more, and the volume.
+TRANSFER_SMALL_COLOUR = "#f47230"
+TRANSFER_LARGE_COLOUR = "#257de0"
+TRANSFER_VOLUME_COLOUR = "#7fb3e0"
+
+
+def _build_transfers_plot_html(factors, trace_list, trace_labels):
+    """Transfers between the Host and the GPUs (Extrae GPU traces): number
+    of transfers of each direction and execution, split into below 2 KB and
+    2 KB or more, and their volume (MB), in two panels. Returns "" without
+    transfers."""
+
+    rows = []
+    for trace, label in zip(trace_list, trace_labels):
+        for direction, name in (("h2d", "Host\u2192GPU"),
+                                ("d2h", "GPU\u2192Host")):
+            count = _clean_value(_read_metric(
+                factors, "dev_{}_transfers".format(direction), trace))
+            if count is None:
+                continue
+            small = _clean_value(_read_metric(
+                factors, "dev_{}_small_pct".format(direction), trace))
+            volume = _clean_value(_read_metric(
+                factors, "dev_{}_volume".format(direction), trace))
+            rows.append(("{} \u00b7 {}".format(name, label), count, small,
+                         volume))
+    if not rows or not any(count for _label, count, _small, _volume in rows):
+        return ""
+    labels = [row[0] for row in rows]
+    fig = make_subplots(rows=1, cols=2, shared_yaxes=True,
+                        horizontal_spacing=0.06,
+                        subplot_titles=("Number of transfers",
+                                        "Volume (MB)"))
+    has_split = any(small is not None for _l, _c, small, _v in rows)
+    if has_split:
+        small_counts = [count * (small or 0.0) / 100.0
+                        for _l, count, small, _v in rows]
+        large_counts = [count - small_count for (_l, count, _s, _v),
+                        small_count in zip(rows, small_counts)]
+        for name, values, colour in (
+                ("Below 2 KB", small_counts, TRANSFER_SMALL_COLOUR),
+                ("2 KB or more", large_counts, TRANSFER_LARGE_COLOUR)):
+            fig.add_trace(go.Bar(
+                y=labels, x=values, orientation="h", name=name,
+                marker=dict(color=colour,
+                            line=dict(color="#ffffff", width=2)),
+                hovertemplate=("<b>%{y}</b><br>%{x:,.0f} transfers "
+                               + html.escape(name.lower())
+                               + "<extra></extra>"),
+            ), row=1, col=1)
+    else:
+        fig.add_trace(go.Bar(
+            y=labels, x=[count for _l, count, _s, _v in rows],
+            orientation="h", name="Transfers", showlegend=False,
+            marker=dict(color=TRANSFER_LARGE_COLOUR),
+            hovertemplate="<b>%{y}</b><br>%{x:,.0f} transfers<extra></extra>",
+        ), row=1, col=1)
+    fig.add_trace(go.Bar(
+        y=labels, x=[volume or 0.0 for _l, _c, _s, volume in rows],
+        orientation="h", name="Volume", showlegend=False,
+        marker=dict(color=TRANSFER_VOLUME_COLOUR),
+        hovertemplate="<b>%{y}</b><br>%{x:,.3f} MB<extra></extra>",
+    ), row=1, col=2)
+    height = 120 + 34 * len(labels)
+    fig.update_layout(
+        height=height, autosize=True, barmode="stack", bargap=0.3,
+        margin=dict(l=20, r=20, t=70, b=35),
+        legend=dict(orientation="h", yanchor="bottom",
+                    y=1.0 + 45.0 / height, xanchor="left", x=0.0),
+        paper_bgcolor="white", plot_bgcolor="white",
+    )
+    fig.update_xaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
+                     rangemode="tozero")
+    fig.update_yaxes(autorange="reversed", automargin=True,
+                     categoryorder="array", categoryarray=labels)
+    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
+            "0 0'>Transfers between the Host and the GPUs</p>"
+            "<div class='cm-transfers-plot' role='img' aria-label='Number of "
+            "transfers below 2 KB and of 2 KB or more and volume of each "
+            "direction per execution (values in the table below)'>"
+            + _io_plot_html(fig) + "</div>")
 
 
 # Work per GPU plot: bars of the kernel-active time and of the launches of
@@ -3652,15 +3850,18 @@ def _build_kernel_config_html(kernels, trace_list, trace_labels,
         "; {} more kernels are not listed".format(more) if more > 0 else "")
     return (
         "<p class='trace-header-note'>{note}</p>"
+        "<details class='cm-kernel-config'{open}><summary>Table of the "
+        "kernel launch configuration (launches, duration, grid and block of "
+        "each kernel)</summary>"
         "<div class='metric-table-card gpu-assessment-card' "
         "data-export-name='complementary-kernel-config'>"
         "<div class='efficiency-table-wrapper'>"
         "<table class='metric-table device-hwc-indicators "
         "gpu-assessment-indicators cm-call-table'>"
         "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
-        "<tbody>{body}</tbody></table></div></div>").format(
+        "<tbody>{body}</tbody></table></div></div></details>").format(
             note=note, head1="".join(head1), head2="".join(head2),
-            body="".join(body))
+            body="".join(body), open=" open" if printable else "")
 
 
 def _build_kernel_scaling_html(rows, trace_list, trace_labels,
@@ -3886,15 +4087,24 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         cards["kernel_config"] = _build_kernel_config_html(
             metrics_result.get("kernel_launch_config") or [],
             trace_list, trace_labels, printable=printable)
+        if cards["kernel_config"]:
+            cards["kernel_config"] = _build_kernel_config_plot_html(
+                metrics_result.get("kernel_launch_config") or [],
+                trace_list, trace_labels) + cards["kernel_config"]
     spec = COMPLEMENTARY_SECTIONS["characterization"]
     cards["characterization"] = card(
         "characterization",
         spec["extrae_groups"] if extrae else spec["groups"],
         spec["table_label"])
     if extrae and cards["characterization"]:
-        cards["characterization"] = _build_kernel_duration_bar_html(
-            metrics_result.get("gpu_usage_factors") or {}, trace_list,
-            trace_labels) + cards["characterization"]
+        cards["characterization"] = (
+            _build_kernel_duration_bar_html(
+                metrics_result.get("gpu_usage_factors") or {}, trace_list,
+                trace_labels)
+            + _build_transfers_plot_html(
+                metrics_result.get("gpu_usage_factors") or {}, trace_list,
+                trace_labels)
+            + cards["characterization"])
 
     spec = COMPLEMENTARY_SECTIONS["activity"]
     activity = "" if extrae else card(
