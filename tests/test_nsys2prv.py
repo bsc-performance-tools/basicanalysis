@@ -568,3 +568,27 @@ class Nsys2prvCfgFilterTests(unittest.TestCase):
                           name)
             self.assertNotIn('window_filter_module evt_type_label', content,
                              name)
+
+
+class CommKernelsReportTests(unittest.TestCase):
+
+    def test_note_lists_kernels_per_execution(self):
+        from interactiveplots import _build_comm_kernels_note_html
+        from nsys2prvmetrics import comm_kernels_by_trace
+        raw = {
+            'comm_kernels': {'a.prv': ['vectorized_elementwise_kernel'],
+                             'b.prv': []},
+            'comm_kernel_time': {'a.prv': 154389.94, 'b.prv': 'Non-Avail'},
+        }
+        found = comm_kernels_by_trace(raw, ['a.prv', 'b.prv'])
+        self.assertEqual(list(found), ['a.prv'])
+        self.assertAlmostEqual(found['a.prv'][1], 0.15438994)
+        note = _build_comm_kernels_note_html(found, ['a.prv', 'b.prv'],
+                                             ['4 GPUs', '8 GPUs'])
+        self.assertIn('--comm-kernels', note)
+        self.assertIn('<strong>4 GPUs</strong>', note)
+        self.assertIn('vectorized_elementwise_kernel', note)
+        self.assertIn('(0.154 s)', note)
+        self.assertNotIn('8 GPUs', note)
+        # Without the option: nothing.
+        self.assertEqual(_build_comm_kernels_note_html({}, ['a.prv'], ['x']), '')

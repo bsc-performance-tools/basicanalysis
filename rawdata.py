@@ -4139,6 +4139,10 @@ def merge_trace_results(results, trace_list):
         # and host_cuda_call_breakdown.csv; not written to rawdata.csv.
         raw_data.setdefault('host_calls_by_name', {})[trace] = \
             trace_raw_data.get('host_calls_by_name', {})
+        # Kernels given with --comm-kernels (nsys2prv), for the report; not
+        # written to rawdata.csv.
+        raw_data.setdefault('comm_kernels', {})[trace] = \
+            trace_raw_data.get('comm_kernels', [])
 
         io_data[trace] = result["io_data"]
 

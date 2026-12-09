@@ -873,6 +873,22 @@ def resolve_comm_kernels(pcf_path, kernel_code, patterns):
     return matched, unmatched
 
 
+def comm_kernels_by_trace(raw_data, trace_list):
+    """Kernels given with --comm-kernels, for the report:
+    {trace: (names, time in s)}, only traces where a kernel matched."""
+    result = OrderedDict()
+    for trace in trace_list:
+        names = raw_data.get('comm_kernels', {}).get(trace) or []
+        if not names:
+            continue
+        try:
+            seconds = float(raw_data.get('comm_kernel_time', {}).get(trace)) / 1e6
+        except (TypeError, ValueError):
+            seconds = None
+        result[trace] = (list(names), seconds)
+    return result
+
+
 def select_comm_kernel_rows(rows, comm_values):
     """Rows of kernel_values_streams.cfg whose kernel is in comm_values."""
     values = {float(value) for value in comm_values}
@@ -1179,6 +1195,8 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
     if comm_kernels:
         trace_raw_data['comm_kernel_time'] = gpu_agg['comm_kernel_total']
         trace_raw_data['kernel_time_all'] = gpu_agg['kernel_total']
+        # Names for the report (not written to rawdata.csv).
+        trace_raw_data['comm_kernels'] = list(comm_kernels.values())
         print('==> Time of these kernels: {0:.3f} s (Device communication, '
               'not useful time)'.format(gpu_agg['comm_kernel_total'] / 1e6))
     time_agg = time.time() - time_agg

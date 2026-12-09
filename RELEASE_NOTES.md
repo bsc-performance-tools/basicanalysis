@@ -30,7 +30,8 @@
   part of the name or regular expression), for communication kernels that are
   not NCCL kernels or memory copies (for example, framework all-reduce
   kernels). The names are searched in the `.pcf` of each trace; the standard
-  output lists the kernels found and their time, and `rawdata.csv` gives the
+  output and the report (under the Device table of the Heterogeneous Model
+  view) list the kernels found and their time, and `rawdata.csv` gives the
   time of these kernels and of all the kernels. The hardware counters
   relative to Kernel Time keep the time of all the kernels. New cfg
   `cfgs/nsys2prv/kernel_values_streams.cfg` (kernel of each burst), only run

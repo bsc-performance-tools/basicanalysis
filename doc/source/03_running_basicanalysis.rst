@@ -638,6 +638,9 @@ patterns without a kernel in a trace:
        49: vectorized_elementwise_kernel
    ==> Time of these kernels: 0.039 s (Device communication, not useful time)
 
+The report lists them, with their time, for each execution under the Device
+table of the *Heterogeneous Model* view.
+
 The time of these kernels moves from the Device useful time to the Device
 communication, which changes the Device Load Balance, Communication
 Efficiency, Computation Scalability and Kernel Time. While they overlap a
