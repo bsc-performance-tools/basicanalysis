@@ -759,6 +759,25 @@ def _mpi_gpu_activity(factors, raw_data, trace, launches):
             0.0, units * runtime - mpi) / calls
 
 
+def create_mpi_gpu_states(raw_data, trace_list):
+    """Time of the processes in each combination of Host in MPI or not and
+    kernel running on their streams or not (Extrae MPI + GPU traces), in %
+    of their total: {trace: {'mpi_gpu_idle', 'mpi_gpu_busy',
+    'nompi_gpu_busy', 'nompi_gpu_idle'}}, for the plot of the report."""
+    states = ('mpi_gpu_idle', 'mpi_gpu_busy', 'nompi_gpu_busy',
+              'nompi_gpu_idle')
+    result = OrderedDict()
+    for trace in trace_list:
+        values = [_number(_raw(raw_data, state, trace)) for state in states]
+        if any(value is None for value in values) or not sum(values):
+            continue
+        total = sum(values)
+        result[trace] = OrderedDict(
+            (state, 100.0 * value / total)
+            for state, value in zip(states, values))
+    return result
+
+
 def create_kernel_launch_config(raw_data, trace_list):
     """Kernel launch configuration of Extrae GPU traces, for the report and
     kernel_launch_config.csv: a list of {'kernel', 'short', 'traces':

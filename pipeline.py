@@ -188,6 +188,8 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
                 raw_data, trace_list),
             "gpu_distribution": gpuassessment.create_gpu_distribution(
                 raw_data, trace_list),
+            "mpi_gpu_states": gpuassessment.create_mpi_gpu_states(
+                raw_data, trace_list),
             "scaling_info": scaling_info,
         }, trace_list, trace_mode, cmdl_args)
 

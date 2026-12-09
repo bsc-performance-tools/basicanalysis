@@ -417,6 +417,58 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertIn('GPU Active', evidence['dev_orches_eff'][0]['text'])
 
 
+    def test_kernel_duration_bar(self):
+        factors = {'dev_kernel_time_lt10us': {'a': 3.2, 'b': 'Non-Avail'},
+                   'dev_kernel_time_10_100us': {'a': 51.9},
+                   'dev_kernel_time_100us_1ms': {'a': 0.0},
+                   'dev_kernel_time_ge1ms': {'a': 44.9}}
+        bar = interactiveplots._build_kernel_duration_bar_html(
+            factors, ['a', 'b'], ['A', 'B'])
+        self.assertIn('Kernel time by duration', bar)
+        self.assertIn('51.9%', bar)
+        # The 3.2% segment is in the tooltip and the table, not labelled.
+        self.assertNotIn('3.2%', bar)
+        self.assertEqual(interactiveplots._build_kernel_duration_bar_html(
+            {}, ['a'], ['A']), '')
+
+
+    def test_mpi_gpu_states_bar(self):
+        raw = {'mpi_gpu_idle': {'a': 10.0, 'b': 'Non-Avail'},
+               'mpi_gpu_busy': {'a': 0.0, 'b': 1.0},
+               'nompi_gpu_busy': {'a': 60.0, 'b': 1.0},
+               'nompi_gpu_idle': {'a': 30.0, 'b': 1.0}}
+        states = gpuassessment.create_mpi_gpu_states(raw, ['a', 'b'])
+        self.assertEqual(list(states), ['a'])
+        self.assertAlmostEqual(states['a']['mpi_gpu_idle'], 10.0)
+        self.assertAlmostEqual(sum(states['a'].values()), 100.0)
+        bar = interactiveplots._build_mpi_gpu_states_bar_html(
+            states, ['a', 'b'], ['A', 'B'])
+        self.assertIn('Host in MPI, no kernel', bar)
+        self.assertIn('60.0%', bar)
+        self.assertEqual(interactiveplots._build_mpi_gpu_states_bar_html(
+            {}, ['a'], ['A']), '')
+
+    def test_kernel_scaling_plot(self):
+        rows = [{'kernel': 'k1', 'display': 'k1', 'ref_pct': 2.0,
+                 'traces': {'b': {'added_share': 70.0}}},
+                {'kernel': 'k2', 'display': 'k2', 'ref_pct': 98.0,
+                 'traces': {'b': {'added_share': -5.0}}}]
+        plot = interactiveplots._build_kernel_scaling_plot_html(
+            rows, ['a', 'b'], ['A', 'B'])
+        self.assertIn('added kernel time', plot)
+        self.assertIn('vs A', plot)
+        # One execution: no scaling.
+        self.assertEqual(interactiveplots._build_kernel_scaling_plot_html(
+            rows, ['a'], ['A']), '')
+        # The table is folded in the interactive view.
+        table = interactiveplots._build_kernel_scaling_html(
+            [dict(row, traces={'b': dict(row['traces']['b'],
+                                         time_ratio=1.0, launches_ratio=1.0,
+                                         mean_ratio=1.0, status='')})
+             for row in rows], ['a', 'b'], ['A', 'B'])
+        self.assertIn("<details class='cm-kernel-scaling'>", table)
+
+
     def test_per_gpu(self):
         # Two processes share GPU n1:D1 (stream rows 2 and 4), the third has
         # n1:D2; the tables have the rows in the order of the .row.
@@ -463,7 +515,14 @@ class ExtraeGpuTest(unittest.TestCase):
             rows, ['t'], ['T1'])
         self.assertIn('<code>n1:D2</code>', html_text)
         self.assertIn('40.0%', html_text)
-        self.assertIn(' open>', html_text)
+        self.assertNotIn(' open>', html_text)
+        self.assertIn(' open>', interactiveplots._build_gpu_distribution_html(
+            rows, ['t'], ['T1'], printable=True))
+        plot = interactiveplots._build_gpu_distribution_plot_html(
+            rows, ['t'], ['T1'])
+        self.assertIn('Kernel-active time (s)', plot)
+        self.assertEqual(interactiveplots._build_gpu_distribution_plot_html(
+            {}, ['t'], ['T1']), '')
         self.assertEqual(interactiveplots._build_gpu_distribution_html(
             {}, ['t'], ['T1']), '')
 

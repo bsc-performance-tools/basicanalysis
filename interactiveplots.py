@@ -916,11 +916,6 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              "Kernel-Active Time with Two or More Streams Busy (%)"),
             ("dev_stream_max_concurrent",
              "Most Streams Running Kernels at Once"),
-        ]), ("Kernel time by duration of the kernel executions (%)", [
-            ("dev_kernel_time_lt10us", "Below 10 \u00b5s"),
-            ("dev_kernel_time_10_100us", "10\u2013100 \u00b5s"),
-            ("dev_kernel_time_100us_1ms", "100 \u00b5s\u20131 ms"),
-            ("dev_kernel_time_ge1ms", "1 ms or more"),
         ]), ("Transfers between the Host and the GPUs", [
             ("dev_transfer_busy_pct",
              "Transfer Time Outside Kernels (% of GPU busy)"),
@@ -3185,6 +3180,285 @@ def _build_host_calls_bar_html(factors, trace_list, trace_labels):
             + _io_plot_html(fig) + "</div>")
 
 
+# Kernel time by duration of the kernel executions (Extrae GPU traces): one
+# hue from light (short kernels) to dark (long kernels), since the ranges are
+# ordered. (factor key, legend name, colour, text colour).
+KERNEL_DURATION_BAR = [
+    ("dev_kernel_time_lt10us", "Below 10 \u00b5s", "#9ecae1", "#1a1a1a"),
+    ("dev_kernel_time_10_100us", "10\u2013100 \u00b5s", "#4a98c9",
+     "#ffffff"),
+    ("dev_kernel_time_100us_1ms", "100 \u00b5s\u20131 ms", "#1f6cb0",
+     "#ffffff"),
+    ("dev_kernel_time_ge1ms", "1 ms or more", "#0b3d78", "#ffffff"),
+]
+
+
+def _build_kernel_duration_bar_html(factors, trace_list, trace_labels):
+    """Stacked horizontal bar of the kernel time by duration of the kernel
+    executions (Extrae GPU traces): one bar per execution, one segment per
+    range (they add up to 100%). Returns "" when no execution has it."""
+
+    rows = []
+    for trace, label in zip(trace_list, trace_labels):
+        values = {}
+        for key, _name, _colour, _text in KERNEL_DURATION_BAR:
+            value = _clean_value(_read_metric(factors, key, trace))
+            if value is not None:
+                values[key] = value
+        if values:
+            rows.append((label, values))
+    if not rows:
+        return ""
+
+    labels = [label for label, _values in rows]
+    fig = go.Figure()
+    for key, name, colour, text_colour in KERNEL_DURATION_BAR:
+        shares = [values.get(key, 0.0) for _label, values in rows]
+        fig.add_trace(go.Bar(
+            y=labels, x=shares, orientation="h", name=name,
+            marker=dict(color=colour, line=dict(color="#ffffff", width=2)),
+            text=["{0:.1f}%".format(share)
+                  if share >= HOST_CALLS_BAR_LABEL_MIN else ""
+                  for share in shares],
+            textposition="inside", insidetextanchor="middle",
+            textfont=dict(color=text_colour, size=13),
+            hovertemplate=("<b>Kernels of " + html.escape(name)
+                           + "</b> %{y}<br>%{x:.2f}% of the kernel time"
+                           "<extra></extra>"),
+        ))
+    height = 110 + 44 * len(labels)
+    fig.update_layout(
+        height=height, autosize=True, barmode="stack", bargap=0.35,
+        margin=dict(l=20, r=20, t=45, b=35),
+        legend=dict(orientation="h", yanchor="bottom",
+                    y=1.0 + 25.0 / height, xanchor="left", x=0.0,
+                    traceorder="normal"),
+        uniformtext=dict(minsize=11, mode="hide"),
+        paper_bgcolor="white", plot_bgcolor="white",
+    )
+    fig.update_xaxes(range=[0, 100], ticksuffix="%", showgrid=True,
+                     gridcolor="#e3e8ee", zeroline=False)
+    fig.update_yaxes(autorange="reversed", automargin=True,
+                     categoryorder="array", categoryarray=labels)
+    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 0 0'>Kernel time by duration of the kernel "
+            "executions (% of the kernel time)</p>"
+            "<div class='cm-host-bar' role='img' aria-label='Kernel time by "
+            "duration of the kernel executions per execution (values in "
+            "gpu_usage_metrics.csv)'>" + _io_plot_html(fig) + "</div>")
+
+
+# GPU Activity During Host MPI: time of the processes in each combination of
+# Host in MPI and kernel running (the colour of MPI in the Host time bar for
+# the MPI states, dark when the GPU is idle; blue when only the GPU works;
+# grey when neither). (state, legend name, colour, text colour).
+MPI_GPU_STATES_BAR = [
+    ("mpi_gpu_idle", "Host in MPI, no kernel", "#9b2c5e", "#ffffff"),
+    ("mpi_gpu_busy", "Host in MPI, kernels running", "#d98cb3", "#1a1a1a"),
+    ("nompi_gpu_busy", "Host outside MPI, kernels running", "#257de0",
+     "#ffffff"),
+    ("nompi_gpu_idle", "Host outside MPI, no kernel", "#c9d3de", "#1a1a1a"),
+]
+
+
+def _build_mpi_gpu_states_bar_html(states, trace_list, trace_labels):
+    """Stacked horizontal bar of the time of the processes in each
+    combination of Host in MPI and kernel running on their streams (one bar
+    per execution, adding up to 100%), from
+    gpuassessment.create_mpi_gpu_states. Returns "" without them."""
+
+    rows = [(label, states[trace]) for trace, label in zip(trace_list,
+                                                           trace_labels)
+            if states.get(trace)]
+    if not rows:
+        return ""
+    labels = [label for label, _values in rows]
+    fig = go.Figure()
+    for key, name, colour, text_colour in MPI_GPU_STATES_BAR:
+        shares = [values.get(key, 0.0) for _label, values in rows]
+        fig.add_trace(go.Bar(
+            y=labels, x=shares, orientation="h", name=name,
+            marker=dict(color=colour, line=dict(color="#ffffff", width=2)),
+            text=["{0:.1f}%".format(share)
+                  if share >= HOST_CALLS_BAR_LABEL_MIN else ""
+                  for share in shares],
+            textposition="inside", insidetextanchor="middle",
+            textfont=dict(color=text_colour, size=13),
+            hovertemplate=("<b>" + html.escape(name) + "</b> %{y}<br>"
+                           "%{x:.2f}% of the time of the processes"
+                           "<extra></extra>"),
+        ))
+    height = 110 + 44 * len(labels)
+    fig.update_layout(
+        height=height, autosize=True, barmode="stack", bargap=0.35,
+        margin=dict(l=20, r=20, t=45, b=35),
+        legend=dict(orientation="h", yanchor="bottom",
+                    y=1.0 + 25.0 / height, xanchor="left", x=0.0,
+                    traceorder="normal"),
+        uniformtext=dict(minsize=11, mode="hide"),
+        paper_bgcolor="white", plot_bgcolor="white",
+    )
+    fig.update_xaxes(range=[0, 100], ticksuffix="%", showgrid=True,
+                     gridcolor="#e3e8ee", zeroline=False)
+    fig.update_yaxes(autorange="reversed", automargin=True,
+                     categoryorder="array", categoryarray=labels)
+    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
+            "0 0'>Host in MPI and kernels running (% of the time of the "
+            "processes)</p>"
+            "<div class='cm-host-bar' role='img' aria-label='Time of the "
+            "processes with the Host in MPI or not and kernels running or "
+            "not, per execution'>" + _io_plot_html(fig) + "</div>")
+
+
+# Per-Kernel Scaling plot: kernels shown and one colour per execution (the
+# order of the categorical colours of the Host time bar).
+KERNEL_SCALING_PLOT_ROWS = 10
+KERNEL_SCALING_PLOT_COLOURS = ["#257de0", "#f47230", "#00b894", "#9b2c5e",
+                               "#f2a600", "#008a17"]
+
+
+def _build_kernel_scaling_plot_html(rows, trace_list, trace_labels):
+    """Horizontal bars of the % of the added kernel time of the kernels that
+    add the most (gpuassessment.create_kernel_scaling), one bar per
+    execution after the reference. Returns "" without rows."""
+
+    if not rows or len(trace_list) < 2:
+        return ""
+    shown = rows[:KERNEL_SCALING_PLOT_ROWS]
+    names = [row["display"] for row in shown]
+    fig = go.Figure()
+    for index, (trace, label) in enumerate(zip(trace_list[1:],
+                                               trace_labels[1:])):
+        shares = []
+        for row in shown:
+            entry = row["traces"].get(trace) or {}
+            shares.append(entry.get("added_share"))
+        if all(share is None for share in shares):
+            continue
+        colour = KERNEL_SCALING_PLOT_COLOURS[
+            index % len(KERNEL_SCALING_PLOT_COLOURS)]
+        fig.add_trace(go.Bar(
+            y=names, x=shares, orientation="h", name=label,
+            marker=dict(color=colour, line=dict(color="#ffffff", width=2)),
+            customdata=[[row["kernel"]] for row in shown],
+            hovertemplate=("<b>%{y}</b> " + html.escape(label)
+                           + "<br>%{x:+.1f}% of the added kernel time"
+                           "<extra></extra>"),
+        ))
+    if not fig.data:
+        return ""
+    height = 120 + 30 * len(names) * max(1, len(fig.data)) ** 0.5
+    fig.update_layout(
+        height=height, autosize=True, barmode="group", bargap=0.25,
+        bargroupgap=0.05, margin=dict(l=20, r=20, t=45, b=35),
+        legend=dict(orientation="h", yanchor="bottom",
+                    y=1.0 + 25.0 / height, xanchor="left", x=0.0,
+                    title=dict(text="vs {}: ".format(trace_labels[0]))),
+        paper_bgcolor="white", plot_bgcolor="white",
+    )
+    fig.update_xaxes(ticksuffix="%", showgrid=True, gridcolor="#e3e8ee",
+                     zeroline=True, zerolinecolor="#1a1a1a",
+                     zerolinewidth=1)
+    fig.update_yaxes(autorange="reversed", automargin=True,
+                     categoryorder="array", categoryarray=names,
+                     tickfont=dict(family="monospace", size=12))
+    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
+            "0 0'>Per-kernel scaling: % of the added kernel time of each "
+            "kernel</p>"
+            "<div class='cm-kernel-scaling-plot' role='img' aria-label='Share "
+            "of the added kernel time of the kernels that add the most (values "
+            "in the table below)'>" + _io_plot_html(fig) + "</div>")
+
+
+# Work per GPU plot: bars of the kernel-active time and of the launches of
+# each GPU; the busiest GPU in the dark colour.
+GPU_BAR_COLOUR = "#7fb3e0"
+GPU_BAR_BUSIEST = "#0b3d78"
+
+
+def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
+    """Bars of the kernel-active time and of the launches of each GPU, two
+    panels sharing the GPUs, with a dashed line at the mean (Device Load
+    Balance = mean / maximum of the first panel). One view per execution,
+    chosen with buttons (the last one shown). Returns "" without rows."""
+
+    shown = [(trace, label) for trace, label in zip(trace_list, trace_labels)
+             if rows.get(trace)]
+    if not shown:
+        return ""
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True,
+                        vertical_spacing=0.10,
+                        subplot_titles=("Kernel-active time (s)",
+                                        "Kernel launches"))
+    traces_per_view = 2
+    buttons = []
+    shapes_per_view = []
+    for view, (trace, label) in enumerate(shown):
+        gpus = rows[trace]
+        names = [str(gpu["device"]) for gpu in gpus]
+        active = [gpu["active_s"] for gpu in gpus]
+        launches = [gpu["launches"] or 0.0 for gpu in gpus]
+        busiest = max(range(len(gpus)), key=lambda index: active[index])
+        colours = [GPU_BAR_BUSIEST if index == busiest else GPU_BAR_COLOUR
+                   for index in range(len(gpus))]
+        visible = view == len(shown) - 1
+        fig.add_trace(go.Bar(
+            x=names, y=active, marker=dict(color=colours), visible=visible,
+            name="Kernel-active time", showlegend=False,
+            customdata=[[gpu["active_pct_max"] or 0.0, gpu["processes"]]
+                        for gpu in gpus],
+            hovertemplate=("<b>%{x}</b><br>%{y:.3f} s kernel-active"
+                           "<br>%{customdata[0]:.1f}% of the busiest GPU"
+                           "<br>%{customdata[1]} process(es)<extra></extra>"),
+        ), row=1, col=1)
+        fig.add_trace(go.Bar(
+            x=names, y=launches, marker=dict(color=colours),
+            visible=visible, name="Kernel launches", showlegend=False,
+            customdata=[[gpu["mean_us"] or 0.0] for gpu in gpus],
+            hovertemplate=("<b>%{x}</b><br>%{y:,.0f} launches"
+                           "<br>mean kernel %{customdata[0]:,.1f} \u00b5s"
+                           "<extra></extra>"),
+        ), row=2, col=1)
+        mean_active = sum(active) / len(active)
+        mean_launches = sum(launches) / len(launches)
+        shapes_per_view.append([
+            dict(type="line", xref="x domain", x0=0, x1=1, yref="y",
+                 y0=mean_active, y1=mean_active,
+                 line=dict(color="#1a1a1a", width=1.5, dash="dash")),
+            dict(type="line", xref="x2 domain", x0=0, x1=1, yref="y2",
+                 y0=mean_launches, y1=mean_launches,
+                 line=dict(color="#1a1a1a", width=1.5, dash="dash")),
+        ])
+    total = traces_per_view * len(shown)
+    for view, (trace, label) in enumerate(shown):
+        visible = [False] * total
+        visible[view * traces_per_view:(view + 1) * traces_per_view] = [
+            True] * traces_per_view
+        buttons.append(dict(
+            label=label, method="update",
+            args=[{"visible": visible}, {"shapes": shapes_per_view[view]}]))
+    many = max(len(rows[trace]) for trace, _label in shown) > 16
+    fig.update_layout(
+        height=560, autosize=True, bargap=0.25,
+        margin=dict(l=20, r=20, t=80 if len(shown) > 1 else 40, b=20),
+        shapes=shapes_per_view[-1],
+        paper_bgcolor="white", plot_bgcolor="white",
+        updatemenus=[dict(type="buttons", direction="right",
+                          active=len(shown) - 1, buttons=buttons,
+                          x=0.0, xanchor="left", y=1.08, yanchor="bottom",
+                          showactive=True)] if len(shown) > 1 else [],
+    )
+    fig.update_xaxes(showticklabels=not many, tickangle=-45,
+                     automargin=True, row=2, col=1)
+    fig.update_yaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
+                     rangemode="tozero")
+    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 0 0'>Each GPU: kernel-active time and "
+            "kernel launches (dashed line: mean over the GPUs; dark bar: "
+            "busiest GPU)</p>"
+            "<div class='cm-gpu-plot' role='img' aria-label='Kernel-active "
+            "time and launches of each GPU (values in the tables below)'>"
+            + _io_plot_html(fig) + "</div>")
+
+
 # Calls listed in the CUDA call breakdown of the report (all of them are in
 # host_cuda_call_breakdown.csv).
 CALL_BREAKDOWN_ROWS = 15
@@ -3389,7 +3663,8 @@ def _build_kernel_config_html(kernels, trace_list, trace_labels,
             body="".join(body))
 
 
-def _build_kernel_scaling_html(rows, trace_list, trace_labels):
+def _build_kernel_scaling_html(rows, trace_list, trace_labels,
+                               printable=False):
     """Per-Kernel Scaling (Extrae GPU traces, two or more executions): for
     the kernels with the largest share of the added kernel time, their % of
     the kernel time of the reference and, per execution after it, the
@@ -3445,15 +3720,17 @@ def _build_kernel_scaling_html(rows, trace_list, trace_labels):
         if more > 0 else "")
     return (
         "<p class='trace-header-note'>{note}</p>"
+        "<details class='cm-kernel-scaling'{open}><summary>Table of the "
+        "per-kernel scaling</summary>"
         "<div class='metric-table-card gpu-assessment-card' "
         "data-export-name='complementary-kernel-scaling'>"
         "<div class='efficiency-table-wrapper'>"
         "<table class='metric-table device-hwc-indicators "
         "gpu-assessment-indicators cm-call-table'>"
         "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
-        "<tbody>{body}</tbody></table></div></div>").format(
+        "<tbody>{body}</tbody></table></div></div></details>").format(
             note=note, head1="".join(head1), head2="".join(head2),
-            body="".join(body))
+            body="".join(body), open=" open" if printable else "")
 
 
 GPU_DISTRIBUTION_MAX_ROWS = 64
@@ -3464,9 +3741,9 @@ def _build_gpu_distribution_html(rows, trace_list, trace_labels,
     """Work per GPU (Extrae GPU traces): for each execution, a table with
     one row per GPU (processes, kernel-active time with a bar in % of the
     busiest GPU, launches, mean kernel duration), from
-    gpuassessment.create_gpu_distribution. The last execution is open, the
-    others folded (all open in the printable report). Returns "" without
-    rows."""
+    gpuassessment.create_gpu_distribution. Folded in the interactive view
+    (the plot above shows them), open in the printable report. Returns ""
+    without rows."""
 
     blocks = []
     shown_traces = [(trace, label) for trace, label in zip(trace_list,
@@ -3514,7 +3791,7 @@ def _build_gpu_distribution_html(rows, trace_list, trace_labels,
             "<th>% of the busiest GPU</th><th>Launches</th>"
             "<th>Mean kernel duration</th></tr></thead>"
             "<tbody>{}</tbody></table></div></div>").format("".join(body))
-        is_open = printable or index == len(shown_traces) - 1
+        is_open = printable
         blocks.append(
             "<details class='cm-gpu-distribution'{open}><summary>{label}: "
             "{count} GPU{plural}</summary>{table}</details>".format(
@@ -3524,7 +3801,7 @@ def _build_gpu_distribution_html(rows, trace_list, trace_labels,
     if not blocks:
         return ""
     note = (
-        "Each GPU of each execution. Kernel-active time: time with at least "
+        "Tables of each GPU of each execution. Kernel-active time: time with at least "
         "one kernel running on the GPU (the base of the Device Load "
         "Balance). Mean kernel duration: kernel time added over the streams "
         "of the GPU / launches. GPUs are told apart by the GPU labels of the "
@@ -3614,6 +3891,10 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         "characterization",
         spec["extrae_groups"] if extrae else spec["groups"],
         spec["table_label"])
+    if extrae and cards["characterization"]:
+        cards["characterization"] = _build_kernel_duration_bar_html(
+            metrics_result.get("gpu_usage_factors") or {}, trace_list,
+            trace_labels) + cards["characterization"]
 
     spec = COMPLEMENTARY_SECTIONS["activity"]
     activity = "" if extrae else card(
@@ -3655,9 +3936,12 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                                        ("scalability", "Scalability")])
                     + ratios + scalability + "</div>")
     if extrae and workload:
-        workload += _build_kernel_scaling_html(
+        workload += _build_kernel_scaling_plot_html(
             metrics_result.get("kernel_scaling") or [], trace_list,
             trace_labels)
+        workload += _build_kernel_scaling_html(
+            metrics_result.get("kernel_scaling") or [], trace_list,
+            trace_labels, printable=printable)
     cards["workload"] = workload
 
     if extrae:
@@ -3665,6 +3949,9 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         distribution = card("gpu-distribution", spec["extrae_groups"],
                             spec["table_label"])
         if distribution:
+            distribution += _build_gpu_distribution_plot_html(
+                metrics_result.get("gpu_distribution") or {}, trace_list,
+                trace_labels)
             distribution += _build_gpu_distribution_html(
                 metrics_result.get("gpu_distribution") or {}, trace_list,
                 trace_labels, printable=printable)
@@ -3673,6 +3960,10 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     cards["host_mpi"] = card(
         "host-mpi", COMPLEMENTARY_SECTIONS["host_mpi"]["extrae_groups"],
         COMPLEMENTARY_SECTIONS["host_mpi"]["table_label"]) if extrae else ""
+    if cards["host_mpi"]:
+        cards["host_mpi"] = _build_mpi_gpu_states_bar_html(
+            metrics_result.get("mpi_gpu_states") or {}, trace_list,
+            trace_labels) + cards["host_mpi"]
 
     spec = COMPLEMENTARY_SECTIONS["host_calls"]
     cards["host_calls"] = _build_indicator_card_html(
