@@ -102,7 +102,7 @@ class ParseCudaCallsTest(unittest.TestCase):
 
 
 def _raw(traces):
-    keys = ('count_devices', 'useful_device', 'hwc_tensor_active_int',
+    keys = ('count_devices', 'useful_device', 'kernel_time_all', 'hwc_tensor_active_int',
             'hwc_dram_read_unweighted_int', 'hwc_dram_write_unweighted_int',
             'hwc_sm_issue_int', 'runtime', 'host_calls_units') + tuple(
                 'host_calls_' + g for g in gpuassessment.CUDA_CALL_GROUPS)
@@ -264,6 +264,14 @@ class KernelPercentTest(unittest.TestCase):
         factors = create_kernel_pct_factors(raw, ['t'])
         self.assertAlmostEqual(factors['dev_tensor_kernel_pct']['t'], 1.0)
         self.assertEqual(factors['dev_dram_read_kernel_pct']['t'], 'Non-Avail')
+
+    def test_comm_kernels_use_all_kernel_time(self):
+        # --comm-kernels: the counters include the kernels counted as
+        # communication, so the base is the time of all the kernels.
+        raw = _raw({'t': {'useful_device': 0.5e6, 'kernel_time_all': 1.0e6,
+                          'hwc_tensor_active_int': 1.0e9}})
+        factors = create_kernel_pct_factors(raw, ['t'])
+        self.assertAlmostEqual(factors['dev_tensor_kernel_pct']['t'], 1.0)
 
     def test_without_kernels_or_counters(self):
         raw = _raw({'idle': {'useful_device': 0.0, 'hwc_tensor_active_int': 5.0},

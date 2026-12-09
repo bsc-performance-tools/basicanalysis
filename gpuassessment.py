@@ -357,13 +357,18 @@ def create_kernel_pct_factors(raw_data, trace_list):
     by the kernel time of all the devices (useful_device, us), so the
     average of the counter during the kernels, in % as the counter.
     Non-Avail without counters or kernel time; NaN with zero kernel time.
+    With --comm-kernels the time of all the kernels is used
+    (kernel_time_all): the counters are sampled for the whole GPU, so their
+    integrals include the kernels counted as communication.
     """
     factors = OrderedDict(
         (key, {trace: 'Non-Avail' for trace in trace_list})
         for key in mod_kernel_pct_doc
     )
     for trace in trace_list:
-        kernel_time = _number(_raw(raw_data, 'useful_device', trace))
+        kernel_time = _number(_raw(raw_data, 'kernel_time_all', trace))
+        if kernel_time is None:
+            kernel_time = _number(_raw(raw_data, 'useful_device', trace))
         if kernel_time is None:
             continue
         for key, integral_key in KERNEL_PCT_INTEGRALS.items():

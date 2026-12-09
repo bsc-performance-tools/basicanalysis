@@ -1,3 +1,4 @@
+import re
 import os
 import tempfile
 import unittest
@@ -10,10 +11,13 @@ from nsys2prvmetrics import (
     get_nsys2prv_resources,
     parse_nsys2prv_host_calls,
     parse_nsys2prv_timeline,
+    resolve_comm_kernels,
+    select_comm_kernel_rows,
     select_host_units,
     streams_per_task_value,
     trace_header_end_us,
 )
+from utils import read_comm_kernels
 from tracemetadata import (
     is_host_gpu_mode,
     is_nsys2prv_mode,
@@ -383,6 +387,84 @@ class Nsys2prvAggregationTests(unittest.TestCase):
             {"THREAD 1.2.2": 100.0, "THREAD 1.2.3": 100.0,
              "THREAD 1.2.4": 40.0},
         )
+
+    def test_comm_kernels(self):
+        """--comm-kernels: the kernels given move from useful time to
+        Device communication; overlap with another stream stays useful."""
+        kernels = [
+            # D0: stream 2 kernels 0-100 (0-40 is the comm kernel), stream 3
+            # kernel 20-30 overlaps the comm kernel.
+            ("THREAD 1.2.2", 0.0, 100.0, 1.0),
+            ("THREAD 1.2.3", 20.0, 30.0, 1.0),
+            ("THREAD 1.2.4", 0.0, 40.0, 1.0),
+        ]
+        kernel_values = [
+            ("THREAD 1.2.2", 0.0, 40.0, 49.0),
+            ("THREAD 1.2.2", 40.0, 100.0, 47.0),
+            ("THREAD 1.2.3", 20.0, 30.0, 47.0),
+            ("THREAD 1.2.4", 0.0, 40.0, 47.0),
+        ]
+        comm_rows = select_comm_kernel_rows(kernel_values, [49])
+        self.assertEqual(comm_rows, [("THREAD 1.2.2", 0.0, 40.0, 49.0)])
+
+        result = aggregate_nsys2prv_device_metrics(
+            kernels, [], [], self.STREAMS, comm_kernel_rows=comm_rows)
+        d0 = result["per_device"]["node1:D0"]
+        # Useful: 40-100 of stream 2 + 20-30 of stream 3 = 70.
+        self.assertAlmostEqual(d0["useful_total"], 70.0)
+        # Communication 0-40, of which 20-30 overlaps useful: 30 only.
+        self.assertAlmostEqual(d0["memtransfer_only_total"], 30.0)
+        self.assertAlmostEqual(d0["comm_kernel_total"], 40.0)
+        self.assertAlmostEqual(result["comm_kernel_total"], 40.0)
+        # All the kernels (for the counters over kernel time): 100 + 40.
+        self.assertAlmostEqual(result["kernel_total"], 140.0)
+        self.assertEqual(result["useful_by_stream"]["THREAD 1.2.2"], 60.0)
+        self.assertEqual(result["useful_by_stream"]["THREAD 1.2.3"], 10.0)
+        # D1 unchanged.
+        self.assertAlmostEqual(
+            result["per_device"]["node1:D1"]["useful_total"], 40.0)
+
+        # Without comm kernels: the same as before the option.
+        plain = aggregate_nsys2prv_device_metrics(kernels, [], [], self.STREAMS)
+        self.assertAlmostEqual(plain["per_device"]["node1:D0"]["useful_total"], 100.0)
+        self.assertAlmostEqual(plain["comm_kernel_total"], 0.0)
+
+    def test_resolve_comm_kernels(self):
+        pcf = """EVENT_TYPE
+0   63000006 CUDA kernel
+VALUES
+0   End
+47   sm90_xmma_gemm_bf16bf16_bf16f32_cublas
+49   vectorized_elementwise_kernel
+50   unrolled_elementwise_kernel
+
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pcf_path = os.path.join(tmpdir, "t.pcf")
+            with open(pcf_path, "w") as out:
+                out.write(pcf)
+            patterns_path = os.path.join(tmpdir, "comm.txt")
+            with open(patterns_path, "w") as out:
+                out.write("# ring exchange\n\nVECTORIZED_elementwise\ncross_device_reduce\n")
+            patterns = read_comm_kernels(patterns_path)
+            matched, unmatched = resolve_comm_kernels(pcf_path, 63000006, patterns)
+            self.assertEqual(dict(matched), {49: "vectorized_elementwise_kernel"})
+            self.assertEqual(unmatched, ["cross_device_reduce"])
+            # A regular expression: both elementwise kernels.
+            matched, _ = resolve_comm_kernels(
+                pcf_path, 63000006, [("x", re.compile("^(vectorized|unrolled)_"))])
+            self.assertEqual(list(matched), [49, 50])
+            # Without kernel event: nothing.
+            self.assertEqual(resolve_comm_kernels(pcf_path, None, patterns)[0], {})
+            # Invalid pattern or empty file: error.
+            with open(patterns_path, "w") as out:
+                out.write("gemm(\n")
+            with self.assertRaises(ValueError):
+                read_comm_kernels(patterns_path)
+            with open(patterns_path, "w") as out:
+                out.write("# nothing\n")
+            with self.assertRaises(ValueError):
+                read_comm_kernels(patterns_path)
 
     def test_timeline_in_nanoseconds(self):
         with tempfile.TemporaryDirectory() as tmpdir:

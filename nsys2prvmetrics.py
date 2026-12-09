@@ -120,8 +120,18 @@ hwc_raw_data_doc = OrderedDict(
 
 # Optional raw data of nsys2prv traces: only written to rawdata.csv when a
 # trace has it, so that the raw data of other traces is unchanged.
+# Kernels taken as Device communication with --comm-kernels: only written
+# to rawdata.csv when the option is used and a kernel name matches.
+comm_kernels_raw_data_doc = OrderedDict([
+    ('comm_kernel_time', 'Time of the kernels given with --comm-kernels, '
+                         'counted as Device communication (us)'),
+    ('kernel_time_all', 'Time of all the kernels, with the ones given with '
+                        '--comm-kernels (us)'),
+])
+
 optional_raw_data_doc = OrderedDict(
-    list(hwc_raw_data_doc.items()) + list(host_calls_raw_data_doc.items()))
+    list(hwc_raw_data_doc.items()) + list(host_calls_raw_data_doc.items())
+    + list(comm_kernels_raw_data_doc.items()))
 
 # Device hardware counter metrics (computed from hwc_raw_data_doc).
 mod_device_hwc_factors_doc = OrderedDict([
@@ -150,6 +160,7 @@ def init_nsys2prv_cfgs(root_dir):
         'kernels_streams': os.path.join(nsys_dir, 'kernels_streams.cfg'),
         'memcpy_streams': os.path.join(nsys_dir, 'memcpy_streams.cfg'),
         'nccl_streams': os.path.join(nsys_dir, 'nccl_streams.cfg'),
+        'kernel_values_streams': os.path.join(nsys_dir, 'kernel_values_streams.cfg'),
         'cuda_calls_host': os.path.join(nsys_dir, 'cuda_calls_host.cfg'),
         'cuda_calls_by_name': os.path.join(nsys_dir, 'cuda_calls_by_name_host.cfg'),
         'cuda_call_count_by_name': os.path.join(
@@ -650,35 +661,54 @@ def create_device_hwc_factors(raw_data, trace_list):
 
 def aggregate_nsys2prv_device_metrics(kernel_rows, memcpy_rows, nccl_rows,
                                       stream_to_device,
-                                      memory_values=MEMORY_OPERATION_VALUES):
+                                      memory_values=MEMORY_OPERATION_VALUES,
+                                      comm_kernel_rows=()):
     """Aggregate the Device activity per device.
 
     Each *_rows argument is a list of (thread_obj, start, end, value) in
     microseconds. Rows of threads that are not GPU streams are ignored.
 
-    Per device:
-      useful        = | union(kernels) |
-      communication = | union(copies, memset, NCCL) minus useful |
-
     Per stream (for the Parallel Runtime Model, as the Running state of each
     stream in Extrae traces):
-      useful        = | union(kernels of the stream) |
+      useful        = | union(kernels of the stream) minus comm kernels |
+
+    Per device:
+      useful        = | union(useful of its streams) |
+      communication = | union(copies, memset, NCCL, comm kernels) minus useful |
 
     memory_values: values of the memcpy event that are memory operations
     (found in the .pcf of the trace, nsys2prvevents.resolve_memory_values).
+    comm_kernel_rows: intervals of the kernels given with --comm-kernels
+    (rows of kernel_values_streams.cfg already selected by kernel value).
+    They are taken out of the useful time of their stream and counted as
+    communication. Without them the result is the same as before.
     """
     memory_values = {float(value) for value in memory_values}
     from rawdata import merge_intervals, subtract_intervals, sum_intervals
 
-    useful_by_device = defaultdict(list)
-    useful_by_stream = defaultdict(list)
+    kernels_by_stream = defaultdict(list)
+    comm_kernels_by_stream = defaultdict(list)
     comm_by_device = defaultdict(list)
 
     for thread_obj, start, end, value in kernel_rows:
+        if thread_obj in stream_to_device and value > 0.0:
+            kernels_by_stream[thread_obj].append((start, end))
+
+    for thread_obj, start, end, value in comm_kernel_rows:
         device_key = stream_to_device.get(thread_obj)
         if device_key is not None and value > 0.0:
-            useful_by_device[device_key].append((start, end))
-            useful_by_stream[thread_obj].append((start, end))
+            comm_kernels_by_stream[thread_obj].append((start, end))
+            comm_by_device[device_key].append((start, end))
+
+    useful_by_stream = {}
+    useful_by_device = defaultdict(list)
+    for thread_obj in stream_to_device:
+        useful = merge_intervals(kernels_by_stream.get(thread_obj, []))
+        if thread_obj in comm_kernels_by_stream:
+            useful = subtract_intervals(
+                useful, merge_intervals(comm_kernels_by_stream[thread_obj]))
+        useful_by_stream[thread_obj] = useful
+        useful_by_device[stream_to_device[thread_obj]].extend(useful)
 
     for thread_obj, start, end, value in memcpy_rows:
         device_key = stream_to_device.get(thread_obj)
@@ -695,10 +725,12 @@ def aggregate_nsys2prv_device_metrics(kernel_rows, memcpy_rows, nccl_rows,
         'useful_device_max': 0.0,
         'useful_memtransf_device_total': 0.0,
         'useful_memtransf_device_max': 0.0,
+        'comm_kernel_total': 0.0,
+        'kernel_total': 0.0,
         'per_device': {},
         'useful_by_stream': {
-            thread_obj: sum_intervals(merge_intervals(useful_by_stream.get(thread_obj, [])))
-            for thread_obj in stream_to_device
+            thread_obj: sum_intervals(useful)
+            for thread_obj, useful in useful_by_stream.items()
         },
     }
 
@@ -711,16 +743,27 @@ def aggregate_nsys2prv_device_metrics(kernel_rows, memcpy_rows, nccl_rows,
         comm_total = sum_intervals(comm_flat)
         comm_only_total = sum_intervals(comm_only)
         useful_comm_total = useful_total + comm_only_total
+        comm_kernel_streams = [thread_obj for thread_obj in comm_kernels_by_stream
+                               if stream_to_device[thread_obj] == device_key]
+        comm_kernel_total = sum_intervals(merge_intervals(
+            [interval for thread_obj in comm_kernel_streams
+             for interval in comm_kernels_by_stream[thread_obj]]))
 
         result['per_device'][device_key] = {
             'useful_total': useful_total,
             'memtransfer_total': comm_total,
             'memtransfer_only_total': comm_only_total,
             'useful_memtransf_total': useful_comm_total,
+            'comm_kernel_total': comm_kernel_total,
         }
 
         result['useful_device_total'] += useful_total
         result['useful_memtransf_device_total'] += useful_comm_total
+        result['comm_kernel_total'] += comm_kernel_total
+        result['kernel_total'] += sum_intervals(merge_intervals(
+            [interval for thread_obj in stream_to_device
+             if stream_to_device[thread_obj] == device_key
+             for interval in kernels_by_stream.get(thread_obj, [])]))
         result['useful_device_max'] = max(result['useful_device_max'], useful_total)
         result['useful_memtransf_device_max'] = max(
             result['useful_memtransf_device_max'], useful_comm_total)
@@ -801,6 +844,39 @@ def resolve_nsys2prv_events(pcf_path, event_map=None):
              for name, found in resolution.items()}
     return {'resolution': resolution, 'codes': codes,
             'memory_values': tuple(memory.values())}
+
+
+def resolve_comm_kernels(pcf_path, kernel_code, patterns):
+    """Kernels of a trace taken as Device communication (--comm-kernels).
+
+    patterns: list of (text, compiled regex). Each is searched in the
+    names of the values of the kernel event in the .pcf (the kernel ids
+    change from trace to trace, the names do not).
+
+    Returns ({kernel value: name}, [patterns without a match]).
+    """
+    from rawdata import parse_pcf_event_values
+
+    if not patterns or kernel_code is None:
+        return OrderedDict(), []
+    names = parse_pcf_event_values(pcf_path, kernel_code)
+    matched = OrderedDict()
+    unmatched = []
+    for text, regex in patterns:
+        found = False
+        for value, name in sorted(names.items()):
+            if value != 0 and regex.search(name):
+                matched[value] = name
+                found = True
+        if not found:
+            unmatched.append(text)
+    return matched, unmatched
+
+
+def select_comm_kernel_rows(rows, comm_values):
+    """Rows of kernel_values_streams.cfg whose kernel is in comm_values."""
+    values = {float(value) for value in comm_values}
+    return [row for row in rows if row[3] in values]
 
 
 def write_trace_cfgs(cfgs, keys, codes, dest_dir):
@@ -964,8 +1040,33 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         events['codes'], os.path.join(local_path_dest, 'cfgs-nsys2prv'))
     trace_cfgs['runtime'] = nsys_cfgs['runtime']
 
+    # --comm-kernels: kernels taken as Device communication. Their ids are
+    # found by name in the .pcf; one more timeline gives the id of each
+    # kernel burst (only computed when a name matches).
+    comm_kernels, comm_unmatched = resolve_comm_kernels(
+        trace_name_control + '.pcf', events['resolution']['kernel'].code,
+        getattr(cmdl_args, 'comm_kernels', None))
+    if getattr(cmdl_args, 'comm_kernels', None):
+        if comm_kernels:
+            print('==> Kernels counted as Device communication (--comm-kernels):')
+            for value, name in comm_kernels.items():
+                print('    {}: {}'.format(value, name))
+        else:
+            print('==WARNING== No kernel of the trace matches --comm-kernels: '
+                  'all kernels are useful time.')
+        if comm_unmatched:
+            print('==WARNING== --comm-kernels patterns without a kernel in this '
+                  'trace: ' + ', '.join(comm_unmatched))
+    if comm_kernels:
+        stats['kernel_values_streams'] = trace_name + '.kernel_values_streams.stats.csv'
+        written, _missing = write_trace_cfgs(
+            nsys_cfgs, ('kernel_values_streams',), events['codes'],
+            os.path.join(local_path_dest, 'cfgs-nsys2prv'))
+        trace_cfgs.update(written)
+
     cmd = ['paramedir', trace]
     for key in ('runtime', 'kernels_streams', 'memcpy_streams', 'nccl_streams',
+                'kernel_values_streams',
                 'cuda_calls_host', 'cuda_calls_by_name',
                 'cuda_call_count_by_name') + tuple(hwc_stats):
         if key in trace_cfgs:
@@ -1071,7 +1172,15 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         parse_nsys2prv_timeline(stats['nccl_streams']),
         stream_to_device,
         memory_values=events['memory_values'],
+        comm_kernel_rows=select_comm_kernel_rows(
+            parse_nsys2prv_timeline(stats.get('kernel_values_streams')),
+            comm_kernels),
     )
+    if comm_kernels:
+        trace_raw_data['comm_kernel_time'] = gpu_agg['comm_kernel_total']
+        trace_raw_data['kernel_time_all'] = gpu_agg['kernel_total']
+        print('==> Time of these kernels: {0:.3f} s (Device communication, '
+              'not useful time)'.format(gpu_agg['comm_kernel_total'] / 1e6))
     time_agg = time.time() - time_agg
     print('Successfully aggregated GPU time in {0:.1f} seconds.'.format(time_agg))
 

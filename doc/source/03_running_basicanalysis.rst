@@ -601,6 +601,53 @@ to ``cfgs-<trace name>`` (or the folder given with ``-o``), and the codes
 used are printed.
 
 
+.. _sec:comm-kernels:
+
+Kernels counted as Device communication (nsys2prv traces)
+=========================================================
+
+In *nsys2prv* traces, the Device communication is the time of the memory
+copies, the memsets, and the NCCL kernels, which *nsys2prv* writes in their
+own event. Every other kernel is useful time. Some communication kernels are
+ordinary kernels, for example the all-reduce kernels of a framework, or a
+kernel that copies or accumulates the buffer of each exchange. They can be
+counted as Device communication with:
+
+.. code-block:: text
+
+   --comm-kernels <file>
+
+with one pattern per line: a part of the kernel name or a regular
+expression, case ignored. Lines starting with ``#`` are comments, for
+example:
+
+.. code-block:: text
+
+   # ring exchange: buffer kernel of each ring step
+   vectorized_elementwise_kernel
+   cross_device_reduce
+
+The patterns are searched in the names of the kernels in the ``.pcf`` of
+each trace, because the kernel ids change from trace to trace. The standard
+output lists the kernels found in each trace and their time, and warns about
+patterns without a kernel in a trace:
+
+.. code-block:: text
+
+   ==> Kernels counted as Device communication (--comm-kernels):
+       49: vectorized_elementwise_kernel
+   ==> Time of these kernels: 0.039 s (Device communication, not useful time)
+
+The time of these kernels moves from the Device useful time to the Device
+communication, which changes the Device Load Balance, Communication
+Efficiency, Computation Scalability and Kernel Time. While they overlap a
+kernel of another stream of the same GPU, the GPU stays useful. The
+hardware counters relative to Kernel Time keep the time of all the kernels,
+because the counters are sampled for the whole GPU and include these
+kernels. ``rawdata.csv`` gives the time of these kernels and of all the
+kernels. The option has no effect on other traces.
+
+
 Maximum trace size
 ==================
 

@@ -25,6 +25,16 @@
 
 ### New Features
 
+- `--comm-kernels FILE` for nsys2prv traces: kernels counted as Device
+  communication instead of useful time, given by name (one pattern per line,
+  part of the name or regular expression), for communication kernels that are
+  not NCCL kernels or memory copies (for example, framework all-reduce
+  kernels). The names are searched in the `.pcf` of each trace; the standard
+  output lists the kernels found and their time, and `rawdata.csv` gives the
+  time of these kernels and of all the kernels. The hardware counters
+  relative to Kernel Time keep the time of all the kernels. New cfg
+  `cfgs/nsys2prv/kernel_values_streams.cfg` (kernel of each burst), only run
+  with the option.
 - Useful Duration timeline for nsys2prv traces in **Validate in Paraver**.
   The Extrae `useful_duration.cfg` uses the Running state, which nsys2prv
   traces do not have, so Paraver showed an empty timeline. Each nsys2prv
