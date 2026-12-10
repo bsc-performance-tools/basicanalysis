@@ -20,7 +20,7 @@ from tracemetadata import is_host_gpu_mode
 from simulatedtraces import (clear_simulated_metrics,
                              find_inconsistent_simulations,
                              inconsistent_simulation_warnings)
-from nsys2prvmetrics import create_device_hwc_factors
+from nsys2prvmetrics import create_device_hwc_factors, comm_kernels_by_trace
 from scaling import (describe_detected, describe_domains, describe_scaling,
                      workload_table)
 from comparison import (
@@ -168,6 +168,7 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
             "host_factors": host_factors,
             "omp_talp_factors": omp_talp_factors,
             "device_hwc_factors": create_device_hwc_factors(raw_data, trace_list),
+            "comm_kernels": comm_kernels_by_trace(raw_data, trace_list),
             "scaling_info": scaling_info,
         }, trace_list, trace_mode, cmdl_args)
 
