@@ -900,6 +900,9 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("dev_hwc_gpc_clock", "GPC Clock"),
         ])],
     }),
+    ("device_comm", {
+        "title": "Where the Device Communication Time Goes",
+    }),
     ("activity", {
         "title": "Compute and Memory Intensity",
         "table_label": "Activity of the GPU units (%)",
@@ -2907,6 +2910,13 @@ def _build_device_hwc_guidance_html():
                 tables.
             </li>
             <li>
+                <strong>Where the Device Communication Time Goes</strong>:
+                the operations of the Device communication (NCCL kernels by
+                name, memory copies and memset, kernels given with
+                <code>--comm-kernels</code>): operations per GPU, mean
+                duration and share of the GPU time.
+            </li>
+            <li>
                 <strong>Compute and Memory Intensity</strong>: the activity
                 of the SMs, Tensor Cores and DRAM relative to kernel time and
                 relative to GPU activity (selector: both or one
@@ -3129,6 +3139,64 @@ def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
             body="".join(body))
 
 
+def _build_device_comm_html(breakdown, trace_list, trace_labels):
+    """Table of the Device communication operations: per execution, the
+    operations per GPU, their mean duration and their share of the GPU time
+    (GPUs x elapsed time). Returns "" without operations."""
+
+    if not breakdown:
+        return ""
+    head1 = ["<th rowspan='2' class='metric-column-header'>Operation</th>",
+             "<th rowspan='2'>Type</th>"]
+    head2 = []
+    for label in trace_labels:
+        head1.append("<th colspan='3'>{}</th>".format(html.escape(label)))
+        head2.append("<th>Calls per GPU</th><th>Mean (\u00b5s)</th>"
+                     "<th>% GPU time</th>")
+    body = []
+    for row in breakdown:
+        cells = ["<td style='text-align:left'><code>{}</code></td>".format(
+                     html.escape(row["operation"])),
+                 "<td style='text-align:left'>{}</td>".format(html.escape(
+                     gpuassessment.DEVICE_COMM_TYPES.get(row["type"],
+                                                         row["type"])))]
+        for trace in trace_list:
+            entry = row["traces"].get(trace)
+            if entry is None:
+                cells.append("<td colspan='3'>\u2013</td>")
+                continue
+            mean = entry.get("mean_us")
+            cells.append("<td>{0:,.1f}</td>".format(entry["calls_per_gpu"]))
+            cells.append("<td>{}</td>".format(
+                "{0:,.1f}".format(mean) if mean is not None else "\u2013"))
+            cells.append("<td>{0:.2f}%</td>".format(entry["pct"]))
+        body.append("<tr>" + "".join(cells) + "</tr>")
+
+    note = (
+        "The operations that the Heterogeneous Model counts as Device "
+        "communication: NCCL kernels by name, memory copies and memset, and "
+        "the kernels given with <code>--comm-kernels</code>. Read the calls "
+        "per GPU against what the application does (e.g. the steps of a "
+        "ring), and the mean duration across executions: more operations "
+        "per GPU or slower operations (e.g. across nodes) both lower Device "
+        "Communication Efficiency. % GPU time is the time of the operations "
+        "over GPUs \u00d7 elapsed time; they can overlap with kernels of "
+        "other streams, so the shares do not add up to the loss of the "
+        "factor. All the operations are in "
+        "<code>device_communication_breakdown.csv</code>.")
+    return (
+        "<p class='trace-header-note'>{note}</p>"
+        "<div class='metric-table-card gpu-assessment-card' "
+        "data-export-name='complementary-device-comm'>"
+        "<div class='efficiency-table-wrapper'>"
+        "<table class='metric-table device-hwc-indicators "
+        "gpu-assessment-indicators cm-call-table'>"
+        "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
+        "<tbody>{body}</tbody></table></div></div>").format(
+            note=note, head1="".join(head1), head2="".join(head2),
+            body="".join(body))
+
+
 def _cm_switch_html(options):
     """Segmented selector of a switchable card; options = [(mode, label)],
     the first one active (it is the initial data-cm-mode of the card)."""
@@ -3190,6 +3258,10 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     spec = COMPLEMENTARY_SECTIONS["characterization"]
     cards["characterization"] = card(
         "characterization", spec["groups"], spec["table_label"])
+
+    cards["device_comm"] = _build_device_comm_html(
+        metrics_result.get("device_comm_breakdown") or [],
+        trace_list, trace_labels)
 
     spec = COMPLEMENTARY_SECTIONS["activity"]
     activity = card("activity", spec["groups"], spec["table_label"])
@@ -3303,6 +3375,14 @@ COMPLEMENTARY_EVIDENCE = OrderedDict([
          "(the host waits)."),
     ]),
     ("dev_comm_eff", [
+        ("device_comm",
+         "which operations take the communication time: the operations per "
+         "GPU (do they grow as the application says?) and their mean "
+         "duration (does each operation get slower, e.g. across nodes?)."),
+        ("sm",
+         "SM Coverage: NCCL kernels keep the GPU active on few SMs, so a "
+         "drop of SM Coverage with GPU Active near 100% points to "
+         "communication."),
         ("host_calls",
          "the Host time in CUDA memory calls and the memory calls of the "
          "CUDA call breakdown; the transfer events in the trace."),
@@ -3374,6 +3454,8 @@ def _has_complementary_metrics(metrics_result, trace_list, trace_mode=None):
             for trace in trace_list):
         return False
     if _has_device_hwc_metrics(metrics_result, trace_list):
+        return True
+    if metrics_result.get("device_comm_breakdown"):
         return True
     for name in ("device_work_factors", "kernel_pct_factors",
                  "host_calls_factors"):
@@ -3699,8 +3781,8 @@ def _build_printable_device_hwc_section(metrics_result, trace_list,
             <p class="print-section-description">
                 Metrics next to the Heterogeneous Model: how the GPU
                 resources are exercised, from the GPU metrics sampled by
-                Nsight Systems, the scaling of the work, and the split of
-                the Host time.
+                Nsight Systems, the Device communication operations, the
+                scaling of the work, and the split of the Host time.
             </p>
         </header>
 

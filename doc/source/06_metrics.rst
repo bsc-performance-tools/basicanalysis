@@ -3349,6 +3349,33 @@ Paraver command to open the trace with
 ``cfgs-report/<trace>.cuda_calls_by_name.cfg`` (the same view with the event
 code of the trace, timeline and table).
 
+**Device communication breakdown** (*nsys2prv* traces). For each operation
+that the Heterogeneous Model counts as Device communication, by name: the
+NCCL kernels (event ``63000007``, one name per collective and algorithm,
+from ``cfgs/nsys2prv/nccl_values_streams.cfg``), the memory copies and
+memset (``63000001``, from ``memcpy_streams.cfg``) and the kernels given
+with ``--comm-kernels`` (``kernel_values_streams.cfg``). For each trace:
+
+* operations per GPU = number of operations on the GPU streams / GPUs;
+* mean duration = time of the operations / number of operations;
+* % of the GPU time = time of the operations / (GPUs × elapsed time).
+
+The operations can overlap with kernels of other streams (for example, a
+ring that overlaps the exchange with the computation), so the shares do not
+add up to the loss of the Device Communication Efficiency: they tell which
+operations take the communication time and how they change between
+executions. Two causes lower the factor: more operations per GPU than the
+work they serve, or slower operations. In the ring traces of
+:ref:`sec:comm-kernels` (one GEMM after each send/recv, overlap, ``--workload
+1,16``), each GPU makes 30 ``ncclDevKernel_SendRecv`` with 4 GPUs and 150
+with 16 GPUs (N-1 steps per iteration, 5× for 4× the GEMMs per GPU, as the
+ring does), and the mean duration of a step grows from 404 µs to 1,963 µs
+when the ring crosses four nodes: the second cause explains most of the drop
+of the Device Communication Efficiency (45.0% to 10.5%). All the operations
+are written to ``device_communication_breakdown.csv`` and to the standard
+output; the report shows them in the Complementary Metrics view, and the
+Metric Details of the Device Communication Efficiency link to them.
+
 
 OpenMP Runtime-Specific Metrics
 ===============================

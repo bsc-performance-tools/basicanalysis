@@ -4143,6 +4143,11 @@ def merge_trace_results(results, trace_list):
         # written to rawdata.csv.
         raw_data.setdefault('comm_kernels', {})[trace] = \
             trace_raw_data.get('comm_kernels', [])
+        # Device communication operations by name (nsys2prv), for the
+        # report and device_communication_breakdown.csv; not written to
+        # rawdata.csv.
+        raw_data.setdefault('device_comm_by_name', {})[trace] = \
+            trace_raw_data.get('device_comm_by_name', {})
 
         io_data[trace] = result["io_data"]
 

@@ -339,7 +339,17 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters` and
    consistency check with the kernel events), Achieved Occupancy (run
    average, not per kernel), and GPC Clock. It gives the context of the
    next tables.
-2. **Compute and Memory Intensity**: which units the kernels stress. For
+2. **Where the Device Communication Time Goes** (*nsys2prv* traces): the
+   operations that the Heterogeneous Model counts as Device communication,
+   one row per name: NCCL kernels (``ncclDevKernel_SendRecv``,
+   ``ncclDevKernel_AllReduce_...``), memory copies and memset, and the
+   kernels given with ``--comm-kernels``. For each execution, the
+   operations per GPU, their mean duration (µs) and their time in % of the
+   GPU time (GPUs × elapsed time). Read the operations per GPU against what
+   the application does, and the mean duration across executions: more
+   operations per GPU and slower operations both lower the Device
+   Communication Efficiency (see :ref:`gpu-assessment-indicators`).
+3. **Compute and Memory Intensity**: which units the kernels stress. For
    each unit, the activity relative to kernel time (integral / kernel time)
    and relative to GPU activity (integral / GR Active integral), in % of its
    cycles (compute: SM Issue Activity, Tensor Core
@@ -348,7 +358,7 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters` and
    one. The row of SM Issue Activity relative to GPU activity is SM
    Utilization. DRAM values above 100% can come from copy-engine transfers
    outside compute activity.
-3. **Work Growth with the Workload** (several executions; see
+4. **Work Growth with the Workload** (several executions; see
    :ref:`gpu-assessment-indicators`): whether the device work grows as the
    workload, less or more. Two views of the same comparison with the reference, chosen with a
    selector. **Ratios** (default): how many times the work of the reference
@@ -361,7 +371,7 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters` and
    and the scalability of each counter (Workload Ratio / ratio). The Device
    Computation Scalability itself is a factor of the Heterogeneous Model and
    is shown there; its Metric Details link to this table.
-4. **SM Utilization Efficiency**: SM Utilization, the degree to which the
+5. **SM Utilization Efficiency**: SM Utilization, the degree to which the
    SMs issue instructions while the GPU is active (not a fraction of the peak instruction
    throughput), and its factors **SM Coverage** (are the available SMs given
    work?) and **SM Issue Efficiency** (in what fraction of the cycles of the
@@ -375,7 +385,7 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters` and
    hypotheses to investigate in the trace with Paraver, not to assign a root
    cause. With several executions, the subsection **SM Utilization Trends**
    plots SM Utilization and its factors per execution.
-5. **Where the Host Time Goes** (*nsys2prv* traces): whether the host is
+6. **Where the Host Time Goes** (*nsys2prv* traces): whether the host is
    computing, launching, waiting or copying. The time of the Host units
    outside CUDA calls and in each group of CUDA calls, as a stacked bar per execution (the
    colours identify the parts, they do not rate them; hover a segment for

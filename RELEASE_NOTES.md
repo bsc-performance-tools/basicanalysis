@@ -25,6 +25,18 @@
 
 ### New Features
 
+- Where the Device Communication Time Goes: new section of the Complementary
+  Metrics view for nsys2prv traces, with the operations that the
+  Heterogeneous Model counts as Device communication, by name (NCCL kernels
+  such as `ncclDevKernel_SendRecv`, memory copies and memset, kernels given
+  with `--comm-kernels`): operations per GPU, mean duration and % of the GPU
+  time per execution. The Metric Details of the Device Communication
+  Efficiency link to it first. Also in the standard output and in the new
+  file `device_communication_breakdown.csv`. New cfg
+  `cfgs/nsys2prv/nccl_values_streams.cfg` (NCCL kernel of each burst).
+  Validated against the `.prv` on the ring traces (4 and 16 GPUs: 30 and
+  150 SendRecv per GPU, 404 and 1,963 µs on average, the same as the events);
+  the other results are unchanged (vLLM CSV files identical).
 - `--comm-kernels FILE` for nsys2prv traces: kernels counted as Device
   communication instead of useful time, given by name (one pattern per line,
   part of the name or regular expression), for communication kernels that are

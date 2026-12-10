@@ -559,6 +559,7 @@ class Nsys2prvCfgFilterTests(unittest.TestCase):
             'kernels_streams.cfg': '63000006',
             'memcpy_streams.cfg': '63000001',
             'nccl_streams.cfg': '63000007',
+            'nccl_values_streams.cfg': '63000007',
             'cuda_calls_host.cfg': '63000000',
         }
         for name, code in expected.items():

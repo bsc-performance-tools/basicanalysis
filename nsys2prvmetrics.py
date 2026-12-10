@@ -50,7 +50,7 @@ from tracemetadata import (
 from utils import run_command, move_files
 import nsys2prvevents
 from gpuassessment import (host_calls_raw_data_doc, parse_cuda_calls_by_name,
-                           host_calls_by_name,
+                           host_calls_by_name, device_comm_by_name,
                            host_call_group_times)
 
 
@@ -160,6 +160,7 @@ def init_nsys2prv_cfgs(root_dir):
         'kernels_streams': os.path.join(nsys_dir, 'kernels_streams.cfg'),
         'memcpy_streams': os.path.join(nsys_dir, 'memcpy_streams.cfg'),
         'nccl_streams': os.path.join(nsys_dir, 'nccl_streams.cfg'),
+        'nccl_values_streams': os.path.join(nsys_dir, 'nccl_values_streams.cfg'),
         'kernel_values_streams': os.path.join(nsys_dir, 'kernel_values_streams.cfg'),
         'cuda_calls_host': os.path.join(nsys_dir, 'cuda_calls_host.cfg'),
         'cuda_calls_by_name': os.path.join(nsys_dir, 'cuda_calls_by_name_host.cfg'),
@@ -889,6 +890,15 @@ def comm_kernels_by_trace(raw_data, trace_list):
     return result
 
 
+def _pcf_values(pcf_path, code):
+    """{value: label} of an event of the .pcf; {} without the event."""
+    from rawdata import parse_pcf_event_values
+
+    if code is None:
+        return {}
+    return parse_pcf_event_values(pcf_path, code)
+
+
 def select_comm_kernel_rows(rows, comm_values):
     """Rows of kernel_values_streams.cfg whose kernel is in comm_values."""
     values = {float(value) for value in comm_values}
@@ -1031,6 +1041,7 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         'kernels_streams': trace_name + '.kernels_streams.stats.csv',
         'memcpy_streams': trace_name + '.memcpy_streams.stats.csv',
         'nccl_streams': trace_name + '.nccl_streams.stats.csv',
+        'nccl_values_streams': trace_name + '.nccl_values_streams.stats.csv',
         'cuda_calls_host': trace_name + '.cuda_calls_host.stats.csv',
         'cuda_calls_by_name': trace_name + '.cuda_calls_by_name.stats.csv',
         'cuda_call_count_by_name':
@@ -1051,7 +1062,7 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         getattr(cmdl_args, 'nsys2prv_events', None))
     trace_cfgs, missing_cfgs = write_trace_cfgs(
         nsys_cfgs, ('kernels_streams', 'memcpy_streams', 'nccl_streams',
-                    'cuda_calls_host', 'cuda_calls_by_name',
+                    'nccl_values_streams', 'cuda_calls_host', 'cuda_calls_by_name',
                     'cuda_call_count_by_name') + tuple(hwc_stats),
         events['codes'], os.path.join(local_path_dest, 'cfgs-nsys2prv'))
     trace_cfgs['runtime'] = nsys_cfgs['runtime']
@@ -1082,7 +1093,7 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
 
     cmd = ['paramedir', trace]
     for key in ('runtime', 'kernels_streams', 'memcpy_streams', 'nccl_streams',
-                'kernel_values_streams',
+                'nccl_values_streams', 'kernel_values_streams',
                 'cuda_calls_host', 'cuda_calls_by_name',
                 'cuda_call_count_by_name') + tuple(hwc_stats):
         if key in trace_cfgs:
@@ -1182,15 +1193,35 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
                   events['resolution']['kernel'].code))
 
     time_agg = time.time()
+    memcpy_rows = parse_nsys2prv_timeline(stats['memcpy_streams'])
+    comm_kernel_rows = select_comm_kernel_rows(
+        parse_nsys2prv_timeline(stats.get('kernel_values_streams')),
+        comm_kernels)
     gpu_agg = aggregate_nsys2prv_device_metrics(
         parse_nsys2prv_timeline(stats['kernels_streams']),
-        parse_nsys2prv_timeline(stats['memcpy_streams']),
+        memcpy_rows,
         parse_nsys2prv_timeline(stats['nccl_streams']),
         stream_to_device,
         memory_values=events['memory_values'],
-        comm_kernel_rows=select_comm_kernel_rows(
-            parse_nsys2prv_timeline(stats.get('kernel_values_streams')),
-            comm_kernels),
+        comm_kernel_rows=comm_kernel_rows,
+    )
+
+    # Device communication operations by name (NCCL kernels, memory
+    # operations, --comm-kernels kernels): count and time, for the Device
+    # Communication section of the Complementary Metrics.
+    trace_raw_data['device_comm_by_name'] = device_comm_by_name(
+        stream_to_device,
+        nccl_rows=parse_nsys2prv_timeline(stats.get('nccl_values_streams')),
+        nccl_names=_pcf_values(trace_name_control + '.pcf',
+                               events['resolution']['nccl'].code),
+        memcpy_rows=memcpy_rows,
+        memory_names={value: name for value, name in _pcf_values(
+            trace_name_control + '.pcf',
+            events['resolution']['memcpy'].code).items()
+            if float(value) in {float(v) for v in events['memory_values']}},
+        comm_kernel_rows=comm_kernel_rows,
+        comm_kernel_names={int(value): name
+                           for value, name in comm_kernels.items()},
     )
     if comm_kernels:
         trace_raw_data['comm_kernel_time'] = gpu_agg['comm_kernel_total']

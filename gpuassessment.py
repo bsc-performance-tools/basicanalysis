@@ -472,6 +472,159 @@ def print_call_breakdown_csv(breakdown, trace_list, trace_labels):
     print('')
 
 
+# Device communication breakdown (nsys2prv): the operations that make the
+# Device communication time, by name. Types in the order of the table.
+DEVICE_COMM_TYPES = OrderedDict([
+    ('nccl', 'NCCL'),
+    ('memory', 'Memory'),
+    ('comm_kernel', 'Kernel (--comm-kernels)'),
+])
+
+
+def device_comm_by_name(stream_to_device, nccl_rows=(), nccl_names=None,
+                        memcpy_rows=(), memory_names=None,
+                        comm_kernel_rows=(), comm_kernel_names=None):
+    """Device communication operations of one trace, by name: {name:
+    {'type', 'time_us', 'count'}}, added over the GPU streams.
+
+    *_rows: (thread_obj, start, end, value) in us, one row per operation
+    (timelines of nccl_values_streams.cfg, memcpy_streams.cfg and
+    kernel_values_streams.cfg). *_names: {value: name} from the .pcf; only
+    the values in memory_names / comm_kernel_names are taken (the memory
+    operations and the --comm-kernels kernels). An NCCL value without a
+    label is named 'NCCL kernel <value>'. Rows of threads that are not GPU
+    streams are left out. The time of each operation is its duration: it
+    can overlap with kernels of other streams (it is not the time that
+    Device Communication Efficiency loses).
+    """
+    result = OrderedDict()
+
+    def add(rows, kind, names, only_named):
+        for thread_obj, start, end, value in rows:
+            if thread_obj not in stream_to_device or value <= 0.0:
+                continue
+            name = (names or {}).get(int(value))
+            if name is None:
+                if only_named:
+                    continue
+                name = 'NCCL kernel {:g}'.format(value)
+            entry = result.setdefault(
+                name, {'type': kind, 'time_us': 0.0, 'count': 0})
+            entry['time_us'] += max(end - start, 0.0)
+            entry['count'] += 1
+
+    add(nccl_rows, 'nccl', nccl_names, only_named=False)
+    add(memcpy_rows, 'memory', memory_names, only_named=True)
+    add(comm_kernel_rows, 'comm_kernel', comm_kernel_names, only_named=True)
+    return result
+
+
+def create_device_comm_breakdown(raw_data, trace_list):
+    """Device communication breakdown, for the report and
+    device_communication_breakdown.csv: a list of {'operation', 'type',
+    'traces': {trace: {'time_us', 'count', 'calls_per_gpu', 'mean_us',
+    'pct'}}}, grouped by type (NCCL, memory, --comm-kernels), the
+    operations with the largest share first. pct is the time of the
+    operation in % of the GPU time (GPUs x elapsed time); calls_per_gpu is
+    the number of operations divided by the GPUs."""
+    rows = OrderedDict()
+    for trace in trace_list:
+        by_name = (raw_data.get('device_comm_by_name') or {}).get(trace) or {}
+        devices = _number(_raw(raw_data, 'count_devices', trace))
+        runtime = _number(_raw(raw_data, 'runtime', trace))
+        if not by_name or not devices or not runtime:
+            continue
+        gpu_time = devices * runtime
+        for name, entry in by_name.items():
+            row = rows.setdefault(name, {
+                'operation': name, 'type': entry['type'], 'traces': {}})
+            count = entry['count']
+            row['traces'][trace] = {
+                'time_us': entry['time_us'],
+                'count': count,
+                'calls_per_gpu': count / devices,
+                'mean_us': entry['time_us'] / count if count else None,
+                'pct': 100.0 * entry['time_us'] / gpu_time,
+            }
+    order = list(DEVICE_COMM_TYPES)
+    return sorted(
+        rows.values(),
+        key=lambda row: (order.index(row['type']) if row['type'] in order
+                         else len(order),
+                         -max(v['pct'] for v in row['traces'].values())))
+
+
+def _device_comm_cell(entry):
+    """Text of one operation in one trace: calls per GPU x mean = % GPU time."""
+    if entry is None:
+        return '-'
+    mean = entry['mean_us']
+    return '{0:,.1f} x {1} = {2:.2f}%'.format(
+        entry['calls_per_gpu'],
+        '{0:,.1f} us'.format(mean) if mean is not None else '-',
+        entry['pct'])
+
+
+def print_device_comm_breakdown_table(breakdown, trace_list, trace_labels):
+    """Print the Device communication breakdown on stdout: per operation and
+    trace, operations per GPU x mean duration = % of the GPU time."""
+    if not breakdown:
+        return
+    names = ['{} ({})'.format(row['operation'],
+                              DEVICE_COMM_TYPES.get(row['type'], row['type']))
+             for row in breakdown]
+    cells = [[_device_comm_cell(row['traces'].get(trace)) for trace in trace_list]
+             for row in breakdown]
+    head = 'Operation (type)'
+    longest = max([len(name) for name in names] + [len(head)])
+    width = max([len(label) for label in trace_labels]
+                + [len(cell) for row in cells for cell in row] + [14])
+    line = head.ljust(longest) + ''.join(
+        ' | ' + label.rjust(width) for label in trace_labels)
+    print('\n Device communication breakdown: operations per GPU x mean duration'
+          ' = % of the GPU time\n (GPUs x elapsed time); the operations can '
+          'overlap with kernels of other streams:')
+    print(''.ljust(len(line), '='))
+    print(line)
+    print(''.ljust(len(line), '='))
+    for name, row in zip(names, cells):
+        print(name.ljust(longest) + ''.join(' | ' + c.rjust(width) for c in row))
+    print(''.ljust(len(line), '='))
+    print('')
+
+
+def print_device_comm_breakdown_csv(breakdown, trace_list, trace_labels):
+    """Write device_communication_breakdown.csv: one row per operation, with
+    its type and, per trace, the % of the GPU time, the operations per GPU
+    and the mean duration (us)."""
+    if not breakdown:
+        return
+    file_path = os.path.join(os.getcwd(), 'device_communication_breakdown.csv')
+    header = ['"Operation"', '"Type"']
+    for label in trace_labels:
+        header += ['"{} % GPU time"'.format(label),
+                   '"{} Calls per GPU"'.format(label),
+                   '"{} Mean duration (us)"'.format(label)]
+    with open(file_path, 'w') as output:
+        output.write(','.join(header) + '\n')
+        for row in breakdown:
+            line = ['"{}"'.format(row['operation']),
+                    '"{}"'.format(DEVICE_COMM_TYPES.get(row['type'], row['type']))]
+            for trace in trace_list:
+                entry = row['traces'].get(trace)
+                if entry is None:
+                    line += ['0.000000', '0', '']
+                    continue
+                line.append('{0:.6f}'.format(entry['pct']))
+                line.append('{0:.2f}'.format(entry['calls_per_gpu']))
+                line.append('{0:.3f}'.format(entry['mean_us'])
+                            if entry['mean_us'] is not None else '')
+            output.write(','.join(line) + '\n')
+    print('======== Output File: Device Communication Breakdown ========')
+    print('Device Communication Breakdown written to {}'.format(file_path))
+    print('')
+
+
 def has_metrics(factors, trace_list):
     """True if any trace has a value (not Non-Avail/N/A) in the factors."""
     return bool(factors) and any(

@@ -148,7 +148,10 @@ time in seconds and the work scalabilities in %), and
 *nsys2prv* traces ``host_cuda_calls.csv`` (Host time split in %), with the
 time of each group of CUDA calls in ``rawdata.csv``, and
 ``host_cuda_call_breakdown.csv`` (CUDA call breakdown: per call and trace,
-the % of the Host time, the number of calls and the mean duration in µs)
+the % of the Host time, the number of calls and the mean duration in µs),
+and ``device_communication_breakdown.csv`` (Device communication breakdown:
+per NCCL kernel, memory operation or ``--comm-kernels`` kernel and trace,
+the % of the GPU time, the operations per GPU and the mean duration in µs)
 (see :ref:`gpu-assessment-indicators`).
 
 When the analyzed traces use different programming models, BasicAnalysis
