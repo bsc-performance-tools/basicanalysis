@@ -627,6 +627,23 @@ example:
    vectorized_elementwise_kernel
    cross_device_reduce
 
+The patterns are Python regular expressions, so a line can select kernels
+more precisely:
+
+.. code-block:: text
+
+   # only this kernel: ^ and $ fix the start and the end of the name
+   ^vectorized_elementwise_kernel$
+   # two kernels in one line
+   all_reduce|all_gather
+   # \ before ( ) [ ] . * + ? to find them as characters
+   void copy_buffer\(float\*
+
+A pattern can select more kernels than expected (``elementwise_kernel``
+also selects ``unrolled_elementwise_kernel``): check the list of kernels in
+the standard output. A line that is not a valid regular expression stops
+BasicAnalysis with its line number.
+
 The patterns are searched in the names of the kernels in the ``.pcf`` of
 each trace, because the kernel ids change from trace to trace. The standard
 output lists the kernels found in each trace and their time, and warns about
