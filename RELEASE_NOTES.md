@@ -29,8 +29,9 @@
   Metrics view for nsys2prv traces, with the operations that the
   Heterogeneous Model counts as Device communication, by name (NCCL kernels
   such as `ncclDevKernel_SendRecv`, memory copies and memset, kernels given
-  with `--comm-kernels`): operations per GPU, mean duration and % of the GPU
-  time per execution. The Metric Details of the Device Communication
+  with `--comm-kernels`): a stacked bar per execution (% of the GPU time,
+  one colour per operation with at least 1%) and a table with the
+  operations per GPU, mean duration and % of the GPU time. The Metric Details of the Device Communication
   Efficiency link to it first. Also in the standard output and in the new
   file `device_communication_breakdown.csv`. New cfg
   `cfgs/nsys2prv/nccl_values_streams.cfg` (NCCL kernel of each burst).

@@ -343,9 +343,12 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters` and
    operations that the Heterogeneous Model counts as Device communication,
    one row per name: NCCL kernels (``ncclDevKernel_SendRecv``,
    ``ncclDevKernel_AllReduce_...``), memory copies and memset, and the
-   kernels given with ``--comm-kernels``. For each execution, the
-   operations per GPU, their mean duration (µs) and their time in % of the
-   GPU time (GPUs × elapsed time). Read the operations per GPU against what
+   kernels given with ``--comm-kernels``. A stacked bar per execution shows
+   the time of the operations in % of the GPU time (GPUs × elapsed time),
+   one colour per operation with at least 1% (the others in one grey
+   segment; hover a segment for the calls per GPU and the mean duration).
+   Below, the table gives for each execution the operations per GPU, their
+   mean duration (µs) and their % of the GPU time. Read the operations per GPU against what
    the application does, and the mean duration across executions: more
    operations per GPU and slower operations both lower the Device
    Communication Efficiency (see :ref:`gpu-assessment-indicators`).

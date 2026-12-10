@@ -144,6 +144,43 @@ class DeviceCommReportTests(unittest.TestCase):
         self.assertIn('2,000.0', html)
         self.assertEqual(_build_device_comm_html([], ['a'], ['A']), '')
 
+    def test_bar_one_segment_per_operation(self):
+        from interactiveplots import (_build_device_comm_bar_html,
+                                      _build_device_comm_html)
+        rows = create_device_comm_breakdown(
+            DeviceCommBreakdownTests().raw(), ['4.prv', '16.prv'])
+        bar = _build_device_comm_bar_html(rows, ['4.prv', '16.prv'],
+                                          ['4 GPUs', '16 GPUs'])
+        self.assertIn('ncclDevKernel_SendRecv', bar)
+        self.assertIn('calls per GPU', bar)
+        self.assertIn('cm-host-bar', _build_device_comm_html(
+            rows, ['4.prv', '16.prv'], ['4 GPUs', '16 GPUs']))
+        self.assertEqual(_build_device_comm_bar_html([], ['a'], ['A']), '')
+
+    def test_bar_merges_the_small_operations(self):
+        from interactiveplots import (DEVICE_COMM_BAR_COLOURS,
+                                      _build_device_comm_bar_html)
+        rows = [{'operation': 'op{}'.format(i), 'type': 'nccl',
+                 'traces': {'a': {'pct': 20.0 - i, 'calls_per_gpu': 1.0,
+                                  'mean_us': 1.0}}}
+                for i in range(len(DEVICE_COMM_BAR_COLOURS) + 2)]
+        bar = _build_device_comm_bar_html(rows, ['a'], ['A'])
+        self.assertIn('Other operations', bar)
+        self.assertNotIn('op{}'.format(len(rows) - 1), bar)
+
+    def test_bar_small_operations_go_to_other(self):
+        from interactiveplots import _build_device_comm_bar_html
+        rows = [{'operation': name, 'type': kind,
+                 'traces': {'a': {'pct': pct, 'calls_per_gpu': 1.0,
+                                  'mean_us': 1.0}}}
+                for name, kind, pct in (('big_memset', 'memory', 0.5),
+                                        ('SendRecv', 'nccl', 60.0),
+                                        ('buffer_kernel', 'comm_kernel', 13.0))]
+        bar = _build_device_comm_bar_html(rows, ['a'], ['A'])
+        self.assertIn('buffer_kernel', bar)
+        self.assertIn('Other operations', bar)
+        self.assertNotIn('big_memset', bar)
+
     def test_communication_factor_links_to_the_section(self):
         from interactiveplots import (COMPLEMENTARY_EVIDENCE,
                                       COMPLEMENTARY_SECTIONS)

@@ -3139,6 +3139,103 @@ def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
             body="".join(body))
 
 
+# Device communication bar: one colour per operation, in the order of the
+# breakdown (the same operation keeps its colour in every execution); the
+# categorical colours of the Host Time Decomposition bar, then grey for the
+# operations that are not shown one by one.
+DEVICE_COMM_BAR_COLOURS = [(colour, text_colour) for _name, colour, text_colour
+                           in HOST_CALLS_BAR.values()]
+DEVICE_COMM_BAR_OTHER = ("Other operations", "#8a96a3", "#ffffff")
+# Smallest share (% of the GPU time, in some execution) with its own segment.
+DEVICE_COMM_BAR_MIN = 1.0
+
+
+def _build_device_comm_bar_html(breakdown, trace_list, trace_labels):
+    """Stacked horizontal bar of the Device communication operations: one bar
+    per execution, one segment per operation (% of the GPU time; hover:
+    calls per GPU x mean duration). The operations with the largest share
+    (at least DEVICE_COMM_BAR_MIN) get their own colour, the others are
+    added in one grey segment. Returns
+    "" without operations."""
+
+    if not breakdown:
+        return ""
+    # The operations with the largest share, whatever their type, get their
+    # own colour if they reach DEVICE_COMM_BAR_MIN in some execution.
+    ranked = sorted(breakdown, key=lambda row: -max(
+        v["pct"] for v in row["traces"].values()))
+    shown = [row for row in ranked[:len(DEVICE_COMM_BAR_COLOURS)]
+             if max(v["pct"] for v in row["traces"].values())
+             >= DEVICE_COMM_BAR_MIN]
+    others = [row for row in ranked if row not in shown]
+
+    fig = go.Figure()
+    totals = [0.0] * len(trace_list)
+
+    def add(name, colour, text_colour, entries):
+        shares = [e["pct"] if e else 0.0 for e in entries]
+        if not any(shares):
+            return
+        for i, share in enumerate(shares):
+            totals[i] += share
+        hover = []
+        for e in entries:
+            if not e:
+                hover.append("no operation")
+            elif e.get("calls_per_gpu") is not None and e.get("mean_us") is not None:
+                hover.append("{0:,.1f} calls per GPU \u00d7 {1:,.1f} \u00b5s".format(
+                    e["calls_per_gpu"], e["mean_us"]))
+            else:
+                hover.append("")
+        fig.add_trace(go.Bar(
+            y=list(trace_labels), x=shares, orientation="h", name=name,
+            marker=dict(color=colour, line=dict(color="#ffffff", width=2)),
+            text=["{0:.1f}%".format(s) if s >= HOST_CALLS_BAR_LABEL_MIN else ""
+                  for s in shares],
+            textposition="inside", insidetextanchor="middle",
+            textfont=dict(color=text_colour, size=13),
+            customdata=hover,
+            hovertemplate=("<b>" + html.escape(name) + "</b> %{y}<br>"
+                           "%{x:.2f}% of the GPU time<br>%{customdata}"
+                           "<extra></extra>"),
+        ))
+
+    for row, (colour, text_colour) in zip(shown, DEVICE_COMM_BAR_COLOURS):
+        add(row["operation"], colour, text_colour,
+            [row["traces"].get(trace) for trace in trace_list])
+    if others:
+        merged = []
+        for trace in trace_list:
+            entries = [row["traces"][trace] for row in others
+                       if trace in row["traces"]]
+            merged.append({"pct": sum(e["pct"] for e in entries)}
+                          if entries else None)
+        name, colour, text_colour = DEVICE_COMM_BAR_OTHER
+        add(name, colour, text_colour, merged)
+    if not fig.data:
+        return ""
+
+    labels = list(trace_labels)
+    height = 110 + 44 * len(labels) + 22 * (len(fig.data) // 4)
+    fig.update_layout(
+        height=height, autosize=True, barmode="stack", bargap=0.35,
+        margin=dict(l=20, r=20, t=45 + 22 * (len(fig.data) // 4), b=35),
+        legend=dict(orientation="h", yanchor="bottom",
+                    y=1.0 + 25.0 / height, xanchor="left", x=0.0,
+                    traceorder="normal"),
+        uniformtext=dict(minsize=11, mode="hide"),
+        paper_bgcolor="white", plot_bgcolor="white",
+    )
+    fig.update_xaxes(range=[0, max(100.0, max(totals))], ticksuffix="%",
+                     showgrid=True, gridcolor="#e3e8ee", zeroline=False,
+                     title_text="% of the GPU time (GPUs \u00d7 elapsed time)")
+    fig.update_yaxes(autorange="reversed", automargin=True,
+                     categoryorder="array", categoryarray=labels)
+    return ("<div class='cm-host-bar' role='img' aria-label='Device "
+            "communication operations per execution, in % of the GPU time "
+            "(values in the table below)'>" + _io_plot_html(fig) + "</div>")
+
+
 def _build_device_comm_html(breakdown, trace_list, trace_labels):
     """Table of the Device communication operations: per execution, the
     operations per GPU, their mean duration and their share of the GPU time
@@ -3183,9 +3280,11 @@ def _build_device_comm_html(breakdown, trace_list, trace_labels):
         "over GPUs \u00d7 elapsed time; they can overlap with kernels of "
         "other streams, so the shares do not add up to the loss of the "
         "factor. All the operations are in "
-        "<code>device_communication_breakdown.csv</code>.")
-    return (
-        "<p class='trace-header-note'>{note}</p>"
+        "<code>device_communication_breakdown.csv</code>. The bar shows "
+        "the operations with at least 1% of the GPU time, the others in "
+        "one grey segment (hover a segment for the calls per GPU and the "
+        "mean duration).")
+    table = (
         "<div class='metric-table-card gpu-assessment-card' "
         "data-export-name='complementary-device-comm'>"
         "<div class='efficiency-table-wrapper'>"
@@ -3193,8 +3292,11 @@ def _build_device_comm_html(breakdown, trace_list, trace_labels):
         "gpu-assessment-indicators cm-call-table'>"
         "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
         "<tbody>{body}</tbody></table></div></div>").format(
-            note=note, head1="".join(head1), head2="".join(head2),
-            body="".join(body))
+            head1="".join(head1), head2="".join(head2), body="".join(body))
+    # The bar is added after format(): its Plotly JSON has braces.
+    return ("<p class='trace-header-note'>" + note + "</p>"
+            + _build_device_comm_bar_html(breakdown, trace_list, trace_labels)
+            + table)
 
 
 def _cm_switch_html(options):
