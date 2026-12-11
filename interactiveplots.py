@@ -51,7 +51,11 @@ from report.renderer.html import (
     render_performance_assessment,
     render_trace_configuration,
 )
-from report.renderer.html.overview import trace_mode_tag_html
+from report.renderer.html.overview import (
+    mean_streams_per_process_text,
+    mean_text,
+    trace_mode_tag_html,
+)
 
 
 from report.model_names import (
@@ -1179,53 +1183,118 @@ def _build_scaling_analysis_group(
     )
 
 
-def _build_overview_table_html(other_metrics, trace_list, trace_labels): 
+def _has_values(metric_values, trace_list):
+    """Whether a metric has a value (not Non-Avail/NaN) for some trace."""
+    return any(
+        _clean_value((metric_values or {}).get(trace)) is not None
+        for trace in trace_list
+    )
+
+
+def _device_frequency_ghz(device_hwc_factors, trace_list):
+    """Average Device frequency (GHz) of each trace: the GPC clock of the
+    GPU hardware counters (MHz), averaged while the GPU is active."""
+
+    clock = (device_hwc_factors or {}).get("dev_hwc_gpc_clock", {})
+    values = {}
+    for trace in trace_list:
+        value = _clean_value(clock.get(trace))
+        values[trace] = (value / 1000.0 if value is not None
+                         else "Non-Avail")
+    return values
+
+
+def _overview_rows(other_metrics, trace_list, has_gpu=False,
+                   device_hwc_factors=None):
+    """Sections of the General metrics table: (section, [(label, key,
+    values)]). The key gives the workload mark (None: no mark).
+
+    With a user-defined workload, Efficiency and Speedup are shown twice:
+    the traditional values (elapsed time and resources only) and the
+    workload-adjusted values. In GPU traces, IPC and frequency are those of
+    the Host (CPU counters, Extrae) and of the Device (GPU counters)."""
+
+    def values(key):
+        return other_metrics.get(key, {})
+
+    performance = []
+    if _has_values(values("efficiency_traditional"), trace_list):
+        performance += [
+            ("Efficiency (-)", None, values("efficiency_traditional")),
+            ("Speedup (\u00d7)", None, values("speedup_traditional")),
+            ("Workload-adjusted efficiency (-)", "efficiency",
+             values("efficiency")),
+            ("Workload-adjusted speedup (\u00d7)", "speedup",
+             values("speedup")),
+        ]
+    else:
+        performance += [
+            (OVERVIEW_LABELS["efficiency"], "efficiency", values("efficiency")),
+            (OVERVIEW_LABELS["speedup"], "speedup", values("speedup")),
+        ]
+
+    if has_gpu:
+        microarchitecture = [
+            ("Host average IPC (inst/cycle)", "ipc", values("ipc")),
+            ("Host average frequency (GHz)", "freq", values("freq")),
+            ("Device average frequency (GHz)", None,
+             _device_frequency_ghz(device_hwc_factors, trace_list)),
+        ]
+    else:
+        microarchitecture = [
+            (OVERVIEW_LABELS["ipc"], "ipc", values("ipc")),
+            (OVERVIEW_LABELS["freq"], "freq", values("freq")),
+        ]
+
+    return [
+        ("Runtime", [(OVERVIEW_LABELS["elapsed_time"], "elapsed_time",
+                      values("elapsed_time"))]),
+        ("Performance", performance),
+        ("Microarchitecture", microarchitecture),
+    ]
+
+
+def _build_overview_table_html(other_metrics, trace_list, trace_labels,
+                               has_gpu=False, device_hwc_factors=None):
 
     headers = trace_labels
 
-    html = []
-    html.append("<table class='metric-table'>")
+    lines = []
+    lines.append("<table class='metric-table'>")
 
-    html.append("<thead><tr>")
-    html.append("<th>Metric</th>")
+    lines.append("<thead><tr>")
+    lines.append("<th>Metric</th>")
     for header in headers:
-        html.append("<th>{}</th>".format(header))
-    html.append("</tr></thead>")
+        lines.append("<th>{}</th>".format(header))
+    lines.append("</tr></thead>")
 
-    html.append("<tbody>")
+    lines.append("<tbody>")
 
-    sections = [
-        ("Runtime", ["elapsed_time"]),
-        ("Performance", ["efficiency", "speedup"]),
-        ("Microarchitecture", ["ipc", "freq"]),
-    ]
-
-    for section_name, keys in sections:
+    for section_name, rows in _overview_rows(
+            other_metrics, trace_list, has_gpu, device_hwc_factors):
         # Section header row
-        html.append(
+        lines.append(
             "<tr><td colspan='{}' style='font-weight:bold;background:#eee;text-align:left'>{}</td></tr>".format(
                 len(headers) + 1, section_name
             )
         )
 
-        # Metrics inside section
-        for key in keys:
-            html.append("<tr>")
-            html.append("<td>{}{}</td>".format(
-                OVERVIEW_LABELS[key], _workload_mark_html(key)))
+        for label, key, metric_values in rows:
+            lines.append("<tr>")
+            lines.append("<td>{}{}</td>".format(
+                html.escape(label),
+                _workload_mark_html(key) if key else ""))
 
             for trace in trace_list:
-                value = other_metrics.get(key, {}).get(trace, "Non-Avail")
-                html.append("<td>{}</td>".format(_format_overview_value(key, value)))
+                value = metric_values.get(trace, "Non-Avail")
+                lines.append("<td>{}</td>".format(
+                    _format_overview_value(key, value)))
 
-            html.append("</tr>")
+            lines.append("</tr>")
 
-    html.append("</tbody>")
-
-
-
-    html.append("</table>")
-    return "\n".join(html)
+    lines.append("</tbody>")
+    lines.append("</table>")
+    return "\n".join(lines)
 
 
 def _has_io_metrics(other_metrics, trace_list):
@@ -4853,35 +4922,28 @@ def _trace_resource_columns(model_key):
         ],
 
         "gpu": [
-            ("gpu_streams", "GPU streams"),
             ("devices", "Devices"),
         ],
 
         "mpi_threads": [
-            ("processes", "Parallel units"),
             ("tasks", "MPI ranks"),
             ("threads", "Threads/rank"),
         ],
 
         "mpi_ompss": [
-            ("processes", "Parallel units"),
             ("tasks", "MPI ranks"),
             ("threads", "Workers/rank"),
         ],
 
         "mpi_gpu": [
-            ("processes", "Parallel units"),
             ("tasks", "MPI ranks"),
             ("gpu_streams_per_rank", "Streams/rank"),
-            ("gpu_streams", "GPU streams"),
             ("devices", "Devices"),
         ],
 
         "tasks_gpu": [
-            ("processes", "Parallel units"),
             ("tasks", "Processes"),
             ("gpu_streams_per_rank", "Streams/process"),
-            ("gpu_streams", "GPU streams"),
             ("devices", "Devices"),
         ],
 
@@ -4986,7 +5048,11 @@ def _build_trace_config_table_html(report):
             value = trace.get(field, "-")
 
             if field == "gpu_streams_per_rank" and value == -1:
-                value = "Non-uniform"
+                value = mean_streams_per_process_text(
+                    trace.get("gpu_streams"), trace.get("tasks"))
+            elif field == "threads" and not trace.get(
+                    "threads_uniform", True):
+                value = mean_text(trace.get("processes"), trace.get("tasks"))
 
             html_lines.append(
                 "<td>{}</td>".format(
@@ -13166,7 +13232,9 @@ def build_basicanalysis_interactive_report_html(metrics_result,
         other_metrics,
         trace_list,
         trace_labels,
-    )    
+        has_gpu=model["has_gpu"],
+        device_hwc_factors=metrics_result.get("device_hwc_factors"),
+    )
 
     mod_factors = metrics_result.get("mod_factors", {})
     hybrid_factors = metrics_result.get("hybrid_factors", {})
@@ -14682,6 +14750,8 @@ def _build_basicanalysis_printable_report_html(
         other_metrics,
         trace_list,
         trace_labels,
+        has_gpu=model["has_gpu"],
+        device_hwc_factors=metrics_result.get("device_hwc_factors"),
     )
     efficiency_scale_html = _build_efficiency_scale_html()
 

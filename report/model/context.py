@@ -38,6 +38,9 @@ class TraceInfo:
     gpu_streams: Any = 0
     gpu_streams_per_rank: Any = 0
     mapping: Optional[ExecutionMappingInfo] = None
+    # Whether all the MPI ranks have the same number of threads (trace
+    # header); otherwise the tables show the mean threads per rank.
+    threads_uniform: bool = True
 
 
 @dataclass(frozen=True)

@@ -4140,6 +4140,12 @@ With a user-defined workload ratio :math:`w(n)`, BasicAnalysis computes:
 Both reduce to the strong-scaling formulas when :math:`w(n) = 1` and to the
 weak-scaling formulas when :math:`w(n) = P(n)/P(0)`.
 
+With a user-defined workload, the Execution Overview shows both versions:
+the traditional Speedup and Efficiency, computed with the strong-scaling
+formulas (elapsed times and resources only), and the workload-adjusted
+Speedup and Efficiency above. The workload-adjusted values are those used in
+the Scaling view and in ``other_metrics.csv``.
+
 For both scaling models, a value of 1 represents ideal scaling behavior
 relative to the reference execution. Values below 1 indicate increasing loss
 of scaling efficiency, while values above 1 indicate scaling behavior better

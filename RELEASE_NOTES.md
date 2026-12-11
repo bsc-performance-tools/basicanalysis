@@ -25,6 +25,14 @@
 
 ### New Features
 
+- Execution Overview: the Trace configuration and Execution mapping tables
+  no longer repeat values that follow from the other columns (parallel units,
+  GPU streams, GPU streams/node). A value that is not the same for all the
+  processes, nodes or GPUs (e.g. Streams/process, Streams/GPU, MPI
+  ranks/node, Threads/rank from the trace header) shows the mean, marked "(mean)", instead of "Non-uniform". With `--workload`, the General metrics show the traditional
+  Efficiency and Speedup and the workload-adjusted ones. In GPU traces, IPC
+  and frequency are shown for the Host (CPU counters) and the Device (GPC
+  clock of the nsys2prv GPU metrics).
 - Useful Duration timeline for nsys2prv traces in **Validate in Paraver**.
   The Extrae `useful_duration.cfg` uses the Running state, which nsys2prv
   traces do not have, so Paraver showed an empty timeline. Each nsys2prv
