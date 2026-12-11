@@ -14,7 +14,8 @@
  *       Background (Title and Content): programming model and traces;
  *       Scalability (Title Only): speedup and efficiency plots;
  *       Efficiency metrics (Section Header), then one slide per efficiency
- *       table of the report (Title Only), as the image of the PNG export;
+ *       table of the report (Title Only), as the image of the PNG export,
+ *       with what its columns are in the alt text and the speaker notes;
  *       Detailed analysis (Section Header) and Conclusions and suggestions
  *       (Title and Content), empty for the analyst.
  *
@@ -35,6 +36,9 @@
     var REL_LAYOUT = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout";
     var REL_IMAGE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
     var CT_SLIDE = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";
+    var REL_NOTES = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide";
+    var REL_NOTES_MASTER = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster";
+    var CT_NOTES = "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml";
 
     // Content area of the POP template, below the title rule (inches).
     var AREA = {x: 0.92, y: 1.3, w: 11.5, h: 5.45};
@@ -281,15 +285,38 @@
             + '<a:rPr lang="en-US"/><a:t>#</a:t></a:fld></a:p></p:txBody></p:sp>';
     }
 
-    function picture(id, rid, place, name) {
+    // Picture; descr is its alt text.
+    function picture(id, rid, place, name, descr) {
         return '<p:pic><p:nvPicPr><p:cNvPr id="' + id + '" name="' + esc(name)
-            + '" descr="' + esc(name) + '"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/>'
+            + '" descr="' + esc(descr || name) + '"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/>'
             + '</p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="'
             + rid + '"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
             + '<p:spPr><a:xfrm><a:off x="' + emu(place.x) + '" y="' + emu(place.y)
             + '"/><a:ext cx="' + emu(place.w) + '" cy="' + emu(place.h)
             + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
             + '</p:spPr></p:pic>';
+    }
+
+    // Speaker notes of a slide, on the notes master of the template.
+    function notesXml(text) {
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            + '<p:notes xmlns:a="' + NS.a + '" xmlns:r="' + NS.r
+            + '" xmlns:p="' + NS.p + '"><p:cSld><p:spTree>'
+            + '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/>'
+            + '</p:nvGrpSpPr><p:grpSpPr/>'
+            + '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image Placeholder 1"/>'
+            + '<p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/>'
+            + '</p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr>'
+            + '<p:spPr/></p:sp>'
+            + '<p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder 2"/>'
+            + '<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr>'
+            + '<p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/>'
+            + '<p:txBody><a:bodyPr/><a:lstStyle/>'
+            + paragraphs(text.split("\n").map(function (line) {
+                return {level: 0, text: line};
+            }))
+            + '</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr>'
+            + '<a:masterClrMapping/></p:clrMapOvr></p:notes>';
     }
 
     // ------------------------------------------------------------------
@@ -430,9 +457,17 @@
         for (var c = 0; c < cards.length; c += 1) {
             var blob = await window.BasicAnalysisEfficiencyCardPng(cards[c].card, 2);
             if (blob) {
+                // The image is the table as shown in the report; what its
+                // columns are goes in the alt text and the speaker notes.
+                var columns = window.BasicAnalysisEfficiencyCardColumns
+                    ? window.BasicAnalysisEfficiencyCardColumns(cards[c].card)
+                    : "";
                 specs.push({layout: "Title Only", title: cards[c].title,
                             images: [await blobImage(blob)],
-                            names: [cards[c].title]});
+                            names: [cards[c].title],
+                            descrs: [cards[c].title + " table."
+                                     + (columns ? " " + columns : "")],
+                            notes: columns});
             }
         }
         specs.push({layout: "Section Header",
@@ -440,11 +475,22 @@
         specs.push({layout: "Title and Content",
                     title: "Conclusions and suggestions", bullets: []});
 
-        var maxSlide = 0, maxRel = 0, maxId = 255, image = 0;
+        var maxSlide = 0, maxRel = 0, maxId = 255, image = 0, maxNotes = 0;
         Object.keys(zip.files).forEach(function (name) {
             var m = /^ppt\/slides\/slide(\d+)\.xml$/.exec(name);
             if (m) { maxSlide = Math.max(maxSlide, parseInt(m[1], 10)); }
+            m = /^ppt\/notesSlides\/notesSlide(\d+)\.xml$/.exec(name);
+            if (m) { maxNotes = Math.max(maxNotes, parseInt(m[1], 10)); }
         });
+        // Notes master of the template, for the speaker notes.
+        var notesMaster = null;
+        Array.prototype.forEach.call(
+            presRels.getElementsByTagNameNS(NS.rel, "Relationship"),
+            function (rel) {
+                if (rel.getAttribute("Type") === REL_NOTES_MASTER) {
+                    notesMaster = "../" + rel.getAttribute("Target");
+                }
+            });
         Array.prototype.forEach.call(
             presRels.getElementsByTagNameNS(NS.rel, "Relationship"),
             function (rel) {
@@ -482,8 +528,29 @@
                     + REL_IMAGE + '" Target="../media/basicanalysis-' + image
                     + '.png"/>');
                 shapes.push(picture(10 + i, "rId" + (i + 2), place,
-                                    (spec.names || [])[i] || spec.title));
+                                    (spec.names || [])[i] || spec.title,
+                                    (spec.descrs || [])[i]));
             });
+            if (spec.notes && notesMaster) {
+                maxNotes += 1;
+                var notesPart = "ppt/notesSlides/notesSlide" + maxNotes + ".xml";
+                zip.file(notesPart, notesXml(spec.notes));
+                zip.file(relsPath(notesPart),
+                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                    + '<Relationships xmlns="' + NS.rel + '">'
+                    + '<Relationship Id="rId1" Type="' + REL_NOTES_MASTER
+                    + '" Target="' + notesMaster + '"/>'
+                    + '<Relationship Id="rId2" Type="' + REL_SLIDE
+                    + '" Target="../slides/slide' + maxSlide + '.xml"/>'
+                    + '</Relationships>');
+                rels.push('<Relationship Id="rId' + (rels.length + 1)
+                    + '" Type="' + REL_NOTES + '" Target="../notesSlides/notesSlide'
+                    + maxNotes + '.xml"/>');
+                var notesOverride = ct.createElementNS(NS.ct, "Override");
+                notesOverride.setAttribute("PartName", "/" + notesPart);
+                notesOverride.setAttribute("ContentType", CT_NOTES);
+                ct.documentElement.appendChild(notesOverride);
+            }
             shapes.push(slideNumber(4));
             zip.file(part, slideXml(shapes));
             zip.file(relsPath(part),

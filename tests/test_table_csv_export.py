@@ -131,5 +131,33 @@ class AssessmentSlidesTests(unittest.TestCase):
         self.assertIn("window.BasicAnalysisEfficiencyCardPng", html_text)
 
 
+class TableImageColumnsNoteTests(unittest.TestCase):
+    """The exported table images have no "Columns:" footer: the text goes
+    in the PNG metadata and in the slide notes and alt text (checked in a
+    browser on the ring report: PNG, ZIP and slides)."""
+
+    def test_png_export_has_no_footer_and_writes_metadata(self):
+        nav = ExportMenuCsvTests()._navigation()
+        self.assertNotIn("appendExportFooter", nav)
+        self.assertNotIn("export-table-footer", nav)
+        self.assertIn("setExportColumnsNote", nav)
+        self.assertIn("exportColumnsNote", nav)
+        # iTXt chunks with Title and Description.
+        self.assertIn('"iTXt"', nav)
+        self.assertIn("Description: exportCard.dataset.exportColumnsNote", nav)
+        self.assertIn("window.BasicAnalysisEfficiencyCardColumns", nav)
+
+    def test_footer_style_removed(self):
+        document = ip._build_interactive_report_document("<p>views</p>")
+        self.assertNotIn(".export-table-footer", document)
+
+    def test_slides_put_columns_in_notes_and_alt_text(self):
+        with open(ip._ASSESSMENT_PPTX_JS) as handle:
+            js = handle.read()
+        self.assertIn("BasicAnalysisEfficiencyCardColumns", js)
+        self.assertIn("notesSlide", js)
+        self.assertIn("descrs:", js)
+
+
 if __name__ == "__main__":
     unittest.main()

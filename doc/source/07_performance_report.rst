@@ -605,6 +605,12 @@ Utilization and its factors. The exported tables keep the trace
 identifiers of the columns (``[T1]``, ``[T2]``, ...), so that they can be
 referenced in papers and slides.
 
+The image is the table as shown in the report, without text below it. What
+the columns are (for example *Columns: Processes × GPUs per process*) is
+written in the PNG file as metadata, with the table title: the
+``Description`` and ``Title`` fields, which image tools show (for example
+``exiftool table.png``) but which are not drawn in the image.
+
 Every table of the report views can also be saved as CSV, to reuse the values
 in a spreadsheet or a script:
 
@@ -642,7 +648,8 @@ analysts use them in assessments, not the whole report:
 * **Efficiency metrics**: one slide per efficiency table of the report (the
   Runtime Model or the Heterogeneous Model tables, the GPU hardware counters,
   the I/O metrics), as the image of the PNG export, with room for comments
-  beside it;
+  beside it; what the columns are is in the speaker notes of the slide and
+  in the alternative text of the image;
 * **Detailed analysis based on eff. metrics** and **Conclusions and
   suggestions**, empty for the analyst.
 

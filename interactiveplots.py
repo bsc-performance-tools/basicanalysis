@@ -8911,19 +8911,6 @@ def _build_interactive_report_document(workspace_html,
             padding-left: 18px;
         }
 
-        .export-table-footer {
-            margin-top: 6px;
-            padding: 6px 4px 2px;
-
-            border-top: 1px solid #d7dde5;
-
-            color: #66788a;
-
-            font-size: 11px;
-            font-style: italic;
-            line-height: 1.35;
-        }
-
         /* -------------------------------------------------- */
         /* END PNG export                                     */
         /* -------------------------------------------------- */

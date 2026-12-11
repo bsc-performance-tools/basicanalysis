@@ -25,6 +25,11 @@
 
 ### New Features
 
+- Exported table images (PNG, ZIP and assessment slides) are the tables as
+  shown in the report: the "Columns: ..." line is no longer drawn below the
+  table. It is written in the PNG metadata (Description, with the table
+  title in Title) and, in the assessment slides, in the speaker notes and
+  the alternative text of the image.
 - Assessment slides: **Assessment slides (PowerPoint)** in the export menu
   saves `basicanalysis-assessment-slides.pptx` on the POP assessment template
   (`assessment_templates/pop3.pptx`, included in the report): the template's
