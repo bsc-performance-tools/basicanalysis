@@ -605,8 +605,26 @@ Utilization and its factors. The exported tables keep the trace
 identifiers of the columns (``[T1]``, ``[T2]``, ...), so that they can be
 referenced in papers and slides.
 
-:numref:`fig-report-export-menu` shows the export menu for saving an efficiency
-table from the Runtime Model view as a PNG image.
+Every table of the report views can also be saved as CSV, to reuse the values
+in a spreadsheet or a script:
+
+* the **CSV** button at the top right of a table saves that table;
+* **All tables (CSV, ZIP)**, in the **Data** group of the export menu, saves
+  every table of the report in one ZIP archive, one file per table, named
+  after the view and the table (for example
+  ``heterogeneous-model--execution-domains-device.csv``).
+
+The efficiency values are written with six decimals, not rounded as in the
+report, and without the ``%`` sign. Other cells are written as shown in the
+report. The indentation of the metric hierarchy is kept as two spaces per
+level, and a header that spans several columns is repeated in each of them.
+The files are UTF-8 with a byte order mark, so that spreadsheets read the
+``×`` and ``µ`` signs correctly. The table of Paraver commands of the
+Execution Overview has no CSV button.
+
+:numref:`fig-report-export-menu` shows the export menu in the Heterogeneous
+Model view: PNG images of the efficiency tables, CSV files of all the tables,
+and the printable report.
 
 The complete report can be exported using **Print / Save as PDF**. This
 generates the printable report from the current analysis data and opens the

@@ -537,6 +537,235 @@ def _threshold_script():
             .replace("__ANCHORS__", json.dumps(anchors)))
 
 
+# Script that adds a "CSV" button to every table of the report views and
+# exposes window.BasicAnalysisCsv, used by the Export menu to save all the
+# tables in one ZIP. A cell gives its data-value (efficiency values, full
+# precision) or else its text as shown, without the workload marks; the
+# indentation of the metric hierarchy is kept with two spaces per level.
+# Tables of the printable report and of the Metric Details are left out.
+_TABLE_CSV_SCRIPT = """
+<style>
+.table-csv-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    padding: 6px 8px 0 0;
+    margin: 0 0 4px 0;
+}
+.table-csv-button {
+    font: inherit;
+    font-size: 12px;
+    line-height: 1;
+    padding: 3px 8px;
+    color: #44546a;
+    background: #ffffff;
+    border: 1px solid #c9d3df;
+    border-radius: 4px;
+    cursor: pointer;
+}
+.table-csv-button:hover,
+.table-csv-button:focus-visible {
+    color: #1f4e79;
+    border-color: #1f4e79;
+}
+@media print {
+    .table-csv-toolbar { display: none !important; }
+}
+</style>
+<script>
+(function () {
+    "use strict";
+
+    var SKIP = "[data-basicanalysis-printable-report], #metric-details-modal";
+    var DROP = ".workload-mark, .table-csv-toolbar, [data-csv-skip], script, style";
+
+    function slug(value) {
+        return String(value || "")
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "");
+    }
+
+    function cellText(cell) {
+        var valued = cell.matches("[data-value]")
+            ? cell : cell.querySelector("[data-value]");
+        if (valued) {
+            var number = parseFloat(valued.getAttribute("data-value"));
+            if (isFinite(number)) {
+                return String(Math.round(number * 1e6) / 1e6);
+            }
+        }
+        var copy = cell.cloneNode(true);
+        copy.querySelectorAll(DROP).forEach(function (node) {
+            node.remove();
+        });
+        var text = (copy.textContent || "")
+            .replace(/\\u21b3/g, "")
+            .replace(/\\s+/g, " ")
+            .trim();
+        var depth = parseInt(
+            cell.style.getPropertyValue("--metric-depth"), 10);
+        if (depth > 0) {
+            text = new Array(depth + 1).join("  ") + text;
+        }
+        return text;
+    }
+
+    // Rows of the table as arrays of strings, with colspan and rowspan
+    // expanded: a header spanning several columns is repeated in each.
+    function tableRows(table) {
+        var grid = [];
+        Array.prototype.forEach.call(table.rows, function (row, r) {
+            grid[r] = grid[r] || [];
+            var c = 0;
+            Array.prototype.forEach.call(row.cells, function (cell) {
+                while (grid[r][c] !== undefined) {
+                    c += 1;
+                }
+                var text = cellText(cell);
+                var header = cell.tagName === "TH";
+                var cols = Math.max(1, cell.colSpan || 1);
+                var rows = Math.max(1, cell.rowSpan || 1);
+                for (var i = 0; i < rows; i += 1) {
+                    grid[r + i] = grid[r + i] || [];
+                    for (var j = 0; j < cols; j += 1) {
+                        grid[r + i][c + j] =
+                            (header || (i === 0 && j === 0)) ? text : "";
+                    }
+                }
+                c += cols;
+            });
+        });
+        return grid.map(function (row) {
+            var out = [];
+            for (var k = 0; k < row.length; k += 1) {
+                out.push(row[k] === undefined ? "" : row[k]);
+            }
+            return out;
+        });
+    }
+
+    function toCsv(rows) {
+        return "\\ufeff" + rows.map(function (row) {
+            return row.map(function (value) {
+                return '"' + String(value).replace(/"/g, '""') + '"';
+            }).join(",");
+        }).join("\\r\\n") + "\\r\\n";
+    }
+
+    // <view>--<table>: the table from data-export-name (the name of
+    // its PNG export) or from the heading before it.
+    function tableName(table, index) {
+        var view = table.closest("[data-guided-view-title]");
+        var card = table.closest("[data-export-name]");
+        if (card && card.dataset.exportName) {
+            return [view ? slug(view.dataset.guidedViewTitle) : "",
+                    slug(card.dataset.exportName)]
+                .filter(Boolean).join("--");
+        }
+        var container = table.closest(
+            ".metric-table-card, section, article") || table.parentElement;
+        var heading = null;
+        while (container && !heading) {
+            heading = container.querySelector("h3, h2, h4");
+            if (heading && heading.compareDocumentPosition(table)
+                    & Node.DOCUMENT_POSITION_PRECEDING) {
+                heading = null;
+            }
+            container = container.parentElement
+                && container.parentElement.closest(
+                    ".metric-table-card, section, article");
+        }
+        var parts = [];
+        if (view) {
+            parts.push(slug(view.dataset.guidedViewTitle));
+        }
+        if (heading) {
+            parts.push(slug(heading.textContent));
+        }
+        return parts.filter(Boolean).join("--") || ("table-" + (index + 1));
+    }
+
+    function reportTables() {
+        return Array.prototype.filter.call(
+            document.querySelectorAll("table"),
+            function (table) {
+                return !table.closest(SKIP)
+                    && !table.hasAttribute("data-no-csv")
+                    && table.rows.length > 1;
+            });
+    }
+
+    function download(text, filename) {
+        var blob = new Blob([text], {type: "text/csv;charset=utf-8"});
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
+
+    // [{name, csv}] of every table, with unique names.
+    function allTables() {
+        var used = {};
+        return reportTables().map(function (table, index) {
+            var base = tableName(table, index);
+            var name = base;
+            var suffix = 2;
+            while (used[name]) {
+                name = base + "-" + suffix;
+                suffix += 1;
+            }
+            used[name] = true;
+            return {name: name, csv: toCsv(tableRows(table)), table: table};
+        });
+    }
+
+    function addButtons() {
+        allTables().forEach(function (entry) {
+            var table = entry.table;
+            if (table.dataset.csvButton) {
+                return;
+            }
+            table.dataset.csvButton = "1";
+            var toolbar = document.createElement("div");
+            toolbar.className = "table-csv-toolbar";
+            toolbar.setAttribute("data-html2canvas-ignore", "true");
+            var button = document.createElement("button");
+            button.type = "button";
+            button.className = "table-csv-button";
+            button.textContent = "CSV";
+            button.title = "Download this table as CSV";
+            button.addEventListener("click", function (event) {
+                event.stopPropagation();
+                download(toCsv(tableRows(table)),
+                         "basicanalysis-" + entry.name + ".csv");
+            });
+            toolbar.appendChild(button);
+            var anchor = table.closest(".efficiency-table-wrapper") || table;
+            anchor.parentNode.insertBefore(toolbar, anchor);
+        });
+    }
+
+    window.BasicAnalysisCsv = {
+        tables: allTables,
+        rows: tableRows,
+        toCsv: toCsv
+    };
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", addButtons);
+    } else {
+        addButtons();
+    }
+})();
+</script>
+"""
+
+
 def _format_unavailable_metric_value(raw_value):
     if raw_value == "Non-Avail":
         return "Non-Avail"
@@ -4389,7 +4618,8 @@ def _build_resources_table_html(report):
         return "<p>No trace resources available.</p>"
 
     html_lines = []
-    html_lines.append("<table class='metric-table'>")
+    # Paraver commands, not data: no CSV button.
+    html_lines.append("<table class='metric-table' data-no-csv>")
     html_lines.append("<thead><tr>")
     html_lines.append("<th>Trace</th>")
     html_lines.append("<th>Recommended view</th>")
@@ -13063,6 +13293,7 @@ def _build_interactive_report_document(workspace_html,
 
         {scaling_notes_script}
         {threshold_script}
+        {table_csv_script}
         </body>
         </html>
         """
@@ -13071,6 +13302,7 @@ def _build_interactive_report_document(workspace_html,
          .replace('{printable_report_html}',printable_report_html,)
          .replace('{scaling_notes_script}', _scaling_notes_script(),)
          .replace('{threshold_script}', _threshold_script(),)
+         .replace('{table_csv_script}', _TABLE_CSV_SCRIPT,)
       )
 
 

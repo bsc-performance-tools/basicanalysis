@@ -25,6 +25,11 @@
 
 ### New Features
 
+- CSV export of the report tables. Each table of the interactive report has
+  a **CSV** button, and the export menu has **All tables (CSV, ZIP)**, which
+  saves every table in one ZIP archive, one file per table named after the
+  view and the table. Efficiency values are written with six decimals; other
+  cells as shown in the report.
 - Useful Duration timeline for nsys2prv traces in **Validate in Paraver**.
   The Extrae `useful_duration.cfg` uses the Running state, which nsys2prv
   traces do not have, so Paraver showed an empty timeline. Each nsys2prv

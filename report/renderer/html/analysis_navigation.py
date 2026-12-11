@@ -356,6 +356,21 @@ def _render_primary_tabs(views: Sequence[AnalysisCatalogueView],) -> str:
 
                 <div class="guided-export-menu-group">
                     <div class="guided-export-menu-group-title">
+                        Data
+                    </div>
+
+                    <button
+                        type="button"
+                        class="guided-export-option"
+                        data-guided-export-all-csv
+                        role="menuitem"
+                    >
+                        All tables (CSV, ZIP)
+                    </button>
+                </div>
+
+                <div class="guided-export-menu-group">
+                    <div class="guided-export-menu-group-title">
                         Report
                     </div>
 
@@ -631,6 +646,10 @@ def _render_navigation_script() -> str:
 
             const exportPdfButton = root.querySelector(
                 "[data-guided-export-pdf]"
+            );
+
+            const exportAllCsvButton = root.querySelector(
+                "[data-guided-export-all-csv]"
             );
 
             const splitOptions = Array.from(
@@ -2148,6 +2167,59 @@ def _render_navigation_script() -> str:
                 }
             }
 
+            // Every table of the report views as CSV, one file per
+            // table, in one ZIP (window.BasicAnalysisCsv).
+            async function exportAllTablesAsCsvZip() {
+                setExportMenuOpen(false);
+
+                if (
+                    typeof window.JSZip === "undefined"
+                    || !window.BasicAnalysisCsv
+                ) {
+                    window.alert(
+                        "CSV export is not available because "
+                        + "the ZIP library could not be loaded."
+                    );
+
+                    return;
+                }
+
+                const tables = window.BasicAnalysisCsv.tables();
+
+                if (tables.length === 0) {
+                    window.alert("No tables are available for export.");
+
+                    return;
+                }
+
+                setExportBusy(true, "Preparing ZIP...");
+
+                try {
+                    const zip = new window.JSZip();
+
+                    tables.forEach(function (entry) {
+                        zip.file(entry.name + ".csv", entry.csv);
+                    });
+
+                    const zipBlob = await zip.generateAsync({
+                        type: "blob"
+                    });
+
+                    downloadBlob(zipBlob, "basicanalysis-tables-csv.zip");
+                } catch (error) {
+                    console.error(
+                        "BasicAnalysis CSV export failed:",
+                        error
+                    );
+
+                    window.alert(
+                        "The tables could not be exported as CSV."
+                    );
+                } finally {
+                    setExportBusy(false);
+                }
+            }
+
             async function exportAllEfficiencyTablesAsZip() {
                 setExportMenuOpen(false);
 
@@ -3019,6 +3091,17 @@ def _render_navigation_script() -> str:
                         event.stopPropagation();
 
                         exportAllEfficiencyTablesAsZip();
+                    }
+                );
+            }
+
+            if (exportAllCsvButton) {
+                exportAllCsvButton.addEventListener(
+                    "click",
+                    function (event) {
+                        event.stopPropagation();
+
+                        exportAllTablesAsCsvZip();
                     }
                 );
             }
