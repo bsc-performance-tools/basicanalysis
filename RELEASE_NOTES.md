@@ -25,6 +25,15 @@
 
 ### New Features
 
+- Heterogeneous Model with a user-defined workload: two Device tables,
+  **Device (traditional)** (Device Computation Scalability with ratio 1,
+  measured device time only, and the Device Global Efficiency with it) and
+  **Device (workload-adjusted)** (as before, with the warning marks). The
+  traditional table has no warning marks and its Metric Details say that the
+  ratio is 1. Also in the printable report, the PNG/CSV exports and the
+  assessment slides; `modelfactors.csv` is unchanged.
+- Metric Details > Complementary evidence: the links show the section title
+  only, without the repeated "Complementary Metrics:" prefix.
 - Where the Device Communication Time Goes: new section of the Complementary
   Metrics view for nsys2prv traces, with the operations that the
   Heterogeneous Model counts as Device communication, by name (NCCL kernels

@@ -574,7 +574,11 @@ workload, weak scaling with the resource of its ratio, or strong scaling),
 how it was chosen, and the ratio of each trace. Weak scaling is shown only
 when it was detected or forced for that level. In the efficiency tables,
 the metrics computed with a workload ratio are marked with a warning sign, whose
-tooltip gives the option and the ratios.
+tooltip gives the option and the ratios. With a user-defined workload, the
+Heterogeneous Model shows the **Device (traditional)** table, computed
+without the workload ratio, above the **Device (workload-adjusted)** table;
+the two differ only in Device Computation Scalability and Device Global
+Efficiency (see :doc:`06_metrics`).
 
 .. _fig-report-scaling-performance:
 

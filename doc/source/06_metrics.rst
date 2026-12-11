@@ -2178,6 +2178,15 @@ Under ideal weak scaling, aggregate useful device computation grows
 proportionally with the number of physical devices, resulting in a value
 close to 100%.
 
+With a user-defined workload (``--workload`` or ``--device-workload``), the
+ratio :math:`D_n/D_0` is replaced by the workload ratio :math:`w(n)`. The
+Heterogeneous Model then shows two Device tables: **Device (traditional)**,
+with the strong-scaling formula above (ratio 1, measured device time only),
+and **Device (workload-adjusted)**, with :math:`w(n)`. Only Device
+Computation Scalability and, through the product below, Device Global
+Efficiency differ between them; the other Device factors do not use the
+workload. The workload-adjusted values are those of ``modelfactors.csv``.
+
 
 Device Global Efficiency
 ^^^^^^^^^^^^^^^^^^^^^^^^

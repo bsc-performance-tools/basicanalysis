@@ -44,7 +44,8 @@ from iometrics import (
     request_size_interval_label,
     shorten_file_name,
 )
-from scaling import (RESOURCE_COUNTS, describe_detected, describe_domains,
+from scaling import (RESOURCE_COUNTS, TRADITIONAL_DEVICE_KEYS,
+                     describe_detected, describe_domains,
                      describe_scaling, resource_ratio, workload_table)
 
 from report.renderer.html import (
@@ -6496,6 +6497,35 @@ def _build_comm_kernels_note_html(comm_kernels, trace_list, trace_labels):
         "<ul style='margin:4px 0 0 0'>{}</ul></div>".format("".join(items)))
 
 
+TRADITIONAL_SCALING_NOTE = (
+    "Traditional value: scaling ratio 1 (measured device time only, "
+    "without the workload ratio)")
+
+
+def _traditional_device_sources(device_sources, device_factors):
+    """Sources of the Device table without the workload ratio, or None
+    when there are no traditional values (no user-defined workload):
+    Device Computation Scalability and Device Global Efficiency are
+    replaced by their traditional values; the other factors do not use
+    the workload."""
+
+    device_factors = device_factors or {}
+    traditional = {
+        key: device_factors.get(traditional_key)
+        for key, traditional_key in TRADITIONAL_DEVICE_KEYS.items()
+    }
+    if not any(traditional.values()):
+        return None
+
+    view = dict(device_factors)
+    view.update({key: values for key, values in traditional.items()
+                 if values is not None})
+    sources = dict(device_sources)
+    for key in TRADITIONAL_DEVICE_KEYS:
+        sources[key] = view
+    return sources
+
+
 def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_sources, device_sources, trace_list, trace_labels, trace_header_note, trace_column_description="", metrics_result=None, show_runtime_model=True,):
     """Build the combined Host/Device Execution Domains analysis.
 
@@ -6549,6 +6579,11 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
     comm_kernels_html = _build_comm_kernels_note_html(
         (metrics_result or {}).get("comm_kernels") or {}, trace_list, trace_labels)
 
+    # With a user-defined workload, two Device tables: the traditional
+    # values (without the workload ratio) and the workload-adjusted ones.
+    traditional_sources = _traditional_device_sources(
+        device_sources, (metrics_result or {}).get("device_factors"))
+
     device_table_html = _build_efficiency_table_html(
         metric_keys=device_metric_keys,
         metric_info=TALP_METRIC_INFO,
@@ -6557,9 +6592,37 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
         trace_labels=trace_labels,
         section_id="execution-domains",
         tree=DEVICE_TREE,
-        header_label=DEVICE_DOMAIN,
+        header_label=(DEVICE_DOMAIN + " (workload-adjusted)"
+                      if traditional_sources else DEVICE_DOMAIN),
         metric_knowledge=metric_knowledge,
     )
+
+    traditional_device_html = ""
+    if traditional_sources:
+        traditional_device_html = """
+            <div
+                class="metric-table-card"
+                data-efficiency-export
+                data-export-name="execution-domains-device-traditional"
+                data-export-columns="{columns}"
+            >
+                {table}
+            </div>
+        """.format(
+            columns=html.escape(trace_column_description, quote=True),
+            table=_build_efficiency_table_html(
+                metric_keys=device_metric_keys,
+                metric_info=TALP_METRIC_INFO,
+                metric_sources=traditional_sources,
+                trace_list=trace_list,
+                trace_labels=trace_labels,
+                section_id="execution-domains",
+                tree=DEVICE_TREE,
+                header_label=DEVICE_DOMAIN + " (traditional)",
+                metric_knowledge=metric_knowledge,
+                workload_adjusted=False,
+            ),
+        )
 
     # --------------------------------------------------
     # Shared metric-information dictionary
@@ -6651,6 +6714,7 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
             class="execution-domain-block execution-domain-device"
             aria-label="Device execution domain"
         >
+            {traditional_device_html}
             <div
                 class="metric-table-card"
                 data-efficiency-export
@@ -6694,6 +6758,7 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
         trace_column_description=html.escape(trace_column_description, quote=True,),        
         host_table_html=host_table_html,
         device_table_html=device_table_html,
+        traditional_device_html=traditional_device_html,
         comm_kernels_html=comm_kernels_html,
         analysis_focus_html=analysis_focus_html,
     )
@@ -6950,7 +7015,7 @@ def _metric_value_class(value, thresholds=None):
     return "metric-good"
 
 
-def _metric_name_html(metric_key, metric_info, depth=0):
+def _metric_name_html(metric_key, metric_info, depth=0, workload_mark=True):
     info = metric_info.get(metric_key, {})
     raw_label = info.get("label", metric_key)
 
@@ -6975,7 +7040,7 @@ def _metric_name_html(metric_key, metric_info, depth=0):
         family=family,
         depth=depth,
         label=display_label,
-        mark=_workload_mark_html(metric_key),
+        mark=_workload_mark_html(metric_key) if workload_mark else "",
     )
 
 
@@ -7225,8 +7290,10 @@ def _build_printable_execution_domains_section(
         trace_labels,
         trace_column_description,
         section_number,
-        comm_kernels=None):
-    """Build one combined Host + Device printable analysis."""
+        comm_kernels=None,
+        device_factors=None):
+    """Build one combined Host + Device printable analysis. With a
+    user-defined workload, the traditional Device table comes first."""
 
     all_metric_keys = (
         list(host_metric_keys)
@@ -7261,6 +7328,9 @@ def _build_printable_execution_domains_section(
     comm_kernels_html = _build_comm_kernels_note_html(
         comm_kernels or {}, trace_list, trace_labels)
 
+    traditional_sources = _traditional_device_sources(
+        device_sources, device_factors)
+
     device_table_html = _build_efficiency_table_html(
         metric_keys=device_metric_keys,
         metric_info=TALP_METRIC_INFO,
@@ -7269,10 +7339,30 @@ def _build_printable_execution_domains_section(
         trace_labels=trace_labels,
         section_id="print-execution-domains",
         tree=DEVICE_TREE,
-        header_label=DEVICE_DOMAIN,
+        header_label=(DEVICE_DOMAIN + " (workload-adjusted)"
+                      if traditional_sources else DEVICE_DOMAIN),
         printable=True,
         metric_knowledge=metric_knowledge,
     )
+
+    if traditional_sources:
+        device_table_html = (
+            _build_efficiency_table_html(
+                metric_keys=device_metric_keys,
+                metric_info=TALP_METRIC_INFO,
+                metric_sources=traditional_sources,
+                trace_list=trace_list,
+                trace_labels=trace_labels,
+                section_id="print-execution-domains",
+                tree=DEVICE_TREE,
+                header_label=DEVICE_DOMAIN + " (traditional)",
+                printable=True,
+                metric_knowledge=metric_knowledge,
+                workload_adjusted=False,
+            )
+            + "\n</div>\n<div class=\"print-metric-results metric-table-card\">\n"
+            + device_table_html
+        )
 
     
     guidance_html = (
@@ -8221,12 +8311,17 @@ def _build_printable_metric_section(
 def _build_efficiency_table_html( metric_keys, metric_info, metric_sources,
                                 trace_list, trace_labels, section_id,
                                 tree=None, printable=False,
-                                metric_knowledge=None, header_label="Metric"):
+                                metric_knowledge=None, header_label="Metric",
+                                workload_adjusted=True):
 
     """Build an interactive HTML efficiency metrics table.
 
     ``header_label`` names the table in the header of the metric column,
-    usually the model (Application, Hybrid (MPI+CUDA), Device...)."""
+    usually the model (Application, Hybrid (MPI+CUDA), Device...).
+
+    ``workload_adjusted=False``: a table of traditional values (computed
+    without the workload ratio) next to the workload-adjusted one: no
+    workload marks, and the Metric Details say that the ratio is 1."""
 
     depth_map = _build_metric_depth_map(tree or [])
     headers = trace_labels
@@ -8290,8 +8385,17 @@ def _build_efficiency_table_html( metric_keys, metric_info, metric_sources,
                 metric_key,
                 metric_info,
                 depth=depth,
+                workload_mark=workload_adjusted,
             )
         )
+
+        # Metric Details of a traditional value: no workload ratio.
+        scaling_note_attr = ""
+        if (not workload_adjusted
+                and metric_key in _SCALING_CONTEXT.get("notes", {})):
+            scaling_note_attr = (
+                " data-scaling-note='{}'".format(html.escape(
+                    TRADITIONAL_SCALING_NOTE, quote=True)))
 
         # Values per trace
         for index, trace in enumerate(trace_list):
@@ -8344,6 +8448,7 @@ def _build_efficiency_table_html( metric_keys, metric_info, metric_sources,
                     "class='metric-value {value_class}{dimmed_class}' "
                     "style='background:{background}; color:{text_color};' "
                     "data-trace-index='{trace_index}'{dimmed_title}"
+                    "{scaling_note_attr}"
                     "{threshold_attrs} "
                     "onclick=\"selectMetricCell("
                     "this, "
@@ -8373,6 +8478,7 @@ def _build_efficiency_table_html( metric_keys, metric_info, metric_sources,
                         dimmed_title=(
                             " title='Host workload assumed equal to the "
                             "application workload'" if dimmed else ""),
+                        scaling_note_attr=scaling_note_attr,
                     )
                 )
 
@@ -14301,8 +14407,15 @@ def _build_interactive_report_document(workspace_html,
                     trigger && trigger.dataset
                         ? trigger.dataset.traceIndex
                         : undefined;
+                // Traditional values (table without the workload ratio).
+                const override =
+                    trigger && trigger.dataset
+                        ? trigger.dataset.scalingNote
+                        : undefined;
                 const text =
-                    notes && traceIndex !== undefined
+                    override !== undefined
+                        ? override
+                        : notes && traceIndex !== undefined
                         ? notes[traceIndex]
                         : "";
 
@@ -14368,7 +14481,9 @@ def _build_interactive_report_document(workspace_html,
                 const entry = document.createElement("li");
                 const link = document.createElement("a");
                 link.href = "#device-hwc-cm-" + item.section;
-                link.textContent = "Complementary Metrics: " + item.title;
+                // The block title (Complementary evidence) says where the
+                // links go: the section title only.
+                link.textContent = item.title;
                 link.addEventListener("click", function (event) {
                     event.preventDefault();
                     goToComplementarySection(item.section);
@@ -14841,7 +14956,13 @@ def build_basicanalysis_interactive_report_html(metrics_result,
             trace_labels=trace_labels,
             title="Device Efficiency Metrics",
             section_id="device",
-            header_label=DEVICE_DOMAIN,
+            # Same label as in the Heterogeneous Model, where the
+            # traditional Device table is next to this one.
+            header_label=(
+                DEVICE_DOMAIN + " (workload-adjusted)"
+                if _traditional_device_sources(
+                    device_sources, metrics_result.get("device_factors"))
+                else DEVICE_DOMAIN),
             tree_kind="device",
             trace_header_note=trace_header_note,
             trace_column_description=trace_column_description,
@@ -16714,6 +16835,7 @@ def _build_basicanalysis_printable_report_html(
                         execution_domains_section_number
                     ),
                     comm_kernels=metrics_result.get("comm_kernels"),
+                    device_factors=device_factors,
                 )
             )
 

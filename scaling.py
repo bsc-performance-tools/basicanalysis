@@ -628,6 +628,14 @@ RESOURCE_COUNTS = {
 # workload next to the workload-adjusted values.
 TRADITIONAL_KEYS = ('speedup_traditional', 'efficiency_traditional')
 
+# Device factors without the workload ratio (traditional), computed only
+# with a user-defined workload (second Device table of the report); not in
+# modelfactors.csv.
+TRADITIONAL_DEVICE_KEYS = {
+    'dev_comp_scale': 'dev_comp_scale_traditional',
+    'dev_global_eff': 'dev_global_eff_traditional',
+}
+
 
 def traditional_speedup_and_efficiency(other_metrics, raw_data, trace_list,
                                        trace, proc_ratio):

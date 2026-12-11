@@ -619,5 +619,18 @@ class HwcOutputTests(unittest.TestCase):
         self.assertNotIn('indicator', info['dev_hwc_sm_utilization'])
 
 
+class ComplementaryEvidenceLinkTests(unittest.TestCase):
+    """Metric Details > Complementary evidence: the links are the section
+    titles, without a repeated "Complementary Metrics:" prefix (meeting
+    with the POP team, 2026-12-11)."""
+
+    def test_links_are_the_section_titles(self):
+        import interactiveplots as ip
+        document = ip._build_interactive_report_document("<p>views</p>")
+        self.assertIn("link.textContent = item.title;", document)
+        self.assertNotIn('"Complementary Metrics: " + item.title', document)
+
+
 if __name__ == '__main__':
     unittest.main()
+

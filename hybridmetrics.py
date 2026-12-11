@@ -9,7 +9,11 @@ import math
 from rawdata import *
 from collections import OrderedDict
 from metrics import SCALE_ANCHORS, efficiency_scale_position, get_default_provider
-from scaling import get_scaling_info, traditional_speedup_and_efficiency
+from scaling import (
+    TRADITIONAL_DEVICE_KEYS,
+    get_scaling_info,
+    traditional_speedup_and_efficiency,
+)
 from iometrics import IO_FACTORS_DOC, io_useful_time, print_io_tables
 from tracemetadata import (
     NSYS2PRV_DISPLAY_MODE,
@@ -458,6 +462,39 @@ def _build_hybrid_xaxis_label(
         )
 
     return 'Parallel units'
+
+
+def traditional_device_factors(device_factors, raw_data, trace_list, trace):
+    """Device Computation Scalability with ratio 1 (useful device time of
+    the reference / useful device time of the trace, as in strong scaling)
+    and the Device Global Efficiency with it."""
+
+    comp_key = TRADITIONAL_DEVICE_KEYS['dev_comp_scale']
+    global_key = TRADITIONAL_DEVICE_KEYS['dev_global_eff']
+    for key in (comp_key, global_key):
+        device_factors.setdefault(key, {})
+
+    reference = trace_list[0]
+    try:
+        if not (_device_activity_recorded(raw_data, reference)
+                and _device_activity_recorded(raw_data, trace)):
+            device_factors[comp_key][trace] = 'Non-Avail'
+            device_factors[global_key][trace] = 'Non-Avail'
+            return
+
+        comp = (float(raw_data['useful_device'][reference])
+                / float(raw_data['useful_device'][trace]) * 100.0)
+        device_factors[comp_key][trace] = comp
+
+        parallel = device_factors['dev_parallel_eff'].get(trace)
+        if _any_non_avail(parallel, comp):
+            device_factors[global_key][trace] = 'Non-Avail'
+        else:
+            device_factors[global_key][trace] = (
+                float(parallel) / 100.0 * comp / 100.0 * 100.0)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        device_factors[comp_key][trace] = 'NaN'
+        device_factors[global_key][trace] = 'NaN'
 
 
 def _any_non_avail(*values):
@@ -1880,6 +1917,14 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
 
         except (TypeError, ValueError, ZeroDivisionError):
             device_factors['dev_global_eff'][trace] = 'NaN'
+
+        # With a user-defined workload: the traditional Device Computation
+        # Scalability and Device Global Efficiency (ratio 1), for the
+        # second Device table of the report.
+        if (host_device_measures and len(trace_list) > 1
+                and scaling_info.mode('device') == 'workload'):
+            traditional_device_factors(
+                device_factors, raw_data, trace_list, trace)
 
     # ------->  Global Hybrid Metric
         try:  # except NaN
