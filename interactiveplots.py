@@ -547,9 +547,9 @@ _TABLE_CSV_SCRIPT = """
 <style>
 .table-csv-toolbar {
     display: flex;
-    justify-content: flex-end;
-    padding: 6px 8px 0 0;
-    margin: 0 0 4px 0;
+    justify-content: flex-start;
+    padding: 6px 0 0 8px;
+    margin: 0 0 6px 0;
 }
 .table-csv-button {
     font: inherit;
@@ -737,7 +737,7 @@ _TABLE_CSV_SCRIPT = """
             var button = document.createElement("button");
             button.type = "button";
             button.className = "table-csv-button";
-            button.textContent = "CSV";
+            button.textContent = "\u2913 Download CSV";
             button.title = "Download this table as CSV";
             button.addEventListener("click", function (event) {
                 event.stopPropagation();
