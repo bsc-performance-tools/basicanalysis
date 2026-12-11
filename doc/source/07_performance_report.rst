@@ -135,7 +135,7 @@ characteristics of the analyzed traces.
 .. _fig-report-execution-overview:
 
 .. figure:: images/report-execution-overview.png
-   :width: 90%
+   :width: 75%
    :align: center
    :alt: BasicAnalysis Execution Overview
 
@@ -147,11 +147,31 @@ have the same trace mode (for example *Detailed*, or *nsys2prv*), it is shown
 once above the table; a **Trace mode** column appears only when the analyzed
 traces have different modes. In particular, check the
 programming model, parallel resources, and accelerator configuration when
-applicable.
+applicable. The tables give only the values that cannot be computed from the
+others: the parallel units (MPI ranks × threads or streams per rank, used in
+the column headers of the efficiency tables), the number of GPU streams
+(MPI ranks × Streams/rank) and the GPU streams per node (GPUs/node ×
+Streams/GPU) are not repeated. When a value is not the same for all the
+processes, nodes or GPUs (for example a different number of GPU streams per
+process, or of threads per MPI rank, as given in the trace header), it is
+shown as the mean, marked *(mean)*: the mean times the number of processes,
+nodes or GPUs is the total.
 
 The General Metrics table provides the main execution quantities used to
 compare the analyzed configurations, including elapsed time, Speedup,
-Efficiency, IPC, and processor frequency when available.
+Efficiency, IPC, and processor frequency when available:
+
+* with a user-defined workload (``--workload``), Efficiency and Speedup are
+  shown twice: the traditional values, from the elapsed times and the
+  resources only, and the **Workload-adjusted** values, which use the
+  workload ratio (see :doc:`06_metrics`);
+* in GPU traces, IPC and frequency are given separately for the Host and the
+  Device: **Host average IPC** and **Host average frequency**, from the CPU
+  hardware counters of the Host threads (Extrae traces), and **Device average
+  frequency**, the GPC clock of the GPU hardware counters (nsys2prv traces
+  with GPU metrics), averaged while the GPU is active. There is no Device
+  IPC: the GPU metrics recorded by Nsight Systems have no instruction
+  counter.
 
 When several execution configurations are analyzed, these values provide an
 initial indication of whether application performance improves as resources
