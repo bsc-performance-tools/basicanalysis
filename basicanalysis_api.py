@@ -304,9 +304,11 @@ _LIST = re.compile(r"^[0-9.eE+-]+(,[0-9.eE+-]+)*$")
 
 def analyze(traces, output, workload=None, host_workload=None,
             device_workload=None, scaling="auto", simulate=False,
-            keep_order=False):
+            keep_order=False, wait=0):
     """Start modelfactors.py on traces, writing into the folder output.
-    Returns a job id; use status(job) to follow it."""
+    Waits up to wait seconds for it to finish: then returns its status, as
+    status(job) does. If it is still running, or with wait=0, returns the
+    job id; use status(job) to follow it."""
     if not traces:
         raise ValueError("No traces given.")
     trace_paths = [checked_path(t) for t in traces]
@@ -341,15 +343,26 @@ def analyze(traces, output, workload=None, host_workload=None,
                                stderr=subprocess.STDOUT)
     _JOBS[job] = {"process": process, "folder": folder, "log": log.name,
                   "started": time.time(), "command": command}
+    if wait:
+        return status(job, wait)
     return {"job": job, "folder": folder}
 
 
-def status(job):
+MAX_WAIT = 600
+
+
+def status(job, wait=0):
     """State of an analysis started with analyze: running, done or failed,
-    with the end of its output."""
+    with the end of its output. If it is running, waits up to wait seconds
+    (at most MAX_WAIT) for it to finish before answering."""
     if job not in _JOBS:
         raise ValueError("Unknown job {!r}".format(job))
     entry = _JOBS[job]
+    if wait:
+        try:
+            entry["process"].wait(timeout=min(max(float(wait), 0), MAX_WAIT))
+        except subprocess.TimeoutExpired:
+            pass
     code = entry["process"].poll()
     state = "running" if code is None else ("done" if code == 0 else "failed")
     with open(entry["log"]) as handle:

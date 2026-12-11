@@ -39,8 +39,9 @@ Attention, or Good with the thresholds of each metric (60% and 85% by default).
 To diagnose an analysis: list_runs to find it, list_issues to see the metrics
 below the thresholds, get_metrics for the full tables, and explain_metric for
 the definition, causes, and next steps of a metric. Base the explanations on
-those definitions and cite the values. analyze starts a new analysis of
-traces; follow it with job_status.
+those definitions and cite the values. analyze runs a new analysis of
+traces and waits for it up to wait seconds; if it has not finished by then,
+follow it with job_status, which also waits.
 """
 
 server = MCPServer(
@@ -107,23 +108,29 @@ def explain_metric(metric: str) -> dict:
 def analyze(traces: list, output: str, workload: str = "",
             host_workload: str = "", device_workload: str = "",
             scaling: str = "auto", simulate: bool = False,
-            keep_order: bool = False) -> dict:
-    """Start BasicAnalysis (modelfactors.py) on Paraver traces (.prv),
+            keep_order: bool = False, wait: float = 120) -> dict:
+    """Run BasicAnalysis (modelfactors.py) on Paraver traces (.prv),
     writing the results into the folder output. Optional: workload,
     host_workload, device_workload (numbers separated by commas, one per
     trace), scaling (auto, weak, strong), simulate (Dimemas; slow),
-    keep_order (keep the order of the traces; the first is the reference).
-    Returns a job id: follow it with job_status."""
+    keep_order (keep the order of the traces; the first is the reference),
+    wait (seconds to wait for the analysis, at most 600).
+    If it finishes within wait seconds, returns its final state (done or
+    failed): when done, use list_issues on its folder. Otherwise returns
+    state running and a job id: follow it with job_status."""
     return api.analyze(traces, output, workload or None, host_workload or None,
-                       device_workload or None, scaling, simulate, keep_order)
+                       device_workload or None, scaling, simulate, keep_order,
+                       wait)
 
 
 @server.tool()
 @expected_errors
-def job_status(job: str) -> dict:
+def job_status(job: str, wait: float = 120) -> dict:
     """State of an analysis started with analyze (running, done, failed) and
-    the end of its output. When done, use list_issues on its folder."""
-    return api.status(job)
+    the end of its output. If it is running, waits up to wait seconds (at
+    most 600) for it to finish before answering, so there is no need to call
+    it again right away. When done, use list_issues on its folder."""
+    return api.status(job, wait)
 
 
 @server.resource("basicanalysis://definitions",
