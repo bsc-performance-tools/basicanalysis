@@ -7,6 +7,7 @@ from __future__ import print_function, division
 import os
 import math
 import json
+import base64
 import html
 from collections import OrderedDict
 
@@ -53,7 +54,11 @@ from report.renderer.html import (
     render_performance_assessment,
     render_trace_configuration,
 )
-from report.renderer.html.overview import trace_mode_tag_html
+from report.renderer.html.overview import (
+    mean_streams_per_process_text,
+    mean_text,
+    trace_mode_tag_html,
+)
 
 
 from report.model_names import (
@@ -537,6 +542,278 @@ def _threshold_script():
             .replace("__SCALE__", json.dumps(
                 [[position, color] for position, color in EFFICIENCY_COLOR_SCALE]))
             .replace("__ANCHORS__", json.dumps(anchors)))
+
+
+# Script that adds a "CSV" button to every table of the report views and
+# exposes window.BasicAnalysisCsv, used by the Export menu to save all the
+# tables in one ZIP. A cell gives its data-value (efficiency values, full
+# precision) or else its text as shown, without the workload marks; the
+# indentation of the metric hierarchy is kept with two spaces per level.
+# Tables of the printable report and of the Metric Details are left out.
+_TABLE_CSV_SCRIPT = """
+<style>
+.table-csv-toolbar {
+    display: flex;
+    justify-content: flex-start;
+    padding: 6px 0 0 8px;
+    margin: 0 0 6px 0;
+}
+.table-csv-button {
+    font: inherit;
+    font-size: 12px;
+    line-height: 1;
+    padding: 3px 8px;
+    color: #44546a;
+    background: #ffffff;
+    border: 1px solid #c9d3df;
+    border-radius: 4px;
+    cursor: pointer;
+}
+.table-csv-button:hover,
+.table-csv-button:focus-visible {
+    color: #1f4e79;
+    border-color: #1f4e79;
+}
+@media print {
+    .table-csv-toolbar { display: none !important; }
+}
+</style>
+<script>
+(function () {
+    "use strict";
+
+    var SKIP = "[data-basicanalysis-printable-report], #metric-details-modal";
+    var DROP = ".workload-mark, .table-csv-toolbar, [data-csv-skip], script, style";
+
+    function slug(value) {
+        return String(value || "")
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "");
+    }
+
+    function cellText(cell) {
+        var valued = cell.matches("[data-value]")
+            ? cell : cell.querySelector("[data-value]");
+        if (valued) {
+            var number = parseFloat(valued.getAttribute("data-value"));
+            if (isFinite(number)) {
+                return String(Math.round(number * 1e6) / 1e6);
+            }
+        }
+        var copy = cell.cloneNode(true);
+        copy.querySelectorAll(DROP).forEach(function (node) {
+            node.remove();
+        });
+        var text = (copy.textContent || "")
+            .replace(/\\u21b3/g, "")
+            .replace(/\\s+/g, " ")
+            .trim();
+        var depth = parseInt(
+            cell.style.getPropertyValue("--metric-depth"), 10);
+        if (depth > 0) {
+            text = new Array(depth + 1).join("  ") + text;
+        }
+        return text;
+    }
+
+    // Rows of the table as arrays of strings, with colspan and rowspan
+    // expanded: a header spanning several columns is repeated in each.
+    function tableRows(table) {
+        var grid = [];
+        Array.prototype.forEach.call(table.rows, function (row, r) {
+            grid[r] = grid[r] || [];
+            var c = 0;
+            Array.prototype.forEach.call(row.cells, function (cell) {
+                while (grid[r][c] !== undefined) {
+                    c += 1;
+                }
+                var text = cellText(cell);
+                var header = cell.tagName === "TH";
+                var cols = Math.max(1, cell.colSpan || 1);
+                var rows = Math.max(1, cell.rowSpan || 1);
+                for (var i = 0; i < rows; i += 1) {
+                    grid[r + i] = grid[r + i] || [];
+                    for (var j = 0; j < cols; j += 1) {
+                        grid[r + i][c + j] =
+                            (header || (i === 0 && j === 0)) ? text : "";
+                    }
+                }
+                c += cols;
+            });
+        });
+        return grid.map(function (row) {
+            var out = [];
+            for (var k = 0; k < row.length; k += 1) {
+                out.push(row[k] === undefined ? "" : row[k]);
+            }
+            return out;
+        });
+    }
+
+    function toCsv(rows) {
+        return "\\ufeff" + rows.map(function (row) {
+            return row.map(function (value) {
+                return '"' + String(value).replace(/"/g, '""') + '"';
+            }).join(",");
+        }).join("\\r\\n") + "\\r\\n";
+    }
+
+    // First heading of the card, section or view of an element that comes
+    // before it in the page.
+    function headingOf(element) {
+        var container = element.closest(
+            ".metric-table-card, section, article") || element.parentElement;
+        var heading = null;
+        while (container && !heading) {
+            heading = container.querySelector("h3, h2, h4");
+            if (heading && heading.compareDocumentPosition(element)
+                    & Node.DOCUMENT_POSITION_PRECEDING) {
+                heading = null;
+            }
+            container = container.parentElement
+                && container.parentElement.closest(
+                    ".metric-table-card, section, article");
+        }
+        return heading;
+    }
+
+    // <view>--<table>: the table from data-export-name (the name of
+    // its PNG export) or from the heading before it.
+    function tableName(table, index) {
+        var view = table.closest("[data-guided-view-title]");
+        var card = table.closest("[data-export-name]");
+        if (card && card.dataset.exportName) {
+            return [view ? slug(view.dataset.guidedViewTitle) : "",
+                    slug(card.dataset.exportName)]
+                .filter(Boolean).join("--");
+        }
+        var heading = headingOf(table);
+        var parts = [];
+        if (view) {
+            parts.push(slug(view.dataset.guidedViewTitle));
+        }
+        if (heading) {
+            parts.push(slug(heading.textContent));
+        }
+        return parts.filter(Boolean).join("--") || ("table-" + (index + 1));
+    }
+
+    function reportTables() {
+        return Array.prototype.filter.call(
+            document.querySelectorAll("table"),
+            function (table) {
+                return !table.closest(SKIP)
+                    && !table.hasAttribute("data-no-csv")
+                    && table.rows.length > 1;
+            });
+    }
+
+    function download(text, filename) {
+        var blob = new Blob([text], {type: "text/csv;charset=utf-8"});
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
+
+    // [{name, csv}] of every table, with unique names.
+    function allTables() {
+        var used = {};
+        return reportTables().map(function (table, index) {
+            var base = tableName(table, index);
+            var name = base;
+            var suffix = 2;
+            while (used[name]) {
+                name = base + "-" + suffix;
+                suffix += 1;
+            }
+            used[name] = true;
+            return {name: name, csv: toCsv(tableRows(table)), table: table};
+        });
+    }
+
+    function addButtons() {
+        allTables().forEach(function (entry) {
+            var table = entry.table;
+            if (table.dataset.csvButton) {
+                return;
+            }
+            table.dataset.csvButton = "1";
+            var toolbar = document.createElement("div");
+            toolbar.className = "table-csv-toolbar";
+            toolbar.setAttribute("data-html2canvas-ignore", "true");
+            var button = document.createElement("button");
+            button.type = "button";
+            button.className = "table-csv-button";
+            button.textContent = "\u2913 Download CSV";
+            button.title = "Download this table as CSV";
+            button.addEventListener("click", function (event) {
+                event.stopPropagation();
+                download(toCsv(tableRows(table)),
+                         "basicanalysis-" + entry.name + ".csv");
+            });
+            toolbar.appendChild(button);
+            var anchor = table.closest(".efficiency-table-wrapper") || table;
+            anchor.parentNode.insertBefore(toolbar, anchor);
+        });
+    }
+
+    window.BasicAnalysisCsv = {
+        tables: allTables,
+        reportTables: reportTables,
+        rows: tableRows,
+        toCsv: toCsv,
+        headingOf: headingOf,
+        skip: SKIP
+    };
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", addButtons);
+    } else {
+        addButtons();
+    }
+})();
+</script>
+"""
+
+
+# Assessment slides (Export menu): the script fills the layouts of the slide
+# template embedded in the report (POP template by default), see
+# report/renderer/html/assessment_pptx.js.
+_ASSESSMENT_PPTX_JS = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "report", "renderer", "html", "assessment_pptx.js")
+ASSESSMENT_TEMPLATE_PPTX = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "assessment_templates", "pop3.pptx")
+
+
+def _assessment_pptx_script(template_path=None):
+    """Script of the assessment slides and the template it fills (base64),
+    or "" when the script or the template is missing."""
+    template_path = template_path or ASSESSMENT_TEMPLATE_PPTX
+    try:
+        with open(_ASSESSMENT_PPTX_JS) as handle:
+            script = handle.read()
+        with open(template_path, "rb") as handle:
+            template = base64.b64encode(handle.read()).decode("ascii")
+    except OSError:
+        return ""
+    return (
+        '<script type="application/octet-stream" id="ba-pptx-template" '
+        'data-name="{name}">{template}</script>\n'
+        '<script>\n{script}\n</script>'
+    ).format(
+        name=html.escape(os.path.basename(template_path), quote=True),
+        template=template,
+        script=script.replace("</script", "<\\/script"),
+    )
 
 
 def _format_unavailable_metric_value(raw_value):
@@ -1290,53 +1567,118 @@ def _build_scaling_analysis_group(
     )
 
 
-def _build_overview_table_html(other_metrics, trace_list, trace_labels): 
+def _has_values(metric_values, trace_list):
+    """Whether a metric has a value (not Non-Avail/NaN) for some trace."""
+    return any(
+        _clean_value((metric_values or {}).get(trace)) is not None
+        for trace in trace_list
+    )
+
+
+def _device_frequency_ghz(device_hwc_factors, trace_list):
+    """Average Device frequency (GHz) of each trace: the GPC clock of the
+    GPU hardware counters (MHz), averaged while the GPU is active."""
+
+    clock = (device_hwc_factors or {}).get("dev_hwc_gpc_clock", {})
+    values = {}
+    for trace in trace_list:
+        value = _clean_value(clock.get(trace))
+        values[trace] = (value / 1000.0 if value is not None
+                         else "Non-Avail")
+    return values
+
+
+def _overview_rows(other_metrics, trace_list, has_gpu=False,
+                   device_hwc_factors=None):
+    """Sections of the General metrics table: (section, [(label, key,
+    values)]). The key gives the workload mark (None: no mark).
+
+    With a user-defined workload, Efficiency and Speedup are shown twice:
+    the traditional values (elapsed time and resources only) and the
+    workload-adjusted values. In GPU traces, IPC and frequency are those of
+    the Host (CPU counters, Extrae) and of the Device (GPU counters)."""
+
+    def values(key):
+        return other_metrics.get(key, {})
+
+    performance = []
+    if _has_values(values("efficiency_traditional"), trace_list):
+        performance += [
+            ("Efficiency (-)", None, values("efficiency_traditional")),
+            ("Speedup (\u00d7)", None, values("speedup_traditional")),
+            ("Workload-adjusted efficiency (-)", "efficiency",
+             values("efficiency")),
+            ("Workload-adjusted speedup (\u00d7)", "speedup",
+             values("speedup")),
+        ]
+    else:
+        performance += [
+            (OVERVIEW_LABELS["efficiency"], "efficiency", values("efficiency")),
+            (OVERVIEW_LABELS["speedup"], "speedup", values("speedup")),
+        ]
+
+    if has_gpu:
+        microarchitecture = [
+            ("Host average IPC (inst/cycle)", "ipc", values("ipc")),
+            ("Host average frequency (GHz)", "freq", values("freq")),
+            ("Device average frequency (GHz)", None,
+             _device_frequency_ghz(device_hwc_factors, trace_list)),
+        ]
+    else:
+        microarchitecture = [
+            (OVERVIEW_LABELS["ipc"], "ipc", values("ipc")),
+            (OVERVIEW_LABELS["freq"], "freq", values("freq")),
+        ]
+
+    return [
+        ("Runtime", [(OVERVIEW_LABELS["elapsed_time"], "elapsed_time",
+                      values("elapsed_time"))]),
+        ("Performance", performance),
+        ("Microarchitecture", microarchitecture),
+    ]
+
+
+def _build_overview_table_html(other_metrics, trace_list, trace_labels,
+                               has_gpu=False, device_hwc_factors=None):
 
     headers = trace_labels
 
-    html = []
-    html.append("<table class='metric-table'>")
+    lines = []
+    lines.append("<table class='metric-table'>")
 
-    html.append("<thead><tr>")
-    html.append("<th>Metric</th>")
+    lines.append("<thead><tr>")
+    lines.append("<th>Metric</th>")
     for header in headers:
-        html.append("<th>{}</th>".format(header))
-    html.append("</tr></thead>")
+        lines.append("<th>{}</th>".format(header))
+    lines.append("</tr></thead>")
 
-    html.append("<tbody>")
+    lines.append("<tbody>")
 
-    sections = [
-        ("Runtime", ["elapsed_time"]),
-        ("Performance", ["efficiency", "speedup"]),
-        ("Microarchitecture", ["ipc", "freq"]),
-    ]
-
-    for section_name, keys in sections:
+    for section_name, rows in _overview_rows(
+            other_metrics, trace_list, has_gpu, device_hwc_factors):
         # Section header row
-        html.append(
+        lines.append(
             "<tr><td colspan='{}' style='font-weight:bold;background:#eee;text-align:left'>{}</td></tr>".format(
                 len(headers) + 1, section_name
             )
         )
 
-        # Metrics inside section
-        for key in keys:
-            html.append("<tr>")
-            html.append("<td>{}{}</td>".format(
-                OVERVIEW_LABELS[key], _workload_mark_html(key)))
+        for label, key, metric_values in rows:
+            lines.append("<tr>")
+            lines.append("<td>{}{}</td>".format(
+                html.escape(label),
+                _workload_mark_html(key) if key else ""))
 
             for trace in trace_list:
-                value = other_metrics.get(key, {}).get(trace, "Non-Avail")
-                html.append("<td>{}</td>".format(_format_overview_value(key, value)))
+                value = metric_values.get(trace, "Non-Avail")
+                lines.append("<td>{}</td>".format(
+                    _format_overview_value(key, value)))
 
-            html.append("</tr>")
+            lines.append("</tr>")
 
-    html.append("</tbody>")
-
-
-
-    html.append("</table>")
-    return "\n".join(html)
+    lines.append("</tbody>")
+    lines.append("</table>")
+    return "\n".join(lines)
 
 
 def _has_io_metrics(other_metrics, trace_list):
@@ -5377,7 +5719,8 @@ def _build_resources_table_html(report):
         return "<p>No trace resources available.</p>"
 
     html_lines = []
-    html_lines.append("<table class='metric-table'>")
+    # Paraver commands, not data: no CSV button.
+    html_lines.append("<table class='metric-table' data-no-csv>")
     html_lines.append("<thead><tr>")
     html_lines.append("<th>Trace</th>")
     html_lines.append("<th>Recommended view</th>")
@@ -5841,35 +6184,28 @@ def _trace_resource_columns(model_key):
         ],
 
         "gpu": [
-            ("gpu_streams", "GPU streams"),
             ("devices", "Devices"),
         ],
 
         "mpi_threads": [
-            ("processes", "Parallel units"),
             ("tasks", "MPI ranks"),
             ("threads", "Threads/rank"),
         ],
 
         "mpi_ompss": [
-            ("processes", "Parallel units"),
             ("tasks", "MPI ranks"),
             ("threads", "Workers/rank"),
         ],
 
         "mpi_gpu": [
-            ("processes", "Parallel units"),
             ("tasks", "MPI ranks"),
             ("gpu_streams_per_rank", "Streams/rank"),
-            ("gpu_streams", "GPU streams"),
             ("devices", "Devices"),
         ],
 
         "tasks_gpu": [
-            ("processes", "Parallel units"),
             ("tasks", "Processes"),
             ("gpu_streams_per_rank", "Streams/process"),
-            ("gpu_streams", "GPU streams"),
             ("devices", "Devices"),
         ],
 
@@ -5974,7 +6310,11 @@ def _build_trace_config_table_html(report):
             value = trace.get(field, "-")
 
             if field == "gpu_streams_per_rank" and value == -1:
-                value = "Non-uniform"
+                value = mean_streams_per_process_text(
+                    trace.get("gpu_streams"), trace.get("tasks"))
+            elif field == "threads" and not trace.get(
+                    "threads_uniform", True):
+                value = mean_text(trace.get("processes"), trace.get("tasks"))
 
             html_lines.append(
                 "<td>{}</td>".format(
@@ -9701,19 +10041,6 @@ def _build_interactive_report_document(workspace_html,
         .export-companion-row td:first-child {
             text-align: left;
             padding-left: 18px;
-        }
-
-        .export-table-footer {
-            margin-top: 6px;
-            padding: 6px 4px 2px;
-
-            border-top: 1px solid #d7dde5;
-
-            color: #66788a;
-
-            font-size: 11px;
-            font-style: italic;
-            line-height: 1.35;
         }
 
         /* -------------------------------------------------- */
@@ -14214,6 +14541,8 @@ def _build_interactive_report_document(workspace_html,
 
         {scaling_notes_script}
         {threshold_script}
+        {table_csv_script}
+        {report_pptx_script}
         </body>
         </html>
         """
@@ -14222,6 +14551,8 @@ def _build_interactive_report_document(workspace_html,
          .replace('{printable_report_html}',printable_report_html,)
          .replace('{scaling_notes_script}', _scaling_notes_script(),)
          .replace('{threshold_script}', _threshold_script(),)
+         .replace('{table_csv_script}', _TABLE_CSV_SCRIPT,)
+         .replace('{report_pptx_script}', _assessment_pptx_script(),)
       )
 
 
@@ -14322,7 +14653,9 @@ def build_basicanalysis_interactive_report_html(metrics_result,
         other_metrics,
         trace_list,
         trace_labels,
-    )    
+        has_gpu=model["has_gpu"],
+        device_hwc_factors=metrics_result.get("device_hwc_factors"),
+    )
 
     mod_factors = metrics_result.get("mod_factors", {})
     hybrid_factors = metrics_result.get("hybrid_factors", {})
@@ -15838,6 +16171,8 @@ def _build_basicanalysis_printable_report_html(
         other_metrics,
         trace_list,
         trace_labels,
+        has_gpu=model["has_gpu"],
+        device_hwc_factors=metrics_result.get("device_hwc_factors"),
     )
     efficiency_scale_html = _build_efficiency_scale_html()
 

@@ -49,6 +49,32 @@
   relative to Kernel Time keep the time of all the kernels. New cfg
   `cfgs/nsys2prv/kernel_values_streams.cfg` (kernel of each burst), only run
   with the option.
+- Exported table images (PNG, ZIP and assessment slides) are the tables as
+  shown in the report: the "Columns: ..." line is no longer drawn below the
+  table. It is written in the PNG metadata (Description, with the table
+  title in Title) and, in the assessment slides, in the speaker notes and
+  the alternative text of the image.
+- Assessment slides: **Assessment slides (PowerPoint)** in the export menu
+  saves `basicanalysis-assessment-slides.pptx` on the POP assessment template
+  (`assessment_templates/pop3.pptx`, included in the report): the template's
+  title, *We need your help* and closing slides, and new slides on its layouts
+  with the Background (programming model and traces), the Scalability plots,
+  one slide per efficiency table (image, as in the assessments) and empty
+  Detailed analysis and Conclusions slides. Made in the browser from the
+  report as shown.
+- CSV export of the report tables. Each table of the interactive report has
+  a **Download CSV** button at its top left, and the export menu has
+  **All tables (CSV, ZIP)**, which saves every table in one ZIP archive, one
+  file per table named after the view and the table. Efficiency values are written with six decimals; other
+  cells as shown in the report.
+- Execution Overview: the Trace configuration and Execution mapping tables
+  no longer repeat values that follow from the other columns (parallel units,
+  GPU streams, GPU streams/node). A value that is not the same for all the
+  processes, nodes or GPUs (e.g. Streams/process, Streams/GPU, MPI
+  ranks/node, Threads/rank from the trace header) shows the mean, marked "(mean)", instead of "Non-uniform". With `--workload`, the General metrics show the traditional
+  Efficiency and Speedup and the workload-adjusted ones. In GPU traces, IPC
+  and frequency are shown for the Host (CPU counters) and the Device (GPC
+  clock of the nsys2prv GPU metrics).
 - Useful Duration timeline for nsys2prv traces in **Validate in Paraver**.
   The Extrae `useful_duration.cfg` uses the Running state, which nsys2prv
   traces do not have, so Paraver showed an empty timeline. Each nsys2prv

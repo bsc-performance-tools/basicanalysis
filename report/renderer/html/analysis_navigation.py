@@ -356,6 +356,21 @@ def _render_primary_tabs(views: Sequence[AnalysisCatalogueView],) -> str:
 
                 <div class="guided-export-menu-group">
                     <div class="guided-export-menu-group-title">
+                        Data
+                    </div>
+
+                    <button
+                        type="button"
+                        class="guided-export-option"
+                        data-guided-export-all-csv
+                        role="menuitem"
+                    >
+                        All tables (CSV, ZIP)
+                    </button>
+                </div>
+
+                <div class="guided-export-menu-group">
+                    <div class="guided-export-menu-group-title">
                         Report
                     </div>
 
@@ -366,6 +381,15 @@ def _render_primary_tabs(views: Sequence[AnalysisCatalogueView],) -> str:
                         role="menuitem"
                     >
                         Print / Save as PDF
+                    </button>
+
+                    <button
+                        type="button"
+                        class="guided-export-option"
+                        data-guided-export-pptx
+                        role="menuitem"
+                    >
+                        Assessment slides (PowerPoint)
                     </button>
                 </div>
             </div>
@@ -631,6 +655,14 @@ def _render_navigation_script() -> str:
 
             const exportPdfButton = root.querySelector(
                 "[data-guided-export-pdf]"
+            );
+
+            const exportAllCsvButton = root.querySelector(
+                "[data-guided-export-all-csv]"
+            );
+
+            const exportPptxButton = root.querySelector(
+                "[data-guided-export-pptx]"
             );
 
             const splitOptions = Array.from(
@@ -1369,8 +1401,9 @@ def _render_navigation_script() -> str:
                     return null;
                 }
 
-                return canvasToPngBlob(
-                    canvas
+                return addPngText(
+                    await canvasToPngBlob(canvas),
+                    exportPngText(tableCard)
                 );
             }
 
@@ -1508,7 +1541,15 @@ def _render_navigation_script() -> str:
                 });
             }
 
-            function appendExportFooter(
+            /*
+            * What the columns of an exported table are (e.g. "Columns:
+            * Processes x GPUs per process"). It is not drawn under the
+            * table, so that the image is the table as shown in the
+            * report: it is kept on the export card and written in the
+            * PNG metadata (Description) and in the assessment slides
+            * (alt text and speaker notes).
+            */
+            function setExportColumnsNote(
                 exportCard,
                 columnDescription
             ) {
@@ -1519,19 +1560,13 @@ def _render_navigation_script() -> str:
                     return;
                 }
 
-                const footer =
-                    document.createElement("div");
-
-                footer.className =
-                    "export-table-footer";
-
                 const hasTraceIds = Array.from(
                     exportCard.querySelectorAll("thead th")
                 ).some(function (cell) {
                     return /\[T\d+\]\s*$/.test(cell.textContent);
                 });
 
-                footer.textContent =
+                exportCard.dataset.exportColumnsNote =
                     "Columns: "
                     + columnDescription
                     + (
@@ -1540,10 +1575,100 @@ def _render_navigation_script() -> str:
                             ? " [Trace ID]"
                             : ""
                     );
+            }
 
-                exportCard.appendChild(
-                    footer
+            /*
+            * PNG text metadata (iTXt chunks, UTF-8), written after the
+            * IHDR chunk. They travel with the file without being drawn
+            * (exiftool, image editors and libraries show them).
+            */
+            const PNG_CRC_TABLE = (function () {
+                const table = new Uint32Array(256);
+
+                for (let n = 0; n < 256; n += 1) {
+                    let c = n;
+
+                    for (let k = 0; k < 8; k += 1) {
+                        c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+                    }
+
+                    table[n] = c >>> 0;
+                }
+
+                return table;
+            })();
+
+            function pngCrc(bytes) {
+                let crc = 0xFFFFFFFF;
+
+                for (let i = 0; i < bytes.length; i += 1) {
+                    crc = PNG_CRC_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+                }
+
+                return (crc ^ 0xFFFFFFFF) >>> 0;
+            }
+
+            function pngTextChunk(keyword, text) {
+                const encoder = new TextEncoder();
+                const key = encoder.encode(keyword);
+                const value = encoder.encode(text);
+
+                // keyword, 0, compression flag 0, method 0,
+                // language "", 0, translated keyword "", 0, text
+                const data = new Uint8Array(key.length + 5 + value.length);
+                data.set(key, 0);
+                data.set(value, key.length + 5);
+
+                const chunk = new Uint8Array(12 + data.length);
+                const view = new DataView(chunk.buffer);
+
+                view.setUint32(0, data.length);
+                chunk.set(encoder.encode("iTXt"), 4);
+                chunk.set(data, 8);
+                view.setUint32(8 + data.length, pngCrc(chunk.subarray(4, 8 + data.length)));
+
+                return chunk;
+            }
+
+            async function addPngText(blob, fields) {
+                const entries = Object.keys(fields || {}).filter(
+                    function (key) { return fields[key]; }
                 );
+
+                if (!blob || entries.length === 0) {
+                    return blob;
+                }
+
+                const bytes = new Uint8Array(await blob.arrayBuffer());
+                // Signature (8) + IHDR chunk (4 + 4 + 13 + 4).
+                const ihdrEnd = 33;
+                const chunks = entries.map(function (key) {
+                    return pngTextChunk(key, String(fields[key]));
+                });
+
+                return new Blob(
+                    [bytes.subarray(0, ihdrEnd)]
+                        .concat(chunks)
+                        .concat([bytes.subarray(ihdrEnd)]),
+                    { type: "image/png" }
+                );
+            }
+
+            // Metadata of the PNG image of an export card.
+            function exportPngText(exportCard) {
+                if (!exportCard) {
+                    return {};
+                }
+
+                const firstHeader = exportCard.querySelector("thead th");
+
+                return {
+                    Title: exportCard.dataset.exportTitle
+                        || (firstHeader && firstHeader.textContent.trim())
+                        || exportCard.dataset.exportName || "",
+                    Description: exportCard.dataset.exportColumnsNote || "",
+                    Software: "BasicAnalysis"
+                };
             }
 
             function buildCombinedExecutionDomainsExport() {
@@ -1580,6 +1705,10 @@ def _render_navigation_script() -> str:
 
                 exportCard.dataset.exportName =
                     "execution-domains";
+
+                // Title of the PNG metadata (the first header is "Host").
+                exportCard.dataset.exportTitle =
+                    "Host and Device";
 
                 const wrapper = document.createElement("div");
 
@@ -1629,7 +1758,7 @@ def _render_navigation_script() -> str:
                 wrapper.appendChild(combinedTable);
                 exportCard.appendChild(wrapper);
 
-                appendExportFooter(
+                setExportColumnsNote(
                     exportCard,
                     hostCard.dataset.exportColumns || ""
                 );
@@ -1685,7 +1814,7 @@ def _render_navigation_script() -> str:
                     sourceCard.dataset.exportCompanion || ""
                 );
 
-                appendExportFooter(
+                setExportColumnsNote(
                     exportCard,
                     sourceCard.dataset.exportColumns || ""
                 );
@@ -1792,6 +1921,26 @@ def _render_navigation_script() -> str:
                     exportCard.remove();
                 }
             }
+
+            // PNG image of an efficiency table card, as the PNG export
+            // draws it, also for a card of a hidden view. Used by the
+            // assessment slides (assessment_pptx.js).
+            window.BasicAnalysisEfficiencyCardPng = function (card, scale) {
+                return renderTemporaryCardToPngBlob(
+                    buildTemporaryEfficiencyTableExport(card),
+                    scale || 2
+                );
+            };
+
+            // What the columns of that image are ("Columns: ..."), for
+            // the alt text and the speaker notes of the slide.
+            window.BasicAnalysisEfficiencyCardColumns = function (card) {
+                const exportCard = buildTemporaryEfficiencyTableExport(card);
+
+                return exportCard
+                    ? (exportCard.dataset.exportColumnsNote || "")
+                    : "";
+            };
 
             async function renderTemporaryCardToPngBlob(
                 exportCard,
@@ -2125,13 +2274,15 @@ def _render_navigation_script() -> str:
                     * behavior.
                     */
                     for (const entry of combinedExport.entries) {
-                        const blob =
+                        const blob = await addPngText(
                             await cropCanvasRegionToPngBlob(
                                 combinedCanvas,
                                 entry,
                                 scaleX,
                                 scaleY
-                            );
+                            ),
+                            exportPngText(entry.card)
+                        );
 
                         if (!blob) {
                             continue;
@@ -2145,6 +2296,91 @@ def _render_navigation_script() -> str:
 
                 } finally {
                     exportSurface.remove();
+                }
+            }
+
+            // Every table of the report views as CSV, one file per
+            // table, in one ZIP (window.BasicAnalysisCsv).
+            // The efficiency tables and scaling plots in the slides of the
+            // assessment template (window.BasicAnalysisAssessmentPptx).
+            async function exportReportAsPptx() {
+                setExportMenuOpen(false);
+
+                if (!window.BasicAnalysisAssessmentPptx) {
+                    window.alert(
+                        "Assessment slides are not available in this report."
+                    );
+
+                    return;
+                }
+
+                setExportBusy(true, "Preparing slides...");
+
+                try {
+                    await window.BasicAnalysisAssessmentPptx.exportPptx();
+                } catch (error) {
+                    console.error(
+                        "BasicAnalysis assessment slides failed:",
+                        error
+                    );
+
+                    window.alert(
+                        "The assessment slides could not be made: "
+                        + error.message
+                    );
+                } finally {
+                    setExportBusy(false);
+                }
+            }
+
+            async function exportAllTablesAsCsvZip() {
+                setExportMenuOpen(false);
+
+                if (
+                    typeof window.JSZip === "undefined"
+                    || !window.BasicAnalysisCsv
+                ) {
+                    window.alert(
+                        "CSV export is not available because "
+                        + "the ZIP library could not be loaded."
+                    );
+
+                    return;
+                }
+
+                const tables = window.BasicAnalysisCsv.tables();
+
+                if (tables.length === 0) {
+                    window.alert("No tables are available for export.");
+
+                    return;
+                }
+
+                setExportBusy(true, "Preparing ZIP...");
+
+                try {
+                    const zip = new window.JSZip();
+
+                    tables.forEach(function (entry) {
+                        zip.file(entry.name + ".csv", entry.csv);
+                    });
+
+                    const zipBlob = await zip.generateAsync({
+                        type: "blob"
+                    });
+
+                    downloadBlob(zipBlob, "basicanalysis-tables-csv.zip");
+                } catch (error) {
+                    console.error(
+                        "BasicAnalysis CSV export failed:",
+                        error
+                    );
+
+                    window.alert(
+                        "The tables could not be exported as CSV."
+                    );
+                } finally {
+                    setExportBusy(false);
                 }
             }
 
@@ -2381,7 +2617,7 @@ def _render_navigation_script() -> str:
                     drilldownWrapper
                 );
 
-                appendExportFooter(
+                setExportColumnsNote(
                     exportCard,
                     primaryCard.dataset.exportColumns || ""
                 );
@@ -3019,6 +3255,28 @@ def _render_navigation_script() -> str:
                         event.stopPropagation();
 
                         exportAllEfficiencyTablesAsZip();
+                    }
+                );
+            }
+
+            if (exportPptxButton) {
+                exportPptxButton.addEventListener(
+                    "click",
+                    function (event) {
+                        event.stopPropagation();
+
+                        exportReportAsPptx();
+                    }
+                );
+            }
+
+            if (exportAllCsvButton) {
+                exportAllCsvButton.addEventListener(
+                    "click",
+                    function (event) {
+                        event.stopPropagation();
+
+                        exportAllTablesAsCsvZip();
                     }
                 );
             }

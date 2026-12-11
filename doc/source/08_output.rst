@@ -37,9 +37,11 @@ performance trends.
 Metric values in the report are interactive. Selecting a metric opens its
 definition, interpretation, and recommended next diagnostic steps.
 
-Efficiency tables can be exported from the report as PNG images. The report
-also provides export options for multiple tables and can be printed or saved as
-a PDF using the browser.
+Efficiency tables can be exported from the report as PNG images, and every
+table of the report can be saved as CSV, one table or all of them in a ZIP
+archive. The efficiency tables and scaling plots can be saved as assessment
+slides on the POP template (PowerPoint), and the report can be printed or saved
+as a PDF using the browser.
 
 The **Validate in Paraver** section of the Execution Overview copies, for
 each trace, the command that opens it in Paraver with the Useful Duration

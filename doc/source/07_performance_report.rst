@@ -136,7 +136,7 @@ characteristics of the analyzed traces.
 .. _fig-report-execution-overview:
 
 .. figure:: images/report-execution-overview.png
-   :width: 90%
+   :width: 75%
    :align: center
    :alt: BasicAnalysis Execution Overview
 
@@ -148,11 +148,31 @@ have the same trace mode (for example *Detailed*, or *nsys2prv*), it is shown
 once above the table; a **Trace mode** column appears only when the analyzed
 traces have different modes. In particular, check the
 programming model, parallel resources, and accelerator configuration when
-applicable.
+applicable. The tables give only the values that cannot be computed from the
+others: the parallel units (MPI ranks × threads or streams per rank, used in
+the column headers of the efficiency tables), the number of GPU streams
+(MPI ranks × Streams/rank) and the GPU streams per node (GPUs/node ×
+Streams/GPU) are not repeated. When a value is not the same for all the
+processes, nodes or GPUs (for example a different number of GPU streams per
+process, or of threads per MPI rank, as given in the trace header), it is
+shown as the mean, marked *(mean)*: the mean times the number of processes,
+nodes or GPUs is the total.
 
 The General Metrics table provides the main execution quantities used to
 compare the analyzed configurations, including elapsed time, Speedup,
-Efficiency, IPC, and processor frequency when available.
+Efficiency, IPC, and processor frequency when available:
+
+* with a user-defined workload (``--workload``), Efficiency and Speedup are
+  shown twice: the traditional values, from the elapsed times and the
+  resources only, and the **Workload-adjusted** values, which use the
+  workload ratio (see :doc:`06_metrics`);
+* in GPU traces, IPC and frequency are given separately for the Host and the
+  Device: **Host average IPC** and **Host average frequency**, from the CPU
+  hardware counters of the Host threads (Extrae traces), and **Device average
+  frequency**, the GPC clock of the GPU hardware counters (nsys2prv traces
+  with GPU metrics), averaged while the GPU is active. There is no Device
+  IPC: the GPU metrics recorded by Nsight Systems have no instruction
+  counter.
 
 When several execution configurations are analyzed, these values provide an
 initial indication of whether application performance improves as resources
@@ -703,8 +723,61 @@ Utilization and its factors. The exported tables keep the trace
 identifiers of the columns (``[T1]``, ``[T2]``, ...), so that they can be
 referenced in papers and slides.
 
-:numref:`fig-report-export-menu` shows the export menu for saving an efficiency
-table from the Runtime Model view as a PNG image.
+The image is the table as shown in the report, without text below it. What
+the columns are (for example *Columns: Processes × GPUs per process*) is
+written in the PNG file as metadata, with the table title: the
+``Description`` and ``Title`` fields, which image tools show (for example
+``exiftool table.png``) but which are not drawn in the image.
+
+Every table of the report views can also be saved as CSV, to reuse the values
+in a spreadsheet or a script:
+
+* the **Download CSV** button at the top left of a table saves that table;
+* **All tables (CSV, ZIP)**, in the **Data** group of the export menu, saves
+  every table of the report in one ZIP archive, one file per table, named
+  after the view and the table (for example
+  ``heterogeneous-model--execution-domains-device.csv``).
+
+The efficiency values are written with six decimals, not rounded as in the
+report, and without the ``%`` sign. Other cells are written as shown in the
+report. The indentation of the metric hierarchy is kept as two spaces per
+level, and a header that spans several columns is repeated in each of them.
+The files are UTF-8 with a byte order mark, so that spreadsheets read the
+``×`` and ``µ`` signs correctly. The table of Paraver commands of the
+Execution Overview has no CSV button.
+
+:numref:`fig-report-export-menu` shows the export menu in the Heterogeneous
+Model view: PNG images of the efficiency tables, CSV files of all the tables,
+the printable report and the assessment slides. The **Download CSV** button
+of the Device table is at its top left.
+
+**Assessment slides (PowerPoint)**, in the **Report** group of the export menu,
+saves ``basicanalysis-assessment-slides.pptx``: the start of an assessment deck
+on the POP assessment template, with the BasicAnalysis results placed as the
+analysts use them in assessments, not the whole report:
+
+* the title, *We need your help* and closing slides of the template, for the
+  analyst to complete (report number, code, analyst);
+* **Background**: the programming model and the configuration of each trace,
+  with the fields of the template to complete (customer, code and version,
+  input, software environment, hardware platform);
+* **Scalability**: the speedup and efficiency plots, when there are several
+  traces;
+* **Efficiency metrics**: one slide per efficiency table of the report (the
+  Runtime Model or the Heterogeneous Model tables, the GPU hardware counters,
+  the I/O metrics), as the image of the PNG export, with room for comments
+  beside it; what the columns are is in the speaker notes of the slide and
+  in the alternative text of the image;
+* **Detailed analysis based on eff. metrics** and **Conclusions and
+  suggestions**, empty for the analyst.
+
+The slides are those of the template itself: the template file is included in
+the report, and the export fills its layouts (Title Only, Title and Content,
+Section Header). The guidance slides and the internal slides of the template
+are not included. The export is made in the browser, from the report as it is
+shown, so the efficiency thresholds changed in the report are kept in the
+table images. The template is ``assessment_templates/pop3.pptx`` in the
+BasicAnalysis folder.
 
 The complete report can be exported using **Print / Save as PDF**. This
 generates the printable report from the current analysis data and opens the

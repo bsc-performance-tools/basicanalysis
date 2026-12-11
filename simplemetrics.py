@@ -8,7 +8,7 @@ import sys
 from rawdata import *
 from collections import OrderedDict
 from metrics import SCALE_ANCHORS, efficiency_scale_position, get_default_provider
-from scaling import get_scaling_info
+from scaling import get_scaling_info, traditional_speedup_and_efficiency
 from iometrics import IO_FACTORS_DOC, io_useful_time, print_io_tables
 from tracemetadata import NSYS2PRV_DISPLAY_MODE, print_trace_mode_header
 from configuration import (
@@ -1125,6 +1125,13 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
                 other_metrics['efficiency'][trace] = 'Non-Avail'
         except:
             other_metrics['efficiency'][trace] = 'NaN'
+
+        # With a user-defined workload, Speedup and Efficiency above use the
+        # workload ratio. The traditional values (elapsed time and resources
+        # only) are also kept, for the Execution Overview.
+        if scaling == 'workload':
+            traditional_speedup_and_efficiency(
+                other_metrics, raw_data, trace_list, trace, proc_ratio)
 
     return (
         mod_factors, 

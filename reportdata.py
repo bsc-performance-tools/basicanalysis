@@ -8,7 +8,11 @@ from __future__ import print_function, division
 import os
 import shutil
 
-from tracemetadata import get_execution_mapping, is_nsys2prv_mode
+from tracemetadata import (
+    get_execution_mapping,
+    is_nsys2prv_mode,
+    threads_per_task_uniform,
+)
 import nsys2prvevents
 
 # Useful Duration of nsys2prv traces (cfgs/nsys2prv/generate_useful_duration_cfg.py).
@@ -100,7 +104,10 @@ def _build_traces(trace_list,
             "mode": trace_mode.get(trace, "unknown"),
             "processes": trace_processes.get(trace, "unknown"),
             "tasks": trace_tasks.get(trace, "unknown"),
+            # Threads of the first task; threads_uniform tells whether all
+            # the tasks have the same number (trace header).
             "threads": trace_threads.get(trace, "unknown"),
+            "threads_uniform": threads_per_task_uniform(trace),
             "devices": devices,
             "gpu_streams": gpu_streams,
             "gpu_streams_per_rank": gpu_streams_per_rank,

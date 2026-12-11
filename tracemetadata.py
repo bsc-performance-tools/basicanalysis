@@ -228,6 +228,16 @@ def parse_trace_header(prv_file):
     }
 
 
+def threads_per_task_uniform(prv_file):
+    """Whether all the tasks (MPI ranks) of the trace header have the same
+    number of threads. True when the header cannot be read."""
+    try:
+        threads = parse_trace_header(prv_file)['threads_per_task']
+    except (OSError, ValueError):
+        return True
+    return len(set(threads)) <= 1
+
+
 def get_num_processes(prv_file, cmdl_args):
     """Gets the number of processes in a trace from the trace header.
     Please note: return value needs to be integer because this function is also
