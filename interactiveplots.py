@@ -7,6 +7,7 @@ from __future__ import print_function, division
 import os
 import math
 import json
+import base64
 import html
 
 import plotly.graph_objects as go
@@ -653,6 +654,25 @@ _TABLE_CSV_SCRIPT = """
         }).join("\\r\\n") + "\\r\\n";
     }
 
+    // First heading of the card, section or view of an element that comes
+    // before it in the page.
+    function headingOf(element) {
+        var container = element.closest(
+            ".metric-table-card, section, article") || element.parentElement;
+        var heading = null;
+        while (container && !heading) {
+            heading = container.querySelector("h3, h2, h4");
+            if (heading && heading.compareDocumentPosition(element)
+                    & Node.DOCUMENT_POSITION_PRECEDING) {
+                heading = null;
+            }
+            container = container.parentElement
+                && container.parentElement.closest(
+                    ".metric-table-card, section, article");
+        }
+        return heading;
+    }
+
     // <view>--<table>: the table from data-export-name (the name of
     // its PNG export) or from the heading before it.
     function tableName(table, index) {
@@ -663,19 +683,7 @@ _TABLE_CSV_SCRIPT = """
                     slug(card.dataset.exportName)]
                 .filter(Boolean).join("--");
         }
-        var container = table.closest(
-            ".metric-table-card, section, article") || table.parentElement;
-        var heading = null;
-        while (container && !heading) {
-            heading = container.querySelector("h3, h2, h4");
-            if (heading && heading.compareDocumentPosition(table)
-                    & Node.DOCUMENT_POSITION_PRECEDING) {
-                heading = null;
-            }
-            container = container.parentElement
-                && container.parentElement.closest(
-                    ".metric-table-card, section, article");
-        }
+        var heading = headingOf(table);
         var parts = [];
         if (view) {
             parts.push(slug(view.dataset.guidedViewTitle));
@@ -752,8 +760,11 @@ _TABLE_CSV_SCRIPT = """
 
     window.BasicAnalysisCsv = {
         tables: allTables,
+        reportTables: reportTables,
         rows: tableRows,
-        toCsv: toCsv
+        toCsv: toCsv,
+        headingOf: headingOf,
+        skip: SKIP
     };
 
     if (document.readyState === "loading") {
@@ -764,6 +775,39 @@ _TABLE_CSV_SCRIPT = """
 })();
 </script>
 """
+
+
+# Assessment slides (Export menu): the script fills the layouts of the slide
+# template embedded in the report (POP template by default), see
+# report/renderer/html/assessment_pptx.js.
+_ASSESSMENT_PPTX_JS = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "report", "renderer", "html", "assessment_pptx.js")
+ASSESSMENT_TEMPLATE_PPTX = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "assessment_templates", "pop3.pptx")
+
+
+def _assessment_pptx_script(template_path=None):
+    """Script of the assessment slides and the template it fills (base64),
+    or "" when the script or the template is missing."""
+    template_path = template_path or ASSESSMENT_TEMPLATE_PPTX
+    try:
+        with open(_ASSESSMENT_PPTX_JS) as handle:
+            script = handle.read()
+        with open(template_path, "rb") as handle:
+            template = base64.b64encode(handle.read()).decode("ascii")
+    except OSError:
+        return ""
+    return (
+        '<script type="application/octet-stream" id="ba-pptx-template" '
+        'data-name="{name}">{template}</script>\n'
+        '<script>\n{script}\n</script>'
+    ).format(
+        name=html.escape(os.path.basename(template_path), quote=True),
+        template=template,
+        script=script.replace("</script", "<\\/script"),
+    )
 
 
 def _format_unavailable_metric_value(raw_value):
@@ -13294,6 +13338,7 @@ def _build_interactive_report_document(workspace_html,
         {scaling_notes_script}
         {threshold_script}
         {table_csv_script}
+        {report_pptx_script}
         </body>
         </html>
         """
@@ -13303,6 +13348,7 @@ def _build_interactive_report_document(workspace_html,
          .replace('{scaling_notes_script}', _scaling_notes_script(),)
          .replace('{threshold_script}', _threshold_script(),)
          .replace('{table_csv_script}', _TABLE_CSV_SCRIPT,)
+         .replace('{report_pptx_script}', _assessment_pptx_script(),)
       )
 
 

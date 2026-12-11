@@ -22,7 +22,7 @@ class TableCsvScriptTests(unittest.TestCase):
 
     def test_document_includes_script_once(self):
         document = ip._build_interactive_report_document("<p>views</p>")
-        self.assertEqual(document.count("window.BasicAnalysisCsv"), 1)
+        self.assertEqual(document.count("window.BasicAnalysisCsv = {"), 1)
         self.assertNotIn("{table_csv_script}", document)
 
     def test_script_skips_printable_report_and_metric_details(self):
@@ -75,6 +75,60 @@ class ExportMenuCsvTests(unittest.TestCase):
         self.assertIn("All tables (CSV, ZIP)", html_text)
         self.assertIn("exportAllTablesAsCsvZip", html_text)
         self.assertIn("basicanalysis-tables-csv.zip", html_text)
+
+
+class AssessmentSlidesTests(unittest.TestCase):
+    """Assessment slides: the browser fills the layouts of the template
+    embedded in the report (checked in a browser on the ring, LULESH,
+    CloverLeaf and BTIO reports, and with the PowerPoint validator)."""
+
+    def test_document_embeds_script_and_pop_template(self):
+        document = ip._build_interactive_report_document("<p>views</p>")
+        self.assertEqual(
+            document.count("window.BasicAnalysisAssessmentPptx = {deckBlob:"), 1)
+        self.assertIn('id="ba-pptx-template" data-name="pop3.pptx"',
+                      document)
+        self.assertNotIn("{report_pptx_script}", document)
+        self.assertNotIn("pptxgen", document)
+
+    def test_template_is_the_pop_pptx(self):
+        import base64
+        import io
+        import zipfile
+        script = ip._assessment_pptx_script()
+        start = script.index(">") + 1
+        data = base64.b64decode(script[start:script.index("</script>")])
+        names = zipfile.ZipFile(io.BytesIO(data)).namelist()
+        self.assertIn("ppt/presentation.xml", names)
+        with open(ip.ASSESSMENT_TEMPLATE_PPTX, "rb") as handle:
+            self.assertEqual(data, handle.read())
+
+    def test_missing_template_leaves_the_export_out(self):
+        self.assertEqual(
+            ip._assessment_pptx_script("/nonexistent/template.pptx"), "")
+
+    def test_script_cannot_close_its_script_element(self):
+        script = ip._assessment_pptx_script()
+        body = script[script.index("<script>\n") + 9:]
+        self.assertEqual(body.count("</script"), 1)
+
+    def test_script_uses_template_layouts(self):
+        with open(ip._ASSESSMENT_PPTX_JS) as handle:
+            js = handle.read()
+        for layout in ("Title Only", "Title and Content", "Section Header"):
+            self.assertIn('"' + layout + '"', js)
+        # Kept template slides and the guidance box removed.
+        self.assertIn("We need your help", js)
+        self.assertIn("Why is important", js)
+        self.assertIn("BasicAnalysisEfficiencyCardPng", js)
+        self.assertIn("createFolders: false", js)
+
+    def test_menu_has_assessment_slides_option(self):
+        html_text = ExportMenuCsvTests()._navigation()
+        self.assertIn("data-guided-export-pptx", html_text)
+        self.assertIn("Assessment slides (PowerPoint)", html_text)
+        self.assertIn("BasicAnalysisAssessmentPptx", html_text)
+        self.assertIn("window.BasicAnalysisEfficiencyCardPng", html_text)
 
 
 if __name__ == "__main__":

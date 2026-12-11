@@ -382,6 +382,15 @@ def _render_primary_tabs(views: Sequence[AnalysisCatalogueView],) -> str:
                     >
                         Print / Save as PDF
                     </button>
+
+                    <button
+                        type="button"
+                        class="guided-export-option"
+                        data-guided-export-pptx
+                        role="menuitem"
+                    >
+                        Assessment slides (PowerPoint)
+                    </button>
                 </div>
             </div>
         </div>
@@ -650,6 +659,10 @@ def _render_navigation_script() -> str:
 
             const exportAllCsvButton = root.querySelector(
                 "[data-guided-export-all-csv]"
+            );
+
+            const exportPptxButton = root.querySelector(
+                "[data-guided-export-pptx]"
             );
 
             const splitOptions = Array.from(
@@ -1812,6 +1825,16 @@ def _render_navigation_script() -> str:
                 }
             }
 
+            // PNG image of an efficiency table card, as the PNG export
+            // draws it, also for a card of a hidden view. Used by the
+            // assessment slides (assessment_pptx.js).
+            window.BasicAnalysisEfficiencyCardPng = function (card, scale) {
+                return renderTemporaryCardToPngBlob(
+                    buildTemporaryEfficiencyTableExport(card),
+                    scale || 2
+                );
+            };
+
             async function renderTemporaryCardToPngBlob(
                 exportCard,
                 scale = null
@@ -2169,6 +2192,38 @@ def _render_navigation_script() -> str:
 
             // Every table of the report views as CSV, one file per
             // table, in one ZIP (window.BasicAnalysisCsv).
+            // The efficiency tables and scaling plots in the slides of the
+            // assessment template (window.BasicAnalysisAssessmentPptx).
+            async function exportReportAsPptx() {
+                setExportMenuOpen(false);
+
+                if (!window.BasicAnalysisAssessmentPptx) {
+                    window.alert(
+                        "Assessment slides are not available in this report."
+                    );
+
+                    return;
+                }
+
+                setExportBusy(true, "Preparing slides...");
+
+                try {
+                    await window.BasicAnalysisAssessmentPptx.exportPptx();
+                } catch (error) {
+                    console.error(
+                        "BasicAnalysis assessment slides failed:",
+                        error
+                    );
+
+                    window.alert(
+                        "The assessment slides could not be made: "
+                        + error.message
+                    );
+                } finally {
+                    setExportBusy(false);
+                }
+            }
+
             async function exportAllTablesAsCsvZip() {
                 setExportMenuOpen(false);
 
@@ -3091,6 +3146,17 @@ def _render_navigation_script() -> str:
                         event.stopPropagation();
 
                         exportAllEfficiencyTablesAsZip();
+                    }
+                );
+            }
+
+            if (exportPptxButton) {
+                exportPptxButton.addEventListener(
+                    "click",
+                    function (event) {
+                        event.stopPropagation();
+
+                        exportReportAsPptx();
                     }
                 );
             }

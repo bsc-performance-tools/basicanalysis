@@ -624,8 +624,35 @@ Execution Overview has no CSV button.
 
 :numref:`fig-report-export-menu` shows the export menu in the Heterogeneous
 Model view: PNG images of the efficiency tables, CSV files of all the tables,
-and the printable report. The **Download CSV** button of the Device table is
-at its top left.
+the printable report and the assessment slides. The **Download CSV** button
+of the Device table is at its top left.
+
+**Assessment slides (PowerPoint)**, in the **Report** group of the export menu,
+saves ``basicanalysis-assessment-slides.pptx``: the start of an assessment deck
+on the POP assessment template, with the BasicAnalysis results placed as the
+analysts use them in assessments, not the whole report:
+
+* the title, *We need your help* and closing slides of the template, for the
+  analyst to complete (report number, code, analyst);
+* **Background**: the programming model and the configuration of each trace,
+  with the fields of the template to complete (customer, code and version,
+  input, software environment, hardware platform);
+* **Scalability**: the speedup and efficiency plots, when there are several
+  traces;
+* **Efficiency metrics**: one slide per efficiency table of the report (the
+  Runtime Model or the Heterogeneous Model tables, the GPU hardware counters,
+  the I/O metrics), as the image of the PNG export, with room for comments
+  beside it;
+* **Detailed analysis based on eff. metrics** and **Conclusions and
+  suggestions**, empty for the analyst.
+
+The slides are those of the template itself: the template file is included in
+the report, and the export fills its layouts (Title Only, Title and Content,
+Section Header). The guidance slides and the internal slides of the template
+are not included. The export is made in the browser, from the report as it is
+shown, so the efficiency thresholds changed in the report are kept in the
+table images. The template is ``assessment_templates/pop3.pptx`` in the
+BasicAnalysis folder.
 
 The complete report can be exported using **Print / Save as PDF**. This
 generates the printable report from the current analysis data and opens the

@@ -25,6 +25,14 @@
 
 ### New Features
 
+- Assessment slides: **Assessment slides (PowerPoint)** in the export menu
+  saves `basicanalysis-assessment-slides.pptx` on the POP assessment template
+  (`assessment_templates/pop3.pptx`, included in the report): the template's
+  title, *We need your help* and closing slides, and new slides on its layouts
+  with the Background (programming model and traces), the Scalability plots,
+  one slide per efficiency table (image, as in the assessments) and empty
+  Detailed analysis and Conclusions slides. Made in the browser from the
+  report as shown.
 - CSV export of the report tables. Each table of the interactive report has
   a **Download CSV** button at its top left, and the export menu has
   **All tables (CSV, ZIP)**, which saves every table in one ZIP archive, one
