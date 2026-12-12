@@ -221,9 +221,30 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(factors['dev_kernel_launches']['t'], 6.0)
         self.assertAlmostEqual(factors['dev_kernel_mean']['t'], 2.0e6)
         self.assertAlmostEqual(factors['dev_kernel_concurrency']['t'], 1.5)
-        # Not for traces without the kernel table (nsys2prv).
+        # Traces without the kernel table (nsys2prv): only the Device
+        # communication outside compute kernels and its bases.
         raw['extrae_kernels'] = {}
         factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])
+        self.assertAlmostEqual(factors['dev_gpu_busy']['t'], 50.0)
+        self.assertEqual(factors['dev_kernel_launches']['t'], 'Non-Avail')
+
+    def test_device_comm_bases(self):
+        # Example of the SIESTA requirements addendum (FR-05.1): G = 10 ms,
+        # D = 5 ms, N x T = 100 ms -> 5%, 33.3% and 50%.
+        raw = {'count_devices': {'t': 2.0}, 'runtime': {'t': 50.0e3},
+               'useful_device': {'t': 10.0e3},
+               'useful_memtransf_device': {'t': 15.0e3}}
+        factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])
+        self.assertAlmostEqual(factors['dev_transfer_time']['t'], 0.005)
+        self.assertAlmostEqual(factors['dev_transfer_gpu_pct']['t'], 5.0)
+        self.assertAlmostEqual(factors['dev_transfer_busy_pct']['t'],
+                               100.0 / 3)
+        self.assertAlmostEqual(factors['dev_transfer_kernel_pct']['t'], 50.0)
+        self.assertAlmostEqual(factors['dev_gpu_busy']['t'], 15.0)
+        # No compute kernel time (device activity not traced): Non-Avail.
+        raw['useful_device'] = {'t': 0.0}
+        factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])
+        self.assertEqual(factors['dev_transfer_kernel_pct']['t'], 'Non-Avail')
         self.assertEqual(factors['dev_gpu_busy']['t'], 'Non-Avail')
 
 

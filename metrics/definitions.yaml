@@ -2072,24 +2072,24 @@ metrics:
       - basicanalysis_gpu_hwc
 
   dev_transfer_time:
-    name: Transfer Time Outside Kernels
-    short_name: Transfers outside kernels
+    name: Communication Time Outside Compute Kernels
+    short_name: Communication outside kernels
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >-
-      Time the devices spend in memory transfers while no kernel runs, added over the devices, in seconds.
+      Time the devices spend in Device communication while no compute kernel runs, added over the devices, in seconds.
     formula:
-      text: Transfers outside kernels = B - G
-      latex: T_{xfer} = B - G
+      text: Communication outside compute kernels D = B - G
+      latex: D = B - G
       variables:
         B: >-
-          Per device, the time with at least one stream running a kernel or a memory transfer, added over the devices.
+          Per device, the time with at least one stream running a compute kernel or a communication operation, added over the devices.
         G: >-
-          Kernel Time: per device, the time with at least one stream running a kernel, added over the devices.
+          Kernel Time: per device, the time with at least one stream running a compute kernel, added over the devices.
     interpretation:
       reading: >-
-        In Extrae traces, from the Running and Memory transfer states of the GPU streams. Transfers that overlap kernels are not counted.
+        Device communication is the memory transfers (Extrae traces) and, in nsys2prv traces, also memset, the NCCL kernels and the kernels given with --comm-kernels. Communication that overlaps compute kernels is not counted. It is the time that lowers the Device Communication Efficiency.
       low: >-
         Transfers are short or overlap kernels.
       high: >-
@@ -2108,20 +2108,20 @@ metrics:
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >-
-      Fraction of the execution in which the devices run kernels or memory transfers.
+      Fraction of the execution in which the devices run compute kernels or communication operations.
     formula:
-      text: GPU Busy = B / (D x T)
-      latex: \mathrm{GPU~Busy} = \frac{B}{D \cdot T}
+      text: GPU Busy = B / (N x T)
+      latex: \mathrm{GPU~Busy} = \frac{B}{N \cdot T}
       variables:
         B: >-
-          Per device, the time with at least one stream running a kernel or a memory transfer, added over the devices.
-        D: >-
+          Per device, the time with at least one stream running a compute kernel or a communication operation, added over the devices.
+        N: >-
           Number of devices.
         T: >-
           Duration of the analyzed execution interval.
     interpretation:
       reading: >-
-        In Extrae traces, from the states of the GPU streams. Without transfers outside kernels it equals the kernel time over D x T.
+        From the states of the GPU streams. Without communication outside compute kernels it equals the kernel time over N x T.
       low: >-
         The devices are idle most of the execution; inspect the Host time.
       high: >-
@@ -2385,25 +2385,97 @@ metrics:
       - basicanalysis_gpu_assessment
 
   dev_transfer_busy_pct:
-    name: Transfer Time Outside Kernels (% of GPU Busy)
-    short_name: Transfers in busy time
+    name: Communication Outside Compute Kernels (% of GPU Busy)
+    short_name: Communication in busy time
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >-
-      Share of the GPU busy time (kernels or transfers) in which the GPUs only transfer data.
+      Share of the GPU busy time (compute kernels or communication) in which the GPUs only communicate.
     formula:
-      text: Transfers in busy time = (time with kernels or transfers - time with kernels) / time with kernels or transfers, per device, added over the devices
+      text: Communication in busy time = D / B = D / (G + D)
+      latex: \frac{D}{B} = \frac{D}{G + D}
+      variables:
+        D: >-
+          Communication Time Outside Compute Kernels.
+        B: >-
+          Per device, the time with at least one stream running a compute kernel or a communication operation, added over the devices.
+        G: >-
+          Kernel Time (compute kernels).
     interpretation:
       reading: >-
-        The same transfer time weighs more when the GPUs are busy for a short part of the execution: 5 ms of transfers in 100 ms are 5% of the elapsed time but 20% of a 25 ms busy time.
+        The same communication time weighs more when the GPUs are busy for a short part of the execution: 5 ms of communication in 100 ms are 5% of the GPU time but 20% of a 25 ms busy time. Read it with the share of the GPU time and of the compute kernel time.
       low: >-
-        The GPU busy time is mostly kernels.
+        The GPU busy time is mostly compute kernels.
       high: >-
         An important part of the GPU work is moving data, not computing.
     next_steps:
-      - Look at the number and mean size of the transfers in each direction.
+      - Look at the number and mean size of the transfers in each direction, or at the Device communication operations.
       - Consider keeping the data on the GPU between kernels.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_transfer_gpu_pct:
+    name: Communication Outside Compute Kernels (% of GPU Time)
+    short_name: Communication in GPU time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time (devices x elapsed time) in which the GPUs only communicate.
+    formula:
+      text: Communication in GPU time = D / (N x T)
+      latex: \frac{D}{N \cdot T}
+      variables:
+        D: >-
+          Communication Time Outside Compute Kernels.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The weight of the communication in the whole execution. It can be small while the communication is large compared with the computation of the GPUs: read it with the share of the compute kernel time.
+      low: >-
+        The communication outside compute kernels takes little of the GPU time.
+      high: >-
+        The GPUs spend an important part of the execution communicating.
+    next_steps:
+      - Compare with the share of the compute kernel time.
+      - Look at the Device communication operations or the transfers in each direction.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_transfer_kernel_pct:
+    name: Communication Outside Compute Kernels (% of Compute Kernel Time)
+    short_name: Communication per compute
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Communication time outside compute kernels for each unit of compute kernel time, in %.
+    formula:
+      text: Communication per compute = D / G
+      latex: \frac{D}{G}
+      variables:
+        D: >-
+          Communication Time Outside Compute Kernels.
+        G: >-
+          Kernel Time (compute kernels).
+    interpretation:
+      reading: >-
+        The cost of the communication relative to the useful work of the GPUs, independent of how busy the GPUs are: with G = 10 ms and D = 5 ms it is 50%, while D is 5% of a 100 ms GPU time and 33.3% of the busy time. It can exceed 100%. Device Communication Efficiency per device is G / (G + D) of the busiest device.
+      low: >-
+        Little communication for each unit of computation.
+      high: >-
+        The GPUs communicate a large amount compared with what they compute; a small share of the elapsed time can still lower the Device Communication Efficiency.
+    next_steps:
+      - Look at the Device communication operations or the transfers in each direction.
+      - Check whether the communication grows faster than the computation across executions.
 
     children: []
     sources:

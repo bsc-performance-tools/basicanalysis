@@ -1243,13 +1243,20 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
     ("device_comm", {
         "title": "Device Communication and Transfers",
         "parts": [("transfers", None), ("device_comm", None)],
-        "table_label": "Transfers between the Host and the GPUs",
-        "extrae_groups": [(None, [
-            ("dev_gpu_busy", "GPU Busy (kernels or transfers)"),
-            ("dev_transfer_time", "Transfer Time Outside Kernels"),
-            ("dev_transfer_busy_pct",
-             "Transfer Time Outside Kernels (% of GPU busy)"),
-        ]), ("Host to Device", [
+        "table_label": "Device communication outside compute kernels",
+        # Extrae and nsys2prv: D = busy time - compute kernel time, and
+        # its three bases (FR-05.1 of the SIESTA requirements addendum).
+        "groups": [(None, [
+            ("dev_gpu_busy", "GPU Busy (compute kernels or communication)"),
+            ("dev_transfer_time",
+             "Communication Time Outside Compute Kernels"),
+        ]), ("Communication outside compute kernels, relative to", [
+            ("dev_transfer_gpu_pct", "GPU time (GPUs \u00d7 elapsed time)"),
+            ("dev_transfer_busy_pct", "GPU busy time"),
+            ("dev_transfer_kernel_pct", "Compute kernel time"),
+        ])],
+        # Extrae: the transfers between the Host and the GPUs.
+        "extrae_groups": [("Host to Device", [
             ("dev_h2d_transfers", "Host-to-Device Transfers"),
             ("dev_h2d_volume", "Host-to-Device Volume"),
             ("dev_h2d_mean_size", "Mean Host-to-Device Transfer Size"),
@@ -1374,6 +1381,7 @@ GPU_ASSESSMENT_UNITS.update({
     "dev_streams_per_process": "", "dev_stream_overlap": "%",
     "dev_stream_max_concurrent": "",
     "dev_transfer_busy_pct": "%", "dev_h2d_transfers": "",
+    "dev_transfer_gpu_pct": "%", "dev_transfer_kernel_pct": "%",
     "dev_d2h_transfers": "", "dev_h2d_volume": "MB", "dev_d2h_volume": "MB",
     "dev_h2d_mean_size": "B", "dev_d2h_mean_size": "B",
     "dev_h2d_small_pct": "%", "dev_d2h_small_pct": "%",
@@ -3413,7 +3421,9 @@ def _build_extrae_complementary_guidance_html():
             </li>
             <li>
                 <strong>Device Communication and Transfers</strong>: GPU
-                busy time, and the transfers between the Host and the GPUs
+                busy time, the communication outside compute kernels
+                relative to the GPU time, the GPU busy time and the compute
+                kernel time, and the transfers between the Host and the GPUs
                 in each direction (number, volume, size).
             </li>
             <li>
@@ -3461,6 +3471,8 @@ def _build_device_hwc_guidance_html():
             </li>
             <li>
                 <strong>Device Communication and Transfers</strong>: the
+                communication outside compute kernels relative to the GPU
+                time, the GPU busy time and the compute kernel time, and the
                 operations of the Device communication (NCCL kernels by
                 name, memory copies and memset, kernels given with
                 <code>--comm-kernels</code>): operations per GPU, mean
@@ -4730,18 +4742,18 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     cards["device_comm"] = _build_device_comm_html(
         metrics_result.get("device_comm_breakdown") or [],
         trace_list, trace_labels)
-    cards["transfers"] = ""
+    spec = COMPLEMENTARY_SECTIONS["device_comm"]
+    groups = list(spec["groups"])
     if extrae:
-        spec = COMPLEMENTARY_SECTIONS["device_comm"]
-        groups = list(spec["extrae_groups"])
+        groups += spec["extrae_groups"]
         if multi:
             groups.append(("Change with the executions",
                            spec["extrae_ratio_rows"]))
-        transfers = card("transfers", groups, spec["table_label"])
-        if transfers:
-            transfers = _build_transfers_plot_html(
-                gpu_usage, trace_list, trace_labels) + transfers
-        cards["transfers"] = transfers
+    transfers = card("transfers", groups, spec["table_label"])
+    if transfers and extrae:
+        transfers = _build_transfers_plot_html(
+            gpu_usage, trace_list, trace_labels) + transfers
+    cards["transfers"] = transfers
 
     # 7. Average Microarchitectural Resource Utilization.
     spec = COMPLEMENTARY_SECTIONS["hwc_average"]
@@ -4894,6 +4906,9 @@ COMPLEMENTARY_EVIDENCE = OrderedDict([
     ]),
     ("dev_comm_eff", [
         ("device_comm",
+         "the communication outside compute kernels relative to the GPU "
+         "time, the GPU busy time and the compute kernel time (a small "
+         "share of the elapsed time can be large next to the computation); "
          "which operations take the communication time: the operations per "
          "GPU (do they grow as the application says?) and their mean "
          "duration (does each operation get slower, e.g. across nodes?)."),
@@ -4952,8 +4967,11 @@ COMPLEMENTARY_EVIDENCE_EXTRAE = OrderedDict([
     ]),
     ("dev_comm_eff", [
         ("device_comm",
-         "Transfers between the Host and the GPUs: share of the GPU busy "
-         "time, number and mean size in each direction."),
+         "the communication outside compute kernels relative to the GPU "
+         "time, the GPU busy time and the compute kernel time (a small "
+         "share of the elapsed time can be large next to the computation); "
+         "the transfers between the Host and the GPUs: number and mean size "
+         "in each direction."),
         ("host_calls",
          "the Host time in memory calls and the memory calls of the call "
          "breakdown."),

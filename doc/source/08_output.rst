@@ -154,7 +154,17 @@ the % of the Host time, the number of calls and the mean duration in µs),
 and ``device_communication_breakdown.csv`` (Device communication breakdown:
 per NCCL kernel, memory operation or ``--comm-kernels`` kernel and trace,
 the % of the GPU time, the operations per GPU and the mean duration in µs)
-(see :ref:`gpu-assessment-indicators`).
+(see :ref:`gpu-assessment-indicators`). GPU traces (Extrae and *nsys2prv*)
+also give ``gpu_usage_metrics.csv``: GPU Busy and the Device communication
+outside compute kernels, in seconds and in % of the GPU time, of the GPU
+busy time and of the compute kernel time; for Extrae traces also the kernel
+launches and durations, the kernel time by duration, the streams per
+process, the transfers between the Host and the GPUs and the GPU activity
+during Host MPI. Extrae GPU traces also give ``kernel_launch_config.csv``
+(per kernel and trace: % of the kernel time, launches, mean, minimum and
+maximum duration, grid and block sizes), ``kernel_scaling.csv`` (per kernel,
+compared with the reference) and ``gpu_distribution.csv`` (per GPU and
+trace: processes, kernel-active time, launches, mean kernel duration).
 
 When the analyzed traces use different programming models, BasicAnalysis
 also writes:

@@ -127,11 +127,13 @@ mod_host_calls_doc = OrderedDict([
     ('host_time_other', 'Host Time in Other CUDA Calls'),
 ])
 
-# GPU usage of Extrae GPU traces (Complementary Metrics, section GPU Usage
-# Over the Execution), from the Running and Memory transfer states of the
-# GPU streams and the kernel table (extrae_kernels).
+# GPU usage (Complementary Metrics). Extrae GPU traces: from the Running and
+# Memory transfer states of the GPU streams and the kernel table
+# (extrae_kernels). The Device communication outside compute kernels (D =
+# B - G, with B the busy and G the compute kernel time) and its three bases
+# are computed for all GPU traces (Extrae and nsys2prv).
 mod_gpu_usage_doc = OrderedDict([
-    ('dev_transfer_time', 'Transfer Time Outside Kernels (s)'),
+    ('dev_transfer_time', 'Device Communication Outside Compute Kernels (s)'),
     ('dev_gpu_busy', 'GPU Busy'),
     ('dev_kernel_launches', 'Kernel Launches'),
     ('dev_kernel_mean', 'Mean Kernel Duration (us)'),
@@ -149,7 +151,13 @@ mod_gpu_usage_doc = OrderedDict([
     ('dev_kernel_time_100us_1ms', 'Kernel Time in Kernels of 100 us-1 ms'),
     ('dev_kernel_time_ge1ms', 'Kernel Time in Kernels of 1 ms or More'),
     # Transfers between the Host and the GPUs.
-    ('dev_transfer_busy_pct', 'Transfer Time Outside Kernels (% of GPU Busy)'),
+    ('dev_transfer_busy_pct',
+     'Device Communication Outside Compute Kernels (% of GPU Busy)'),
+    ('dev_transfer_gpu_pct',
+     'Device Communication Outside Compute Kernels (% of GPU Time)'),
+    ('dev_transfer_kernel_pct',
+     'Device Communication Outside Compute Kernels (% of Compute Kernel '
+     'Time)'),
     ('dev_h2d_transfers', 'Host-to-Device Transfers'),
     ('dev_h2d_volume', 'Host-to-Device Volume (MB)'),
     ('dev_h2d_mean_size', 'Mean Host-to-Device Transfer Size (bytes)'),
@@ -578,6 +586,27 @@ CUDA_CALL_GROUP_LABELS = OrderedDict([
 ])
 
 
+def _device_comm_bases(factors, trace, devices, runtime, compute, busy):
+    """Device communication outside compute kernels D = B - G (SIESTA
+    requirements addendum, FR-05.1) and its bases: GPU time N x T, GPU busy
+    time B = G + D and compute kernel time G. compute (G) and busy (B):
+    per device, the time with a compute kernel / with a compute kernel or a
+    communication operation, added over the devices (us; the values of
+    Device Communication Efficiency). Not computed without device activity
+    (G = 0: device activity not traced)."""
+    if busy is None or not compute:
+        return
+    comm = max(0.0, busy - compute)
+    factors['dev_transfer_time'][trace] = comm / 1.0e6
+    factors['dev_transfer_kernel_pct'][trace] = 100.0 * comm / compute
+    if busy > 0:
+        factors['dev_transfer_busy_pct'][trace] = 100.0 * comm / busy
+    if devices and runtime:
+        factors['dev_gpu_busy'][trace] = 100.0 * busy / (devices * runtime)
+        factors['dev_transfer_gpu_pct'][trace] = (
+            100.0 * comm / (devices * runtime))
+
+
 def create_gpu_usage_factors(raw_data, trace_list):
     """GPU usage of Extrae GPU traces: {metric key: {trace: value}}.
 
@@ -590,24 +619,17 @@ def create_gpu_usage_factors(raw_data, trace_list):
         for key in mod_gpu_usage_doc
     )
     for trace in trace_list:
-        kernels = (raw_data.get('extrae_kernels') or {}).get(trace) or []
-        if not kernels:
-            continue
         devices = _number(_raw(raw_data, 'count_devices', trace))
         runtime = _number(_raw(raw_data, 'runtime', trace))
         busy_kernel = _number(_raw(raw_data, 'useful_device', trace))
         busy = _number(_raw(raw_data, 'useful_memtransf_device', trace))
+        _device_comm_bases(factors, trace, devices, runtime, busy_kernel,
+                           busy)
+        kernels = (raw_data.get('extrae_kernels') or {}).get(trace) or []
+        if not kernels:
+            continue
         stream_time = sum(entry['time_us'] for entry in kernels)
         launches = [entry.get('launches') for entry in kernels]
-        if busy is not None and busy_kernel is not None:
-            factors['dev_transfer_time'][trace] = max(
-                0.0, busy - busy_kernel) / 1.0e6
-            if busy > 0:
-                factors['dev_transfer_busy_pct'][trace] = (
-                    100.0 * max(0.0, busy - busy_kernel) / busy)
-            if devices and runtime:
-                factors['dev_gpu_busy'][trace] = (
-                    100.0 * busy / (devices * runtime))
         if busy_kernel:
             factors['dev_kernel_concurrency'][trace] = (
                 stream_time / busy_kernel)

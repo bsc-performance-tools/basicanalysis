@@ -25,6 +25,14 @@
 
 ### New Features
 
+- Complementary Metrics > Device Communication and Transfers, for Extrae
+  and *nsys2prv* traces: the Communication Time Outside Compute Kernels
+  (D = busy time - compute kernel time, the time behind the Device
+  Communication Efficiency) relative to three bases: the GPU time (GPUs x
+  elapsed time), the GPU busy time and the compute kernel time (FR-05.1 of
+  the SIESTA requirements addendum). In `gpu_usage_metrics.csv` (now also
+  written for *nsys2prv* traces) with the rows renamed from "Transfer Time
+  Outside Kernels" to "Device Communication Outside Compute Kernels".
 - Complementary Metrics for Extrae GPU traces too (merged from
   `feature/extrae-complementary`): kernel launches and durations, kernel
   time by duration, streams per process, Kernel Launch Configuration,

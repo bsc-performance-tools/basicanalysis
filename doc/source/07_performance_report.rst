@@ -413,11 +413,22 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters` and
    per GPU, the mean and maximum kernel-active time per GPU (their ratio is
    the Device Load Balance), the balance of the launches and the spread of
    the mean kernel duration, with a table per execution of each GPU.
-4. **Device Communication and Transfers**: in Extrae traces, the GPU busy
-   time (kernels or transfers), the transfer time outside kernels (also in %
-   of the GPU busy time), and the transfers between the Host and the GPUs in
-   each direction (number, volume, mean size, share below 2 KB), with the
-   Transfer Time Ratio for several executions. In *nsys2prv* traces, the
+4. **Device Communication and Transfers**: first, for both trace types,
+   the GPU Busy time (compute kernels or communication), the
+   **Communication Time Outside Compute Kernels** :math:`D = B - G` (the
+   time that lowers the Device Communication Efficiency), and :math:`D`
+   relative to three bases: the **GPU time** :math:`D/(N \cdot T)`, the
+   **GPU busy time** :math:`D/(G+D)` and the **compute kernel time**
+   :math:`D/G`. A communication that is a small share of the elapsed time
+   can still be large next to the computation of the GPUs, and that is what
+   lowers the factor. For example, in the ring benchmark (*nsys2prv*, 4, 8
+   and 16 GPUs) the communication outside compute kernels is 70.8%, 505%
+   and 644% of the compute kernel time, consistent with Device Communication
+   Efficiency 59.1%, 16.7% and 13.6%; in CloverLeaf (Extrae, CUDA) it stays
+   below 0.3% of the compute kernel time. In Extrae traces, then the
+   transfers between the Host and the GPUs in each direction (number,
+   volume, mean size, share below 2 KB), with the Transfer Time Ratio for
+   several executions. In *nsys2prv* traces, then the
    operations that the Heterogeneous Model counts as Device communication,
    one row per name: NCCL kernels (``ncclDevKernel_SendRecv``,
    ``ncclDevKernel_AllReduce_...``), memory copies and memset, and the
