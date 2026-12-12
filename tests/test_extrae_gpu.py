@@ -377,19 +377,22 @@ class ExtraeGpuTest(unittest.TestCase):
         # Extrae view that are shown, in the order of the view.
         import json
         bodies = {'characterization': 'x', 'kernel_config': 'x',
-                  'host_calls': 'x', 'host_mpi': 'x'}
+                  'transfers': 'x', 'host_calls': 'x', 'host_mpi': 'x'}
         html_text = interactiveplots._evidence_and_sections(
             bodies, 'device-hwc', extrae=True)
         evidence = json.loads(html_text.split(
             'window.complementaryEvidence = ')[1].split(';</script>')[0])
         self.assertEqual(
             [item['section'] for item in evidence['dev_orches_eff']],
-            ['characterization', 'kernel_config', 'host_calls', 'host_mpi'])
+            ['characterization', 'device_comm', 'host_mpi', 'host_calls'])
         self.assertIn('not the Device Communication Efficiency',
-                      evidence['dev_orches_eff'][3]['text'])
+                      evidence['dev_orches_eff'][2]['text'])
+        # The Kernel Launch Configuration is part of the first section.
+        self.assertIn('Kernel Launch Configuration',
+                      evidence['dev_orches_eff'][0]['text'])
         self.assertEqual(
             [item['section'] for item in evidence['dev_comm_eff']],
-            ['characterization', 'host_calls'])
+            ['device_comm', 'host_calls'])
         # Without the Work per GPU section: no link for the Device Load
         # Balance; with it, the link.
         self.assertNotIn('dev_load_balance', evidence)
@@ -399,11 +402,11 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual([item['section'] for item in
                           with_gpus['dev_load_balance']],
                          ['gpu_distribution'])
-        # One execution: no Work Growth section, only the launch
+        # One execution: no Kernel Scalability section, only the launch
         # configuration for the Device Computation Scalability.
         self.assertEqual(
             [item['section'] for item in evidence['dev_comp_scale']],
-            ['kernel_config'])
+            ['characterization'])
         # Without MPI there is no GPU Activity During Host MPI section.
         del bodies['host_mpi']
         evidence = interactiveplots._complementary_evidence(
@@ -413,8 +416,12 @@ class ExtraeGpuTest(unittest.TestCase):
                                       evidence['dev_orches_eff']])
         # The nsys2prv view keeps its own links.
         evidence = interactiveplots._complementary_evidence(
-            interactiveplots._complementary_section_numbers(bodies))
-        self.assertIn('GPU Active', evidence['dev_orches_eff'][0]['text'])
+            interactiveplots._complementary_section_numbers(
+                dict(bodies, hwc_average='x')))
+        self.assertEqual(
+            [item['section'] for item in evidence['dev_orches_eff']],
+            ['host_calls', 'hwc_average'])
+        self.assertIn('GPU Active', evidence['dev_orches_eff'][1]['text'])
 
 
     def test_kernel_duration_bar(self):

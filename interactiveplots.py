@@ -1169,22 +1169,26 @@ WORK_RATIO_ORDER = list(gpuassessment.mod_work_ratio_doc)
 # analytical question and a "Read:" line. Indicator tables:
 # groups = [(group label or None, [(metric key, row label[, normalization])])];
 # the normalization ("kernel" or "gpu") is used by the selector of section 3.
+# Sections of the Complementary Metrics view, in the order of the analysis
+# (meeting with the POP team 2026-12-11 and SIESTA requirements addendum):
+# first the times (Extrae and nsys2prv traces), then the GPU hardware
+# counters (nsys2prv; Extrae later). "parts": the bodies built by
+# _build_complementary_cards that go in the section, with an optional
+# subtitle; by default the body with the name of the section.
 COMPLEMENTARY_SECTIONS = OrderedDict([
+    # ---- Times ----
     ("characterization", {
-        "title": "GPU Usage Over the Execution",
-        "table_label": "GPU execution",
+        "title": "Kernel Time and Profiling",
+        "parts": [("characterization", None),
+                  ("kernel_config", "Kernel Launch Configuration")],
+        "table_label": "Kernel execution",
         "groups": [(None, [
             ("dev_kernel_time", "Kernel Time"),
-            ("dev_hwc_gpu_active", "GPU Active (HW counters)"),
-            ("dev_hwc_achieved_occupancy", "Achieved Occupancy (run average)"),
-            ("dev_hwc_gpc_clock", "GPC Clock"),
         ])],
-        # Extrae GPU traces (no GPU counters): from the states of the GPU
-        # streams and the kernel table.
+        # Extrae GPU traces: from the states of the GPU streams and the
+        # kernel table.
         "extrae_groups": [(None, [
             ("dev_kernel_time", "Kernel Time"),
-            ("dev_transfer_time", "Transfer Time Outside Kernels"),
-            ("dev_gpu_busy", "GPU Busy (kernels or transfers)"),
             ("dev_kernel_launches", "Kernel Launches"),
             ("dev_kernel_mean", "Mean Kernel Duration"),
             ("dev_kernel_concurrency", "Kernel Concurrency (per GPU)"),
@@ -1194,25 +1198,33 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              "Kernel-Active Time with Two or More Streams Busy (%)"),
             ("dev_stream_max_concurrent",
              "Most Streams Running Kernels at Once"),
-        ]), ("Transfers between the Host and the GPUs", [
-            ("dev_transfer_busy_pct",
-             "Transfer Time Outside Kernels (% of GPU busy)"),
-            ("dev_h2d_transfers", "Host-to-Device Transfers"),
-            ("dev_h2d_volume", "Host-to-Device Volume"),
-            ("dev_h2d_mean_size", "Mean Host-to-Device Transfer Size"),
-            ("dev_h2d_small_pct", "Host-to-Device Transfers below 2 KB (%)"),
-            ("dev_d2h_transfers", "Device-to-Host Transfers"),
-            ("dev_d2h_volume", "Device-to-Host Volume"),
-            ("dev_d2h_mean_size", "Mean Device-to-Host Transfer Size"),
-            ("dev_d2h_small_pct", "Device-to-Host Transfers below 2 KB (%)"),
         ])],
     }),
-    ("kernel_config", {
-        "title": "Kernel Launch Configuration",
+    ("kernel_scaling", {
+        "title": "Kernel Scalability",
+        "ratio_label": "Kernel work (\u00d7 reference)",
+        "ratio_groups": [(None, [
+            ("dev_workload_ratio", "Workload Ratio"),
+            ("dev_kernel_time_ratio", "Kernel Time Ratio"),
+        ])],
+        "extrae_ratio_groups": [(None, [
+            ("dev_workload_ratio", "Workload Ratio"),
+            ("dev_kernel_time_ratio", "Kernel Time Ratio"),
+            ("dev_kernel_launches_ratio", "Kernel Launches Ratio"),
+            ("dev_kernel_mean_ratio", "Mean Kernel Duration Ratio"),
+        ])],
+        # Only with weak scaling: with a user-defined workload it is the
+        # Device (traditional) table of the Heterogeneous Model.
+        "scalability_label": "Scalability (%)",
+        "scalability_groups": [(None, [
+            ("dev_workload_ratio", "Workload Ratio"),
+            ("dev_comp_scale_unscaled",
+             "Device Computation Scalability (unscaled)"),
+        ])],
     }),
     # Extrae GPU traces: the work of each GPU (where the imbalance is).
     ("gpu_distribution", {
-        "title": "Work per GPU",
+        "title": "Kernel Distribution Across Devices",
         "table_label": "Work of the GPUs",
         "extrae_groups": [(None, [
             ("dev_processes_per_gpu", "Processes per GPU"),
@@ -1226,11 +1238,85 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              "Mean Kernel Duration, Longest / Shortest GPU (\u00d7)"),
         ])],
     }),
+    # Extrae: transfers between the Host and the GPUs; nsys2prv: the
+    # Device communication operations (memcpy, memset, NCCL kernels).
     ("device_comm", {
-        "title": "Where the Device Communication Time Goes",
+        "title": "Device Communication and Transfers",
+        "parts": [("transfers", None), ("device_comm", None)],
+        "table_label": "Transfers between the Host and the GPUs",
+        "extrae_groups": [(None, [
+            ("dev_gpu_busy", "GPU Busy (kernels or transfers)"),
+            ("dev_transfer_time", "Transfer Time Outside Kernels"),
+            ("dev_transfer_busy_pct",
+             "Transfer Time Outside Kernels (% of GPU busy)"),
+        ]), ("Host to Device", [
+            ("dev_h2d_transfers", "Host-to-Device Transfers"),
+            ("dev_h2d_volume", "Host-to-Device Volume"),
+            ("dev_h2d_mean_size", "Mean Host-to-Device Transfer Size"),
+            ("dev_h2d_small_pct", "Host-to-Device Transfers below 2 KB (%)"),
+        ]), ("Device to Host", [
+            ("dev_d2h_transfers", "Device-to-Host Transfers"),
+            ("dev_d2h_volume", "Device-to-Host Volume"),
+            ("dev_d2h_mean_size", "Mean Device-to-Host Transfer Size"),
+            ("dev_d2h_small_pct", "Device-to-Host Transfers below 2 KB (%)"),
+        ])],
+        # Two or more executions.
+        "extrae_ratio_rows": [
+            ("dev_transfer_time_ratio", "Transfer Time Ratio"),
+        ],
+    }),
+    # Extrae MPI + GPU traces: does the GPU wait while the Host is in MPI?
+    # (Orchestration evidence of the POP GPU assessments.)
+    ("host_mpi", {
+        "title": "GPU Orchestration",
+        "table_label": "GPU activity and Host MPI",
+        "extrae_groups": [(None, [
+            ("dev_no_kernel_in_mpi",
+             "No Kernel Running During Host MPI (% of Host MPI time)"),
+            ("dev_mpi_in_no_kernel",
+             "Host in MPI While No Kernel Runs (% of time without kernels)"),
+            ("dev_launches_per_mpi", "Kernel Launches per MPI Call"),
+            ("host_time_between_mpi",
+             "Mean Host Time Between MPI Calls (\u00b5s)"),
+        ])],
+    }),
+    ("host_calls", {
+        "title": "Host Runtime Activity",
+        "table_label": "Host time (%)",
+    }),
+    # ---- GPU hardware counters (nsys2prv) ----
+    ("hwc_average", {
+        "title": "Average Microarchitectural Resource Utilization",
+        "table_label": "Run averages",
+        "groups": [(None, [
+            ("dev_hwc_gpu_active", "GPU Active (HW counters)"),
+            ("dev_hwc_achieved_occupancy", "Achieved Occupancy (run average)"),
+            ("dev_hwc_gpc_clock", "GPC Clock"),
+        ])],
+    }),
+    ("workload", {
+        "title": "Algorithmic Operation Counts (Normalized)",
+        "ratio_label": "Work (\u00d7 reference)",
+        "ratio_groups": [(None, [
+            ("dev_workload_ratio", "Workload Ratio"),
+            ("dev_sm_issue_ratio", "SM Issue Activity Ratio"),
+            ("dev_tensor_ratio", "Tensor Core Activity Ratio"),
+            ("dev_dram_read_ratio", "DRAM Read Volume Ratio"),
+            ("dev_dram_write_ratio", "DRAM Write Volume Ratio"),
+        ])],
+        "scalability_label": "Scalability (%)",
+        "scalability_groups": [(None, [
+            ("dev_workload_ratio", "Workload Ratio"),
+            ("dev_sm_issue_work_scale", "SM Issue Activity Scalability"),
+            ("dev_tensor_work_scale", "Tensor Core Activity Scalability"),
+            ("dev_dram_read_scale", "DRAM Read Volume Scalability"),
+            ("dev_dram_write_scale", "DRAM Write Volume Scalability"),
+        ])],
     }),
     ("activity", {
-        "title": "Compute and Memory Intensity",
+        "title": "Microarchitectural Resource Utilization During Active "
+                 "Periods",
+        "parts": [("activity", None), ("sm", "SM Utilization Efficiency")],
         "table_label": "Activity of the GPU units (%)",
         "groups": [
             ("Compute: SM Issue Activity (% of cycles)", [
@@ -1257,64 +1343,21 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ]),
         ],
     }),
-    ("workload", {
-        "title": "Work Growth with the Workload",
-        "ratio_label": "Work (\u00d7 reference)",
-        "ratio_groups": [(None, [
-            ("dev_workload_ratio", "Workload Ratio"),
-            ("dev_kernel_time_ratio", "Kernel Time Ratio"),
-            ("dev_sm_issue_ratio", "SM Issue Activity Ratio"),
-            ("dev_tensor_ratio", "Tensor Core Activity Ratio"),
-            ("dev_dram_read_ratio", "DRAM Read Volume Ratio"),
-            ("dev_dram_write_ratio", "DRAM Write Volume Ratio"),
-        ])],
-        # Extrae GPU traces (no GPU counters).
-        "extrae_ratio_groups": [(None, [
-            ("dev_workload_ratio", "Workload Ratio"),
-            ("dev_kernel_time_ratio", "Kernel Time Ratio"),
-            ("dev_kernel_launches_ratio", "Kernel Launches Ratio"),
-            ("dev_kernel_mean_ratio", "Mean Kernel Duration Ratio"),
-            ("dev_transfer_time_ratio", "Transfer Time Ratio"),
-        ])],
-        "extrae_scalability_groups": [(None, [
-            ("dev_workload_ratio", "Workload Ratio"),
-            ("dev_comp_scale_unscaled",
-             "Device Computation Scalability (unscaled)"),
-        ])],
-        "scalability_label": "Scalability (%)",
-        "scalability_groups": [(None, [
-            ("dev_workload_ratio", "Workload Ratio"),
-            ("dev_comp_scale_unscaled",
-             "Device Computation Scalability (unscaled)"),
-            ("dev_sm_issue_work_scale", "SM Issue Activity Scalability"),
-            ("dev_tensor_work_scale", "Tensor Core Activity Scalability"),
-            ("dev_dram_read_scale", "DRAM Read Volume Scalability"),
-            ("dev_dram_write_scale", "DRAM Write Volume Scalability"),
-        ])],
-    }),
-    ("sm", {
-        "title": "SM Utilization Efficiency",
-    }),
-    ("host_calls", {
-        "title": "Where the Host Time Goes",
-        "table_label": "Host time (%)",
-    }),
-    # Extrae MPI + GPU traces: does the GPU wait while the Host is in MPI?
-    # (Orchestration evidence of the POP GPU assessments.)
-    ("host_mpi", {
-        "title": "GPU Activity During Host MPI",
-        "table_label": "GPU activity and Host MPI",
-        "extrae_groups": [(None, [
-            ("dev_no_kernel_in_mpi",
-             "No Kernel Running During Host MPI (% of Host MPI time)"),
-            ("dev_mpi_in_no_kernel",
-             "Host in MPI While No Kernel Runs (% of time without kernels)"),
-            ("dev_launches_per_mpi", "Kernel Launches per MPI Call"),
-            ("host_time_between_mpi",
-             "Mean Host Time Between MPI Calls (\u00b5s)"),
-        ])],
-    }),
 ])
+
+
+def _complementary_parts(name):
+    """[(body name, subtitle)] of a section of COMPLEMENTARY_SECTIONS."""
+
+    return COMPLEMENTARY_SECTIONS[name].get("parts") or [(name, None)]
+
+
+# Body name -> section that shows it (for the Metric Details links).
+COMPLEMENTARY_PART_SECTION = {
+    part: name
+    for name in COMPLEMENTARY_SECTIONS
+    for part, _subtitle in _complementary_parts(name)
+}
 
 GPU_ASSESSMENT_UNITS = {
     key: ("s" if key == "dev_kernel_time" else "%")
@@ -3343,37 +3386,46 @@ def _build_extrae_complementary_guidance_html():
             These metrics complement the Heterogeneous Model; they are not
             factors of it.
         </p>
+        <p>
+            First the times of the kernels, transfers and Host calls, then
+            (with GPU hardware counters) how the GPU units are used.
+        </p>
         <ol>
             <li>
-                <strong>GPU Usage Over the Execution</strong>: how much of
-                the execution the GPUs ran kernels or transfers, how many
-                kernels, how long, how many streams at once (on each GPU and
-                within each process), how the
-                kernel time splits by the duration of the kernels, and the
-                transfers between the Host and the GPUs in each direction.
+                <strong>Kernel Time and Profiling</strong>: how long and how
+                often the kernels run, how the kernel time splits by the
+                duration of the kernels, how many streams run kernels at
+                once, and the <strong>Kernel Launch Configuration</strong>
+                (the kernels with the most kernel time, their launches,
+                durations, grid and block sizes).
             </li>
             <li>
-                <strong>Kernel Launch Configuration</strong>: the kernels
-                with the most kernel time, how often and how long they run,
-                and their grid and block sizes.
+                <strong>Kernel Scalability</strong> (two or more
+                executions): kernel time, launches and mean kernel duration
+                compared with the reference, next to the Workload Ratio, and
+                the same per kernel, with the kernels that add the most
+                kernel time first.
             </li>
             <li>
-                <strong>Work Growth with the Workload</strong> (two or more
-                executions): the kernel time, launches, mean kernel duration
-                and transfer time compared with the reference, next to the
-                Workload Ratio, and the same per kernel, with the kernels
-                that add the most kernel time first.
+                <strong>Kernel Distribution Across Devices</strong>: the
+                kernel-active time, launches and mean kernel duration of
+                each GPU, and the processes that share it.
             </li>
             <li>
-                <strong>Where the Host Time Goes</strong>: the time of the
-                Host units in MPI calls, in each group of GPU library calls
-                and outside them, with the call breakdown.
+                <strong>Device Communication and Transfers</strong>: GPU
+                busy time, and the transfers between the Host and the GPUs
+                in each direction (number, volume, size).
             </li>
             <li>
-                <strong>GPU Activity During Host MPI</strong> (MPI
-                executions): whether the GPU streams of a process run
-                kernels while its Host is in MPI, and how many kernels the
-                Host launches between MPI calls.
+                <strong>GPU Orchestration</strong> (MPI executions): whether
+                the GPU streams of a process run kernels while its Host is in
+                MPI, and how many kernels the Host launches between MPI
+                calls.
+            </li>
+            <li>
+                <strong>Host Runtime Activity</strong>: the time of the Host
+                units in MPI calls, in each group of GPU library calls and
+                outside them, with the call breakdown.
             </li>
         </ol>
     """ + _build_metric_interaction_hint_html() + """
@@ -3399,41 +3451,48 @@ def _build_device_hwc_guidance_html():
 
         <ol>
             <li>
-                <strong>GPU Usage Over the Execution</strong>: how busy the
-                GPUs were and in what conditions (Kernel Time, GPU Active,
-                Achieved Occupancy, GPC Clock), the context of the next
-                tables.
+                <strong>Kernel Time and Profiling</strong>: the time the
+                GPUs run kernels.
             </li>
             <li>
-                <strong>Where the Device Communication Time Goes</strong>:
-                the operations of the Device communication (NCCL kernels by
+                <strong>Kernel Scalability</strong> (two or more
+                executions): the kernel time compared with the reference,
+                next to the Workload Ratio.
+            </li>
+            <li>
+                <strong>Device Communication and Transfers</strong>: the
+                operations of the Device communication (NCCL kernels by
                 name, memory copies and memset, kernels given with
                 <code>--comm-kernels</code>): operations per GPU, mean
                 duration and share of the GPU time.
             </li>
             <li>
-                <strong>Compute and Memory Intensity</strong>: the activity
-                of the SMs, Tensor Cores and DRAM relative to kernel time and
-                relative to GPU activity (selector: both or one
-                normalization).
+                <strong>Host Runtime Activity</strong>: the time of the Host
+                units outside CUDA calls and in each group of CUDA calls,
+                with the CUDA call breakdown.
             </li>
             <li>
-                <strong>Work Growth with the Workload</strong> (two or more
-                executions): the work compared with the reference, as
-                ratios (\u00d7) or as scalabilities (%), next to the
-                Workload Ratio.
+                <strong>Average Microarchitectural Resource
+                Utilization</strong>: run averages from the GPU counters
+                (GPU Active, Achieved Occupancy, GPC Clock).
             </li>
             <li>
+                <strong>Algorithmic Operation Counts (Normalized)</strong>
+                (two or more executions): the work measured by the counters
+                (SM issue, Tensor Core, DRAM volume) compared with the
+                reference, as ratios (\u00d7) or as scalabilities (%), next
+                to the Workload Ratio.
+            </li>
+            <li>
+                <strong>Microarchitectural Resource Utilization During Active
+                Periods</strong>: the activity of the SMs, Tensor Cores and
+                DRAM relative to kernel time and relative to GPU activity
+                (selector: both or one normalization), and the
                 <strong>SM Utilization Efficiency</strong>: SM Utilization =
                 SM Coverage \u00d7 SM Issue Efficiency, the only efficiency
                 of the view (higher is better), with the
                 <strong>Diagnostic path</strong> (click to show it) and, with
                 several executions, the SM Utilization Trends.
-            </li>
-            <li>
-                <strong>Where the Host Time Goes</strong>: the time of the
-                Host units outside CUDA calls and in each group of CUDA
-                calls, with the CUDA call breakdown.
             </li>
         </ol>
 
@@ -4604,6 +4663,10 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             cards["kernel_config"] = _build_kernel_config_plot_html(
                 metrics_result.get("kernel_launch_config") or [],
                 trace_list, trace_labels) + cards["kernel_config"]
+    multi = len(trace_list) > 1
+    gpu_usage = metrics_result.get("gpu_usage_factors") or {}
+
+    # 1. Kernel Time and Profiling.
     spec = COMPLEMENTARY_SECTIONS["characterization"]
     cards["characterization"] = card(
         "characterization",
@@ -4611,18 +4674,81 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         spec["table_label"])
     if extrae and cards["characterization"]:
         cards["characterization"] = (
-            _build_kernel_duration_bar_html(
-                metrics_result.get("gpu_usage_factors") or {}, trace_list,
-                trace_labels)
-            + _build_transfers_plot_html(
-                metrics_result.get("gpu_usage_factors") or {}, trace_list,
-                trace_labels)
+            _build_kernel_duration_bar_html(gpu_usage, trace_list,
+                                            trace_labels)
             + cards["characterization"])
 
+    # 2. Kernel Scalability (two or more executions).
+    def switchable(ratios, scalability):
+        if printable or not scalability:
+            return ratios
+        if not (ratios or scalability):
+            return ""
+        return ("<div class='cm-switchable' data-cm-mode='ratios'>"
+                + _cm_switch_html([("ratios", "Ratios"),
+                                   ("scalability", "Scalability")])
+                + ratios + scalability + "</div>")
+
+    spec = COMPLEMENTARY_SECTIONS["kernel_scaling"]
+    kernel_scaling = ""
+    if multi:
+        ratios = card("kernel-ratio",
+                      spec["extrae_ratio_groups" if extrae
+                           else "ratio_groups"],
+                      spec["ratio_label"], card_class="cm-view-ratios")
+        # Device Computation Scalability (unscaled): only with weak
+        # scaling (N/A with strong scaling); with a user-defined workload
+        # it is the Device (traditional) table of the Heterogeneous Model.
+        traditional = (metrics_result.get("device_factors") or {}).get(
+            TRADITIONAL_DEVICE_KEYS["dev_comp_scale"])
+        has_unscaled = not traditional and any(
+            _clean_value(_read_metric(
+                metrics_result.get("device_work_factors") or {},
+                "dev_comp_scale_unscaled", trace)) is not None
+            for trace in trace_list)
+        scalability = card(
+            "kernel-scalability", spec["scalability_groups"],
+            spec["scalability_label"],
+            card_class="cm-view-scalability") if has_unscaled else ""
+        # Without the Kernel Time Ratio the table only repeats the
+        # Workload Ratio.
+        if any(_clean_value(_read_metric(
+                metrics_result.get("work_ratio_factors") or {},
+                "dev_kernel_time_ratio", trace)) is not None
+               for trace in trace_list):
+            kernel_scaling = switchable(ratios, scalability)
+    if extrae and kernel_scaling:
+        kernel_scaling += _build_kernel_scaling_plot_html(
+            metrics_result.get("kernel_scaling") or [], trace_list,
+            trace_labels)
+        kernel_scaling += _build_kernel_scaling_html(
+            metrics_result.get("kernel_scaling") or [], trace_list,
+            trace_labels, printable=printable)
+    cards["kernel_scaling"] = kernel_scaling
+
+    # 4. Device Communication and Transfers.
     cards["device_comm"] = _build_device_comm_html(
         metrics_result.get("device_comm_breakdown") or [],
         trace_list, trace_labels)
+    cards["transfers"] = ""
+    if extrae:
+        spec = COMPLEMENTARY_SECTIONS["device_comm"]
+        groups = list(spec["extrae_groups"])
+        if multi:
+            groups.append(("Change with the executions",
+                           spec["extrae_ratio_rows"]))
+        transfers = card("transfers", groups, spec["table_label"])
+        if transfers:
+            transfers = _build_transfers_plot_html(
+                gpu_usage, trace_list, trace_labels) + transfers
+        cards["transfers"] = transfers
 
+    # 7. Average Microarchitectural Resource Utilization.
+    spec = COMPLEMENTARY_SECTIONS["hwc_average"]
+    cards["hwc_average"] = "" if extrae else card(
+        "hwc-average", spec["groups"], spec["table_label"])
+
+    # 9. Microarchitectural Resource Utilization During Active Periods.
     spec = COMPLEMENTARY_SECTIONS["activity"]
     activity = "" if extrae else card(
         "activity", spec["groups"], spec["table_label"])
@@ -4635,40 +4761,18 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             + activity + "</div>")
     cards["activity"] = activity
 
+    # 8. Algorithmic Operation Counts (Normalized): GPU counters.
     spec = COMPLEMENTARY_SECTIONS["workload"]
     workload = ""
-    prefix = "extrae_" if extrae else ""
-    if len(trace_list) > 1:
-        ratios = card("work-ratio", spec[prefix + "ratio_groups"],
+    if multi and not extrae:
+        ratios = card("work-ratio", spec["ratio_groups"],
                       spec["ratio_label"], card_class="cm-view-ratios")
-        # Extrae: the only scalability is the Device Computation
-        # Scalability (unscaled), N/A with strong scaling; without it the
-        # card would only repeat the workload row.
-        has_scalability = not extrae or any(
-            _clean_value(_read_metric(
-                metrics_result.get("device_work_factors") or {},
-                "dev_comp_scale_unscaled", trace)) is not None
-            for trace in trace_list)
-        if printable or not has_scalability:
-            workload = ratios
-        else:
-            scalability = card("work-scalability",
-                               spec[prefix + "scalability_groups"],
-                               spec["scalability_label"],
-                               card_class="cm-view-scalability")
-            if ratios or scalability:
-                workload = (
-                    "<div class='cm-switchable' data-cm-mode='ratios'>"
-                    + _cm_switch_html([("ratios", "Ratios"),
-                                       ("scalability", "Scalability")])
-                    + ratios + scalability + "</div>")
-    if extrae and workload:
-        workload += _build_kernel_scaling_plot_html(
-            metrics_result.get("kernel_scaling") or [], trace_list,
-            trace_labels)
-        workload += _build_kernel_scaling_html(
-            metrics_result.get("kernel_scaling") or [], trace_list,
-            trace_labels, printable=printable)
+        scalability = "" if printable else card(
+            "work-scalability", spec["scalability_groups"],
+            spec["scalability_label"], card_class="cm-view-scalability")
+        # Only the Workload Ratio row: no counters.
+        if ratios and _has_device_hwc_metrics(metrics_result, trace_list):
+            workload = switchable(ratios, scalability)
     cards["workload"] = workload
 
     if extrae:
@@ -4719,13 +4823,29 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     return cards, keys
 
 
+def _complementary_section_body(name, bodies):
+    """Body of a section of COMPLEMENTARY_SECTIONS: its parts with content,
+    each with its subtitle (h4) when it has one; "" without content."""
+
+    parts = []
+    for part, subtitle in _complementary_parts(name):
+        body = bodies.get(part)
+        if not body:
+            continue
+        if subtitle:
+            body = ("<h4 class='cm-part-heading'>{}</h4>".format(
+                html.escape(subtitle)) + body)
+        parts.append(body)
+    return "".join(parts)
+
+
 def _complementary_section_numbers(bodies):
     """{section name: number} of the sections with content, in the order of
     COMPLEMENTARY_SECTIONS."""
 
     numbers = OrderedDict()
     for name in COMPLEMENTARY_SECTIONS:
-        if bodies.get(name):
+        if _complementary_section_body(name, bodies):
             numbers[name] = len(numbers) + 1
     return numbers
 
@@ -4733,8 +4853,8 @@ def _complementary_section_numbers(bodies):
 def _complementary_sections_html(bodies, id_prefix="device-hwc"):
     """Sections of the Complementary Metrics view, in the order of
     COMPLEMENTARY_SECTIONS, each with a title that says what its table
-    shows; bodies = {name: html}, empty ones are left out. Each section has
-    the anchor <id_prefix>-cm-<name> (links of the Metric Details)."""
+    shows; bodies = {body name: html}, empty ones are left out. Each section
+    has the anchor <id_prefix>-cm-<name> (links of the Metric Details)."""
 
     parts = []
     for name in _complementary_section_numbers(bodies):
@@ -4744,7 +4864,7 @@ def _complementary_sections_html(bodies, id_prefix="device-hwc"):
             "<h3 class='gpu-assessment-heading'>{title}</h3>{body}</div>"
             .format(prefix=id_prefix, name=name,
                     title=html.escape(COMPLEMENTARY_SECTIONS[name]["title"]),
-                    body=bodies[name]))
+                    body=_complementary_section_body(name, bodies)))
     return "\n".join(parts)
 
 
@@ -4765,7 +4885,7 @@ COMPLEMENTARY_EVIDENCE = OrderedDict([
          "Outside CUDA Calls."),
     ]),
     ("dev_orches_eff", [
-        ("characterization",
+        ("hwc_average",
          "GPU Active: the share of the execution with the GPU busy."),
         ("host_calls",
          "a large share outside CUDA calls or in launch calls (the host "
@@ -4777,30 +4897,31 @@ COMPLEMENTARY_EVIDENCE = OrderedDict([
          "which operations take the communication time: the operations per "
          "GPU (do they grow as the application says?) and their mean "
          "duration (does each operation get slower, e.g. across nodes?)."),
-        ("sm",
-         "SM Coverage: NCCL kernels keep the GPU active on few SMs, so a "
-         "drop of SM Coverage with GPU Active near 100% points to "
-         "communication."),
+        ("activity",
+         "SM Coverage (SM Utilization Efficiency): NCCL kernels keep the "
+         "GPU active on few SMs, so a drop of SM Coverage with GPU Active "
+         "near 100% points to communication. DRAM bandwidth only as "
+         "context: it is device memory traffic, not interconnect "
+         "bandwidth."),
         ("host_calls",
          "the Host time in CUDA memory calls and the memory calls of the "
          "CUDA call breakdown; the transfer events in the trace."),
-        ("activity",
-         "DRAM bandwidth as context only: it is device memory traffic, not "
-         "interconnect bandwidth."),
     ]),
     ("dev_comp_scale", [
+        ("kernel_scaling",
+         "the Kernel Time Ratio next to the Workload Ratio."),
         ("workload",
          "whether the kernel time grows as the work measured by the counters "
          "(more work per unit of workload) or not (a different rate)."),
-        ("sm",
-         "how the kernels use the SMs, then the activity of the Tensor "
-         "Cores and DRAM."),
+        ("activity",
+         "how the kernels use the SMs (SM Utilization Efficiency), then the "
+         "activity of the Tensor Cores and DRAM."),
     ]),
 ])
 
 
 # The same for the view of Extrae GPU traces (no GPU counters): its own
-# sections and texts.
+# texts.
 COMPLEMENTARY_EVIDENCE_EXTRAE = OrderedDict([
     ("host_parallel_eff", [
         ("host_calls",
@@ -4814,22 +4935,23 @@ COMPLEMENTARY_EVIDENCE_EXTRAE = OrderedDict([
     ]),
     ("dev_orches_eff", [
         ("characterization",
-         "GPU Busy; short kernels (Mean Kernel Duration, kernel time by "
-         "duration) and the streams of each process: does the GPU get "
-         "enough work per launch?"),
-        ("kernel_config",
-         "the kernels with many short launches (Launches, Min\u2013Max)."),
-        ("host_calls",
-         "the Host time in launch calls (submission cost), synchronization "
-         "calls (the Host waits) and outside MPI and GPU calls (Host "
-         "computation)."),
+         "short kernels (Mean Kernel Duration, kernel time by duration), "
+         "the streams of each process and, in the Kernel Launch "
+         "Configuration, the kernels with many short launches (Launches, "
+         "Min\u2013Max): does the GPU get enough work per launch?"),
+        ("device_comm",
+         "GPU Busy (kernels or transfers)."),
         ("host_mpi",
          "whether the GPU waits while the Host is in MPI (Host MPI time "
          "lowers this factor, not the Device Communication Efficiency) and "
          "how many kernels are launched between MPI calls."),
+        ("host_calls",
+         "the Host time in launch calls (submission cost), synchronization "
+         "calls (the Host waits) and outside MPI and GPU calls (Host "
+         "computation)."),
     ]),
     ("dev_comm_eff", [
-        ("characterization",
+        ("device_comm",
          "Transfers between the Host and the GPUs: share of the GPU busy "
          "time, number and mean size in each direction."),
         ("host_calls",
@@ -4844,9 +4966,10 @@ COMPLEMENTARY_EVIDENCE_EXTRAE = OrderedDict([
          "share each GPU."),
     ]),
     ("dev_comp_scale", [
-        ("kernel_config",
-         "the launch configuration of each kernel in each execution."),
-        ("workload",
+        ("characterization",
+         "the launch configuration of each kernel in each execution "
+         "(Kernel Launch Configuration)."),
+        ("kernel_scaling",
          "kernel time, launches and mean kernel duration \u00d7 the "
          "reference, next to the Workload Ratio; Per-Kernel Scaling: the "
          "kernels that add the most kernel time."),
@@ -4879,6 +5002,8 @@ def _complementary_evidence(numbers, extrae=False):
             for name, text in items if name in numbers
         ]
         if shown:
+            # In the order of the view.
+            shown.sort(key=lambda item: numbers[item["section"]])
             evidence[key] = shown
     return evidence
 
@@ -5115,6 +5240,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
             color: #245887;
             padding: 4px 0;
         }}
+        .device-hwc-analysis .cm-part-heading,
         .device-hwc-analysis .scaling-factor-trends-header h4 {{
             margin: 12px 0 4px;
             font-size: 15px;

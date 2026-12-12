@@ -25,6 +25,25 @@
 
 ### New Features
 
+- Complementary Metrics for Extrae GPU traces too (merged from
+  `feature/extrae-complementary`): kernel launches and durations, kernel
+  time by duration, streams per process, Kernel Launch Configuration,
+  per-kernel scaling, work per GPU, transfers between the Host and the GPUs,
+  GPU activity during Host MPI and the Host time per runtime (MPI and GPU
+  calls), with new CSV files (`kernel_launch_config.csv`,
+  `kernel_scaling.csv`, `gpu_distribution.csv`, `gpu_usage_metrics.csv`).
+  The GPU hardware counter sections will follow when Extrae records them.
+- Complementary Metrics reorganised in the order of the analysis (meeting
+  with the POP team, SIESTA requirements addendum), the same for Extrae and
+  *nsys2prv* traces: first the times — Kernel Time and Profiling, Kernel
+  Scalability, Kernel Distribution Across Devices, Device Communication and
+  Transfers, GPU Orchestration, Host Runtime Activity — then the GPU
+  hardware counters — Average Microarchitectural Resource Utilization,
+  Algorithmic Operation Counts (Normalized), Microarchitectural Resource
+  Utilization During Active Periods (with the SM Utilization Efficiency).
+  The Device Computation Scalability (unscaled) row is no longer shown with
+  a user-defined workload (it is the Device (traditional) table of the
+  Heterogeneous Model). The CSV files are unchanged.
 - Heterogeneous Model with a user-defined workload: two Device tables,
   **Device (traditional)** (Device Computation Scalability with ratio 1,
   measured device time only, and the Device Global Efficiency with it) and

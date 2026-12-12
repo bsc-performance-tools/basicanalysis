@@ -3098,10 +3098,10 @@ workload correction, Device Global Efficiency also exceeds 100% (3614%); see
 .. figure:: images/report-cm-usage-intensity.png
    :width: 70%
    :align: center
-   :alt: GPU Usage Over the Execution and Compute and Memory Intensity tables for two vLLM executions
+   :alt: Kernel time, GPU counter averages and activity during active periods for two vLLM executions
 
-   Complementary Metrics: GPU Usage Over the Execution and Compute and
-   Memory Intensity.
+   Complementary Metrics (previous layout): kernel time and GPU counter
+   averages, and the activity of the GPU units during the active periods.
 
 .. _fig-report-cm-sm-utilization:
 
@@ -3164,12 +3164,13 @@ The workflow therefore leads to two hypotheses for T2: too few resident warps
 to hide latency, and intensive device-memory activity. Both should be
 investigated for the dominant kernels.
 
-The other two tables of the view complete the picture. **Work Growth with the
-Workload** (:numref:`fig-report-gpu-hardware-counters`) shows that every
+Two other sections of the view complete the picture. **Kernel Scalability**
+and **Algorithmic Operation Counts (Normalized)**
+(:numref:`fig-report-gpu-hardware-counters`) show that every
 measured quantity grows less than the workload (256×): the kernel time
 6.97×, SM Issue Activity 26.0×, DRAM read volume 7.12×, DRAM write volume
 28.1×, and Tensor Core Activity 98.9×, the quantity that grows most with the
-batch. **Where the Host Time Goes**
+batch. **Host Runtime Activity**
 (:numref:`fig-report-complementary-sm-host`) explains the orchestration
 loss of T1: 86.16% of the Host time is outside CUDA calls and 12.87% in
 kernel launches, so the Host does not submit work fast enough. In T2, 64.27%
@@ -3219,11 +3220,11 @@ three different bases, each answering a different question:
 In the report (see :ref:`complementary-metrics-view`), these indicators
 are shown in the sections of the Complementary Metrics view:
 
-* **Compute and Memory Intensity**: for each unit, in % of its cycles (SM Issue
-  Activity, Tensor Core Activity) or of the peak sustained DRAM bandwidth
-  (read, write), relative to kernel time and relative to GPU activity.
-* **Work Growth with the Workload**: the **work ratios**
-  :math:`I / I_{ref}` (and :math:`G / G_{ref}` for the kernel time), shown
+* **Average Microarchitectural Resource Utilization**: GPU Active, Achieved
+  Occupancy and GPC Clock (run averages).
+* **Algorithmic Operation Counts (Normalized)**: the **work ratios**
+  :math:`I / I_{ref}` (the kernel time ratio :math:`G / G_{ref}` is in
+  **Kernel Scalability**), shown
   as 26.0×, next to the **Workload Ratio** :math:`W / W_{ref}` (the
   workload ratio, the device ratio with weak scaling, or 1 with strong
   scaling), or, in the other view, the scalabilities. They carry the same
@@ -3231,8 +3232,11 @@ are shown in the sections of the Complementary Metrics view:
   counters, the ratio is the ratio of the bytes; for the compute counters,
   of the time with the unit active. The ratios are valid only when all the
   executions ran on the same GPU model.
-* **GPU Usage Over the Execution**: Kernel Time, GPU
-  Active, Achieved Occupancy and GPC Clock.
+* **Microarchitectural Resource Utilization During Active Periods**: for
+  each unit, in % of its cycles (SM Issue Activity, Tensor Core Activity) or
+  of the peak sustained DRAM bandwidth (read, write), relative to kernel
+  time and relative to GPU activity, followed by the SM Utilization
+  Efficiency.
 
 The CSV files and the standard output keep the three groups by base
 (scalabilities, percentages over kernel time, averages while the GPU is
