@@ -371,22 +371,22 @@ shown only for *nsys2prv* traces with GPU metrics.
 .. figure:: images/report-gpu-hardware-counters.png
    :width: 70%
    :align: center
-   :alt: BasicAnalysis Complementary Metrics view: GPU usage, compute and memory intensity, work growth
+   :alt: BasicAnalysis Complementary Metrics view: Kernel Time and Profiling with the Kernel Launch Configuration
 
    Complementary Metrics (vLLM Llama-3.1-Minitron-4B Width, batch size 1
-   and 256, ``--workload 1,256``), previous layout: kernel time and GPU
-   counters averages, activity during active periods, and operation counts.
+   and 256, ``--workload 1,256``, *nsys2prv* traces): Kernel Time and
+   Profiling, with the kernel time by duration and the Kernel Launch
+   Configuration.
 
 .. _fig-report-complementary-sm-host:
 
 .. figure:: images/report-complementary-sm-host.png
    :width: 70%
    :align: center
-   :alt: BasicAnalysis Complementary Metrics view: SM utilization and Host time
+   :alt: BasicAnalysis Complementary Metrics view: Host Runtime Activity
 
-   Complementary Metrics (same executions), previous layout: SM Utilization
-   Efficiency with its trend, and the Host time split with the CUDA call
-   breakdown (collapsed).
+   Complementary Metrics (same executions): Host Runtime Activity, the Host
+   time split with the CUDA call breakdown (collapsed).
 
 The view, shown in :numref:`fig-report-gpu-hardware-counters` and
 :numref:`fig-report-complementary-sm-host`, includes:
@@ -491,10 +491,29 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters` and
    and relative to GPU activity (integral / GR Active integral), in % of its
    cycles (compute: SM Issue Activity, Tensor Core
    Activity) or of the peak sustained DRAM bandwidth (memory: DRAM Read and
-   Write Bandwidth). A selector shows both normalizations (default) or only
-   one. The row of SM Issue Activity relative to GPU activity is SM
-   Utilization. DRAM values above 100% can come from copy-engine transfers
-   outside compute activity.
+   Write Bandwidth). The counters are sampled for the whole GPU, so they
+   also count the communication kernels (NCCL, ``--comm-kernels``), which
+   are not in the kernel time: read the values relative to kernel time when
+   the Communication Time Outside Compute Kernels (section 4) is small. A
+   third row, **during compute kernels only (estimate)**, keeps only the
+   counter samples (100 µs by default) in which compute kernels take at
+   least 95% of the kernel-busy time, and divides each counter by GR Active
+   in those samples. The row *Compute kernel time in samples without
+   communication kernels* gives the share of the compute kernel time the
+   estimate is based on. The estimate is Non-Avail when that share is below
+   10%, or when GR Active and the kernel-busy time of the samples differ by
+   more than 10 points on average (counters and kernel events out of step).
+   Without communication kernels it equals the value relative to GPU
+   activity. Example, ring on 4 GPUs (57% of the GPU time in compute
+   kernels, 40% in NCCL kernels only): SM Issue Activity 13.5% relative to
+   kernel time, 7.8% relative to GPU activity, 14.2% during compute kernels
+   only (41% of the compute kernel time); Tensor Core Activity 55.3%, 32.2%
+   and 66.8%. On 16 GPUs only 1.6% of the compute kernel time is in samples
+   without NCCL kernels, so there is no estimate. A selector shows all the
+   normalizations (default), only kernel time (with the estimate) or only
+   GPU activity. The row of SM Issue Activity relative to GPU activity is
+   SM Utilization. DRAM values above 100% can come from copy-engine
+   transfers outside compute activity.
    Below, the **SM Utilization Efficiency**: SM Utilization, the degree to which the
    SMs issue instructions while the GPU is active (not a fraction of the peak instruction
    throughput), and its factors **SM Coverage** (are the available SMs given

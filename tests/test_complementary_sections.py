@@ -176,3 +176,51 @@ class Nsys2prvKernelProfileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ComputeOnlyCountersTests(unittest.TestCase):
+    """Estimate of the GPU counters during the compute kernels only."""
+
+    def test_samples_without_communication_kernels(self):
+        from nsys2prvmetrics import compute_only_counters
+        # Samples of 100 us: [0,100) compute only, [100,200) NCCL only,
+        # [200,300) half compute half NCCL (not kept).
+        samples = {"THREAD 1.1.3": [
+            (0.0, {"gr_active": 100.0, "sm_issue": 20.0}),
+            (100.0, {"gr_active": 100.0, "sm_issue": 2.0}),
+            (200.0, {"gr_active": 100.0, "sm_issue": 11.0}),
+            (300.0, {"gr_active": 0.0, "sm_issue": 0.0}),
+        ]}
+        raw = compute_only_counters(
+            samples, {"THREAD 1.1.3": "node0:D0"},
+            [("node0:D0", 0.0, 100.0), ("node0:D0", 200.0, 250.0)],
+            [("node0:D0", 100.0, 200.0), ("node0:D0", 250.0, 300.0)])
+        self.assertEqual(raw["hwc_compute_only_time"], 100.0)
+        self.assertEqual(raw["hwc_compute_kernel_time"], 150.0)
+        self.assertEqual(raw["hwc_compute_only_sm_issue_int"], 20.0 * 100e3)
+        self.assertEqual(raw["hwc_compute_only_gr_active_int"], 100.0 * 100e3)
+        self.assertAlmostEqual(raw["hwc_busy_gr_gap"], 0.0)
+
+    def test_factors_and_guards(self):
+        from collections import OrderedDict
+        import gpuassessment
+        raw = {"hwc_compute_only_time": {"t": 100.0},
+               "hwc_compute_kernel_time": {"t": 150.0},
+               "hwc_busy_gr_gap": {"t": 0.5},
+               "hwc_compute_only_gr_active_int": {"t": 1.0e7},
+               "hwc_compute_only_sm_issue_int": {"t": 2.0e6}}
+        factors = gpuassessment.create_kernel_pct_factors(raw, ["t"])
+        self.assertAlmostEqual(factors["dev_compute_only_coverage"]["t"],
+                               100.0 * 100 / 150)
+        self.assertAlmostEqual(factors["dev_sm_issue_compute_pct"]["t"], 20.0)
+        # Counters out of step with the kernels: no estimate.
+        raw["hwc_busy_gr_gap"] = {"t": 25.0}
+        factors = gpuassessment.create_kernel_pct_factors(raw, ["t"])
+        self.assertEqual(factors["dev_sm_issue_compute_pct"]["t"], "Non-Avail")
+        # Too little compute time in samples without communication kernels.
+        raw["hwc_busy_gr_gap"] = {"t": 0.5}
+        raw["hwc_compute_only_time"] = {"t": 5.0}
+        factors = gpuassessment.create_kernel_pct_factors(raw, ["t"])
+        self.assertEqual(factors["dev_sm_issue_compute_pct"]["t"], "Non-Avail")
+        self.assertAlmostEqual(factors["dev_compute_only_coverage"]["t"],
+                               100.0 * 5 / 150)

@@ -230,6 +230,11 @@ mod_kernel_pct_doc = OrderedDict([
     ('dev_dram_read_kernel_pct', 'DRAM Read Bandwidth relative to Kernel Time'),
     ('dev_dram_write_kernel_pct', 'DRAM Write Bandwidth relative to Kernel Time'),
     ('dev_sm_issue_kernel_pct', 'SM Issue Activity relative to Kernel Time'),
+    ('dev_tensor_compute_pct', 'Tensor Core Activity during Compute Kernels Only (estimate)'),
+    ('dev_dram_read_compute_pct', 'DRAM Read Bandwidth during Compute Kernels Only (estimate)'),
+    ('dev_dram_write_compute_pct', 'DRAM Write Bandwidth during Compute Kernels Only (estimate)'),
+    ('dev_sm_issue_compute_pct', 'SM Issue Activity during Compute Kernels Only (estimate)'),
+    ('dev_compute_only_coverage', 'Compute Kernel Time in Samples without Communication Kernels'),
 ])
 
 KERNEL_PCT_INTEGRALS = OrderedDict([
@@ -238,6 +243,21 @@ KERNEL_PCT_INTEGRALS = OrderedDict([
     ('dev_dram_write_kernel_pct', 'hwc_dram_write_unweighted_int'),
     ('dev_sm_issue_kernel_pct', 'hwc_sm_issue_int'),
 ])
+
+# Estimate during the compute kernels only: integral in the counter samples
+# without communication kernels, relative to GR Active in those samples.
+COMPUTE_PCT_INTEGRALS = OrderedDict([
+    ('dev_tensor_compute_pct', 'hwc_compute_only_tensor_active_int'),
+    ('dev_dram_read_compute_pct', 'hwc_compute_only_dram_read_unweighted_int'),
+    ('dev_dram_write_compute_pct', 'hwc_compute_only_dram_write_unweighted_int'),
+    ('dev_sm_issue_compute_pct', 'hwc_compute_only_sm_issue_int'),
+])
+# The estimate is shown when the samples without communication kernels hold
+# at least this share of the compute kernel time (%) and GR Active agrees
+# with the kernel-busy time of the samples (mean difference, points): with
+# counters and kernel events out of step the estimate is not reliable.
+COMPUTE_PCT_MIN_COVERAGE = 10.0
+COMPUTE_PCT_MAX_GR_GAP = 10.0
 
 UNAVAILABLE = ('Non-Avail', 'NaN', 'N/A', None)
 
@@ -517,7 +537,32 @@ def create_kernel_pct_factors(raw_data, trace_list):
             factors[key][trace] = (
                 integral / (kernel_time * NS_PER_US)
                 if kernel_time > 0 else 'NaN')
+    for trace in trace_list:
+        _compute_only_factors(factors, raw_data, trace)
     return factors
+
+
+def _compute_only_factors(factors, raw_data, trace):
+    """Estimate of the counters during the compute kernels only
+    (COMPUTE_PCT_INTEGRALS), with the share of the compute kernel time it is
+    based on. Non-Avail when that share is below COMPUTE_PCT_MIN_COVERAGE or
+    GR Active differs from the kernel-busy time by more than
+    COMPUTE_PCT_MAX_GR_GAP points on average."""
+    pure_time = _number(_raw(raw_data, 'hwc_compute_only_time', trace))
+    compute_time = _number(_raw(raw_data, 'hwc_compute_kernel_time', trace))
+    gap = _number(_raw(raw_data, 'hwc_busy_gr_gap', trace))
+    gr = _number(_raw(raw_data, 'hwc_compute_only_gr_active_int', trace))
+    if pure_time is None or not compute_time:
+        return
+    coverage = 100.0 * pure_time / compute_time
+    factors['dev_compute_only_coverage'][trace] = coverage
+    if (coverage < COMPUTE_PCT_MIN_COVERAGE or gap is None
+            or gap > COMPUTE_PCT_MAX_GR_GAP or not gr):
+        return
+    for key, integral_key in COMPUTE_PCT_INTEGRALS.items():
+        integral = _number(_raw(raw_data, integral_key, trace))
+        if integral is not None:
+            factors[key][trace] = 100.0 * integral / gr
 
 
 def create_host_calls_factors(raw_data, trace_list):

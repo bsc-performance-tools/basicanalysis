@@ -3100,8 +3100,9 @@ workload correction, Device Global Efficiency also exceeds 100% (3614%); see
    :align: center
    :alt: Kernel time, GPU counter averages and activity during active periods for two vLLM executions
 
-   Complementary Metrics (previous layout): kernel time and GPU counter
-   averages, and the activity of the GPU units during the active periods.
+   Complementary Metrics: Average Microarchitectural Resource Utilization
+   and the activity of the GPU units during the active periods (relative to
+   kernel time, relative to GPU activity, and during compute kernels only).
 
 .. _fig-report-cm-sm-utilization:
 
@@ -3112,9 +3113,12 @@ workload correction, Device Global Efficiency also exceeds 100% (3614%); see
 
    Complementary Metrics: SM Utilization Efficiency.
 
-:numref:`fig-report-cm-usage-intensity` shows the first two tables of the
-Complementary Metrics view. As a consistency check, GPU Active (60.08% and
-99.74%) is close to the kernel time over the elapsed time (1.759 s of
+:numref:`fig-report-cm-usage-intensity` shows the run averages and the
+activity of the GPU units of the Complementary Metrics view. There are no
+communication kernels, so the estimates during compute kernels only are
+based on all the compute kernel time (100%) and equal the values relative to
+GPU activity. As a consistency check, GPU Active (60.08% and
+99.74%) is close to the GPU Busy time over the elapsed time (1.759 s of
 3.146 s, 55.9%, in T1) and moves in the same direction as Device
 Orchestration Efficiency, although the two metrics are measured differently.
 

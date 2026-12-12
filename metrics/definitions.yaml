@@ -3524,6 +3524,7 @@ metrics:
         Approximates average activity during kernels if activity outside kernels
         is negligible. Low values are expected without Tensor Core operations; high
         activity does not guarantee throughput.
+        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Outside Compute Kernels the value is too high; then see the estimate during compute kernels only.
       low: >-
         Low Tensor Core pipeline activity relative to kernel time.
       high: >-
@@ -3624,6 +3625,8 @@ metrics:
         Approximates average kernel bandwidth if traffic outside kernels is negligible.
         Workload dependent; high values do not establish saturation and low values
         do not exclude memory latency.
+        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Outside Compute Kernels the value is too high; then see the estimate during compute kernels only.
+        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Outside Compute Kernels the value is too high; then see the estimate during compute kernels only.
       low: >-
         Low DRAM write traffic intensity relative to kernel time.
       high: >-
@@ -3670,6 +3673,7 @@ metrics:
         Approximates average activity during kernels if activity outside kernels
         is negligible. Low values may reflect limited SM coverage, few eligible
         warps or stalls; high activity does not guarantee throughput.
+        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Outside Compute Kernels the value is too high; then see the estimate during compute kernels only.
       low: >-
         Low SM instruction-issue activity relative to kernel time.
       high: >-
@@ -3684,6 +3688,185 @@ metrics:
       - Compare with Achieved Occupancy for latency-hiding limitations.
       - Use Nsight Compute for eligible warps, instruction mix, stalls and execution
         resources.
+    children: []
+  dev_sm_issue_compute_pct:
+    name: SM Issue Activity during Compute Kernels Only (estimate)
+    short_name: SM issue during compute kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Estimate of the average SM instruction-issue activity while the GPUs run compute kernels only,
+      from the counter samples without communication kernels.
+    formula:
+      text: SM issue during compute kernels = I_Issue,C / I_GR,C
+      latex: \mathrm{Issue}_{C} = \frac{I_{Issue,C}}{I_{GR,C}}
+      variables:
+        I_Issue,C: >-
+          Integral of SM Issue over the counter samples (100 us by default) in which
+          compute kernels take at least 95% of the kernel-busy time, summed across devices.
+        I_GR,C: >-
+          Integral of GR Active over the same samples.
+    interpretation:
+      reading: >-
+        The counters are sampled for the whole GPU, so they also count the
+        communication kernels (NCCL, kernels given with --comm-kernels). Keeping
+        only the samples without communication kernels gives the activity of the
+        compute kernels. It is an estimate: it covers only the share of the compute
+        kernel time given by the Compute Kernel Time in Samples without Communication
+        Kernels, and kernels shorter than a sample share it with idle time. Non-Avail
+        when that share is below 10% or when GR Active and the kernel-busy time of
+        the samples differ by more than 10 points on average (counters and kernel
+        events out of step).
+      low: >-
+        Low SM instruction-issue activity during compute kernels.
+      high: >-
+        High SM instruction-issue activity during compute kernels.
+    next_steps:
+      - Compare with the value relative to kernel time and relative to GPU activity.
+      - Check the share of compute kernel time the estimate is based on.
+    children: []
+  dev_tensor_compute_pct:
+    name: Tensor Core Activity during Compute Kernels Only (estimate)
+    short_name: Tensor activity during compute kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Estimate of the average Tensor Core activity while the GPUs run compute kernels only,
+      from the counter samples without communication kernels.
+    formula:
+      text: Tensor activity during compute kernels = I_Tensor,C / I_GR,C
+      latex: \mathrm{Tensor}_{C} = \frac{I_{Tensor,C}}{I_{GR,C}}
+      variables:
+        I_Tensor,C: >-
+          Integral of Tensor Active over the counter samples (100 us by default) in which
+          compute kernels take at least 95% of the kernel-busy time, summed across devices.
+        I_GR,C: >-
+          Integral of GR Active over the same samples.
+    interpretation:
+      reading: >-
+        The counters are sampled for the whole GPU, so they also count the
+        communication kernels (NCCL, kernels given with --comm-kernels). Keeping
+        only the samples without communication kernels gives the activity of the
+        compute kernels. It is an estimate: it covers only the share of the compute
+        kernel time given by the Compute Kernel Time in Samples without Communication
+        Kernels, and kernels shorter than a sample share it with idle time. Non-Avail
+        when that share is below 10% or when GR Active and the kernel-busy time of
+        the samples differ by more than 10 points on average (counters and kernel
+        events out of step).
+      low: >-
+        Low Tensor Core activity during compute kernels.
+      high: >-
+        High Tensor Core activity during compute kernels.
+    next_steps:
+      - Compare with the value relative to kernel time and relative to GPU activity.
+      - Check the share of compute kernel time the estimate is based on.
+    children: []
+  dev_dram_read_compute_pct:
+    name: DRAM Read Bandwidth during Compute Kernels Only (estimate)
+    short_name: DRAM read during compute kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Estimate of the average DRAM read bandwidth (% of peak) while the GPUs run compute kernels only,
+      from the counter samples without communication kernels.
+    formula:
+      text: DRAM read during compute kernels = I_DRAMRead,C / I_GR,C
+      latex: \mathrm{DRAMRead}_{C} = \frac{I_{DRAMRead,C}}{I_{GR,C}}
+      variables:
+        I_DRAMRead,C: >-
+          Integral of DRAM Read Bandwidth over the counter samples (100 us by default) in which
+          compute kernels take at least 95% of the kernel-busy time, summed across devices.
+        I_GR,C: >-
+          Integral of GR Active over the same samples.
+    interpretation:
+      reading: >-
+        The counters are sampled for the whole GPU, so they also count the
+        communication kernels (NCCL, kernels given with --comm-kernels). Keeping
+        only the samples without communication kernels gives the activity of the
+        compute kernels. It is an estimate: it covers only the share of the compute
+        kernel time given by the Compute Kernel Time in Samples without Communication
+        Kernels, and kernels shorter than a sample share it with idle time. Non-Avail
+        when that share is below 10% or when GR Active and the kernel-busy time of
+        the samples differ by more than 10 points on average (counters and kernel
+        events out of step).
+      low: >-
+        Low DRAM read bandwidth (% of peak) during compute kernels.
+      high: >-
+        High DRAM read bandwidth (% of peak) during compute kernels.
+    next_steps:
+      - Compare with the value relative to kernel time and relative to GPU activity.
+      - Check the share of compute kernel time the estimate is based on.
+    children: []
+  dev_dram_write_compute_pct:
+    name: DRAM Write Bandwidth during Compute Kernels Only (estimate)
+    short_name: DRAM write during compute kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Estimate of the average DRAM write bandwidth (% of peak) while the GPUs run compute kernels only,
+      from the counter samples without communication kernels.
+    formula:
+      text: DRAM write during compute kernels = I_DRAMWrite,C / I_GR,C
+      latex: \mathrm{DRAMWrite}_{C} = \frac{I_{DRAMWrite,C}}{I_{GR,C}}
+      variables:
+        I_DRAMWrite,C: >-
+          Integral of DRAM Write Bandwidth over the counter samples (100 us by default) in which
+          compute kernels take at least 95% of the kernel-busy time, summed across devices.
+        I_GR,C: >-
+          Integral of GR Active over the same samples.
+    interpretation:
+      reading: >-
+        The counters are sampled for the whole GPU, so they also count the
+        communication kernels (NCCL, kernels given with --comm-kernels). Keeping
+        only the samples without communication kernels gives the activity of the
+        compute kernels. It is an estimate: it covers only the share of the compute
+        kernel time given by the Compute Kernel Time in Samples without Communication
+        Kernels, and kernels shorter than a sample share it with idle time. Non-Avail
+        when that share is below 10% or when GR Active and the kernel-busy time of
+        the samples differ by more than 10 points on average (counters and kernel
+        events out of step).
+      low: >-
+        Low DRAM write bandwidth (% of peak) during compute kernels.
+      high: >-
+        High DRAM write bandwidth (% of peak) during compute kernels.
+    next_steps:
+      - Compare with the value relative to kernel time and relative to GPU activity.
+      - Check the share of compute kernel time the estimate is based on.
+    children: []
+  dev_compute_only_coverage:
+    name: Compute Kernel Time in Samples without Communication Kernels
+    short_name: Basis of the compute-only estimate
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the compute kernel time that falls in counter samples where compute
+      kernels take at least 95% of the kernel-busy time: the basis of the estimates
+      during compute kernels only.
+    formula:
+      text: Coverage = C_pure / C
+      latex: \mathrm{Coverage} = \frac{C_{pure}}{C}
+      variables:
+        C_pure: >-
+          Compute kernel time in the samples without communication kernels, summed
+          across devices.
+        C: >-
+          Compute kernel time in all the counter samples, summed across devices.
+    interpretation:
+      reading: >-
+        Close to 100% when there are no communication kernels; low when compute and
+        communication kernels alternate within each sample. Below 10% the estimates
+        are not shown.
+      low: >-
+        Few compute kernels run in samples without communication kernels.
+      high: >-
+        Most compute kernels run in samples without communication kernels.
+    next_steps:
+      - With a low value, read the values relative to kernel time with care.
     children: []
     sources:
       - basicanalysis_gpu_assessment

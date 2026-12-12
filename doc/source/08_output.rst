@@ -145,7 +145,9 @@ also writes ``device_hwc_metrics.csv`` with the GPU hardware counter metrics
 (percentages, and the GPC clock in MHz) and adds the integrals of the
 counters to ``rawdata.csv``, and ``device_kernel_time_metrics.csv`` with the
 averages of the counters during the kernels (Percentages over Kernel Time, in
-%). GPU traces also give ``device_work_metrics.csv`` (Scaling Work: kernel
+%), the estimates during compute kernels only and the share of the compute
+kernel time they are based on (the integrals of these samples are in
+``rawdata.csv``). GPU traces also give ``device_work_metrics.csv`` (Scaling Work: kernel
 time in seconds and the work scalabilities in %), and
 *nsys2prv* traces ``host_cuda_calls.csv`` (Host time split in %), with the
 time of each group of CUDA calls in ``rawdata.csv``, and

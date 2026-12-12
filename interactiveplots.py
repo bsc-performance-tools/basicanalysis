@@ -1331,22 +1331,31 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
                  "kernel"),
                 ("dev_hwc_sm_utilization",
                  "Relative to GPU activity (= SM Utilization)", "gpu"),
+                ("dev_sm_issue_compute_pct", "During compute kernels only (estimate)", "compute"),
             ]),
             ("Compute: Tensor Core Activity (% of cycles)", [
                 ("dev_tensor_kernel_pct", "Relative to kernel time",
                  "kernel"),
                 ("dev_hwc_tensor_activity", "Relative to GPU activity",
                  "gpu"),
+                ("dev_tensor_compute_pct", "During compute kernels only (estimate)", "compute"),
             ]),
             ("Memory: DRAM Read Bandwidth (% of peak sustained rate)", [
                 ("dev_dram_read_kernel_pct", "Relative to kernel time",
                  "kernel"),
                 ("dev_hwc_dram_read", "Relative to GPU activity", "gpu"),
+                ("dev_dram_read_compute_pct", "During compute kernels only (estimate)", "compute"),
             ]),
             ("Memory: DRAM Write Bandwidth (% of peak sustained rate)", [
                 ("dev_dram_write_kernel_pct", "Relative to kernel time",
                  "kernel"),
                 ("dev_hwc_dram_write", "Relative to GPU activity", "gpu"),
+                ("dev_dram_write_compute_pct", "During compute kernels only (estimate)", "compute"),
+            ]),
+            ("Basis of the estimate during compute kernels only", [
+                ("dev_compute_only_coverage",
+                 "Compute kernel time in samples without communication "
+                 "kernels", "compute"),
             ]),
         ],
     }),
@@ -3288,9 +3297,18 @@ def _build_device_hwc_scope_note_html(printable=False):
                 <strong>GPU counters</strong>: sampled by Nsight Systems for
                 the whole GPU (every 100&nbsp;&micro;s by default) and
                 integrated over the execution. <em>Relative to kernel
-                time</em> divides the integral by the kernel time;
-                <em>relative to GPU activity</em> divides it by the GR Active
-                integral, so idle periods do not count. They are
+                time</em> divides the integral by the compute kernel time;
+                the counters also count the communication kernels (NCCL,
+                <code>--comm-kernels</code>), so read it when the
+                Communication Time Outside Compute Kernels (Device
+                Communication and Transfers) is small.
+                <em>Relative to GPU activity</em> divides it by the GR Active
+                integral, so idle periods do not count.
+                <em>During compute kernels only (estimate)</em> uses only the
+                counter samples without communication kernels; the
+                <em>basis</em> row gives the share of the compute kernel time
+                in those samples (Non-Avail below 10%, or when the counters
+                and the kernel events are out of step). They are
                 execution-level values, not per kernel. With several GPUs,
                 the counters of all devices are added (not yet validated
                 with multi-GPU traces).
@@ -5300,6 +5318,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         }}
         .device-hwc-analysis [data-cm-mode="kernel"] tr.cm-norm-gpu,
         .device-hwc-analysis [data-cm-mode="gpu"] tr.cm-norm-kernel,
+        .device-hwc-analysis [data-cm-mode="gpu"] tr.cm-norm-compute,
         .device-hwc-analysis [data-cm-mode="ratios"] .cm-view-scalability,
         .device-hwc-analysis [data-cm-mode="scalability"] .cm-view-ratios {{
             display: none;

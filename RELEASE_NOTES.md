@@ -25,6 +25,18 @@
 
 ### New Features
 
+- Complementary Metrics > Microarchitectural Resource Utilization During
+  Active Periods (*nsys2prv* traces with GPU metrics): new row **during
+  compute kernels only (estimate)** for SM Issue, Tensor Core and DRAM read
+  and write activity, from the counter samples without communication
+  kernels (NCCL, `--comm-kernels`), with the share of the compute kernel
+  time it is based on. Non-Avail below 10% or when the counters and the
+  kernel events are out of step. The rows relative to kernel time now say
+  that the counters also count the communication kernels.
+  `device_kernel_time_metrics.csv` has the new rows. Checked on ring (4
+  GPUs: SM issue 14.2% during compute kernels vs 13.5% relative to kernel
+  time and 7.8% relative to GPU activity; 16 GPUs: Non-Avail, 1.6%) and
+  vLLM (no communication kernels: equal to relative to GPU activity).
 - Complementary Metrics for *nsys2prv* traces: the kernel profile of the
   Extrae view — kernel launches, mean kernel duration, kernel concurrency,
   kernel time by duration, streams per process, Kernel Launch Configuration
