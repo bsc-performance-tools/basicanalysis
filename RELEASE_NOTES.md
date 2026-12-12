@@ -25,6 +25,18 @@
 
 ### New Features
 
+- Complementary Metrics for *nsys2prv* traces: the kernel profile of the
+  Extrae view — kernel launches, mean kernel duration, kernel concurrency,
+  kernel time by duration, streams per process, Kernel Launch Configuration
+  (launches, mean, minimum and maximum duration; no grid and block sizes
+  yet), Kernel Scalability with the Per-Kernel Scaling, and Kernel
+  Distribution Across Devices — with `kernel_launch_config.csv`,
+  `kernel_scaling.csv` and `gpu_distribution.csv`. The kernel executions are
+  read from the kernel events of the GPU streams in the `.prv`, pairing each
+  start with the next end of its stream (the records are not always in time
+  order and kernels of a stream can overlap; a Paraver timeline of the
+  kernel value cuts them). Checked on vLLM (111,830 kernels = Host launch
+  calls; kernel time = the sum of the durations in the trace) and ring.
 - Complementary Metrics > Device Communication and Transfers, for Extrae
   and *nsys2prv* traces: the Communication Time Outside Compute Kernels
   (D = busy time - compute kernel time, the time behind the Device

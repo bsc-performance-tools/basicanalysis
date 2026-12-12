@@ -441,8 +441,8 @@ class ExtraeGpuTest(unittest.TestCase):
                 dict(bodies, hwc_average='x')))
         self.assertEqual(
             [item['section'] for item in evidence['dev_orches_eff']],
-            ['host_calls', 'hwc_average'])
-        self.assertIn('GPU Active', evidence['dev_orches_eff'][1]['text'])
+            ['characterization', 'host_calls', 'hwc_average'])
+        self.assertIn('GPU Active', evidence['dev_orches_eff'][2]['text'])
 
 
     def test_kernel_duration_bar(self):

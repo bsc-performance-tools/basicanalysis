@@ -16,7 +16,7 @@ import reportdata
 from report import build_analysis_context, build_report_model
 import html_to_pdf
 import os
-from tracemetadata import is_host_gpu_mode
+from tracemetadata import is_host_gpu_mode, is_nsys2prv_mode
 from simulatedtraces import (clear_simulated_metrics,
                              find_inconsistent_simulations,
                              inconsistent_simulation_warnings)
@@ -193,6 +193,9 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
                 raw_data, trace_list),
             "mpi_gpu_states": gpuassessment.create_mpi_gpu_states(
                 raw_data, trace_list),
+            # Complementary Metrics: nsys2prv or Extrae view.
+            "nsys2prv": any(is_nsys2prv_mode(trace_mode.get(trace, ""))
+                            for trace in trace_list),
             "scaling_info": scaling_info,
         }, trace_list, trace_mode, cmdl_args)
 

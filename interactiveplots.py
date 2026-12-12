@@ -4596,12 +4596,22 @@ def _build_gpu_distribution_html(rows, trace_list, trace_labels,
         note, "".join(blocks))
 
 
-def _is_extrae_complementary(metrics_result):
-    """Whether the Complementary Metrics view is the one of Extrae GPU
-    traces (kernel launch configuration, Host time per runtime): only
-    Extrae traces have the kernel launch configuration."""
+def _has_kernel_profile(metrics_result):
+    """Whether the traces have the kernel profile (kernels by name with
+    their launches and durations, per GPU, per stream): Extrae GPU traces
+    and nsys2prv traces."""
 
     return bool(metrics_result.get("kernel_launch_config"))
+
+
+def _is_extrae_complementary(metrics_result):
+    """Whether the Complementary Metrics view is the one of Extrae GPU
+    traces (transfers between the Host and the GPUs, Host time with MPI,
+    GPU activity during Host MPI; no GPU counters): traces with the kernel
+    profile that are not nsys2prv traces."""
+
+    return (_has_kernel_profile(metrics_result)
+            and not metrics_result.get("nsys2prv"))
 
 
 def _cm_switch_html(options):
@@ -4647,6 +4657,7 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
 
     keys = []
     extrae = _is_extrae_complementary(metrics_result)
+    profile = _has_kernel_profile(metrics_result)
 
     def card(name, groups, table_label, card_class=""):
         html_card = _build_grouped_indicator_card_html(
@@ -4665,7 +4676,7 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         return html_card
 
     cards = {}
-    if extrae:
+    if profile:
         # Extrae GPU traces: no GPU counters; for now the kernel launch
         # configuration and the Host time split.
         cards["kernel_config"] = _build_kernel_config_html(
@@ -4682,9 +4693,9 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     spec = COMPLEMENTARY_SECTIONS["characterization"]
     cards["characterization"] = card(
         "characterization",
-        spec["extrae_groups"] if extrae else spec["groups"],
+        spec["extrae_groups"] if profile else spec["groups"],
         spec["table_label"])
-    if extrae and cards["characterization"]:
+    if profile and cards["characterization"]:
         cards["characterization"] = (
             _build_kernel_duration_bar_html(gpu_usage, trace_list,
                                             trace_labels)
@@ -4705,7 +4716,7 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     kernel_scaling = ""
     if multi:
         ratios = card("kernel-ratio",
-                      spec["extrae_ratio_groups" if extrae
+                      spec["extrae_ratio_groups" if profile
                            else "ratio_groups"],
                       spec["ratio_label"], card_class="cm-view-ratios")
         # Device Computation Scalability (unscaled): only with weak
@@ -4729,7 +4740,7 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                 "dev_kernel_time_ratio", trace)) is not None
                for trace in trace_list):
             kernel_scaling = switchable(ratios, scalability)
-    if extrae and kernel_scaling:
+    if profile and kernel_scaling:
         kernel_scaling += _build_kernel_scaling_plot_html(
             metrics_result.get("kernel_scaling") or [], trace_list,
             trace_labels)
@@ -4787,7 +4798,7 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             workload = switchable(ratios, scalability)
     cards["workload"] = workload
 
-    if extrae:
+    if profile:
         spec = COMPLEMENTARY_SECTIONS["gpu_distribution"]
         distribution = card("gpu-distribution", spec["extrae_groups"],
                             spec["table_label"])
@@ -4897,6 +4908,11 @@ COMPLEMENTARY_EVIDENCE = OrderedDict([
          "Outside CUDA Calls."),
     ]),
     ("dev_orches_eff", [
+        ("characterization",
+         "short kernels (Mean Kernel Duration, kernel time by duration), "
+         "the streams of each process and, in the Kernel Launch "
+         "Configuration, the kernels with many short launches (Launches, "
+         "Min\u2013Max): does the GPU get enough work per launch?"),
         ("hwc_average",
          "GPU Active: the share of the execution with the GPU busy."),
         ("host_calls",
@@ -4922,9 +4938,18 @@ COMPLEMENTARY_EVIDENCE = OrderedDict([
          "the Host time in CUDA memory calls and the memory calls of the "
          "CUDA call breakdown; the transfer events in the trace."),
     ]),
+    ("dev_load_balance", [
+        ("gpu_distribution",
+         "the kernel-active time of each GPU (the busiest one sets this "
+         "factor), with its launches and mean kernel duration: more kernels "
+         "or longer kernels on the busiest GPU? Also how many processes "
+         "share each GPU."),
+    ]),
     ("dev_comp_scale", [
         ("kernel_scaling",
-         "the Kernel Time Ratio next to the Workload Ratio."),
+         "kernel time, launches and mean kernel duration \u00d7 the "
+         "reference, next to the Workload Ratio; Per-Kernel Scaling: the "
+         "kernels that add the most kernel time."),
         ("workload",
          "whether the kernel time grows as the work measured by the counters "
          "(more work per unit of workload) or not (a different rate)."),

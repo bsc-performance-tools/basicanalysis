@@ -899,6 +899,188 @@ def _pcf_values(pcf_path, code):
     return parse_pcf_event_values(pcf_path, code)
 
 
+def _natural_key(text):
+    """Sort key with the numbers as numbers (node1:D2 before node1:D10)."""
+    return [int(part) if part.isdigit() else part
+            for part in re.split(r'(\d+)', str(text))]
+
+
+def _stream_task(thread_obj):
+    """Task of a GPU stream thread object 'THREAD a.t.s' ('a.t')."""
+    parts = str(thread_obj).split()[-1].split('.')
+    return '.'.join(parts[:2])
+
+
+def scan_kernel_rows(prv_file, kernel_code, threads):
+    """Kernel executions of the GPU stream threads, read from the .prv:
+    list of (thread_obj, start, end, value) in us, one row per execution.
+
+    The kernel event (kernel_code) has the kernel value at the start and 0
+    at the end. The records of nsys2prv traces are not always in time
+    order and the kernels of a stream can overlap (a kernel starts before
+    the previous one ends), so a Paraver timeline of the kernel value cuts
+    those kernels at the next start; here each start is paired with the
+    next end of its thread in the order of the file (first started, first
+    ended). threads: the GPU stream thread objects ('THREAD a.t.th')."""
+    import gzip
+    from collections import deque
+
+    code = str(int(kernel_code))
+    marker = ':' + code + ':'
+    # Times in ns, unless the header says us.
+    scale = NS_PER_US
+    try:
+        match = _HEADER_END_RE.match(_read_header_line(prv_file))
+        if match and match.group(2) == 'us':
+            scale = 1.0
+    except (OSError, ValueError):
+        pass
+    wanted = set(threads)
+    pending = defaultdict(deque)
+    rows = []
+    opener = gzip.open if prv_file.endswith('.gz') else open
+    with opener(prv_file, 'rt') as prv:
+        for line in prv:
+            if marker not in line or not line.startswith('2:'):
+                continue
+            fields = line.rstrip().split(':')
+            thread_obj = 'THREAD {}.{}.{}'.format(*fields[2:5])
+            if thread_obj not in wanted:
+                continue
+            time_ns = float(fields[5])
+            events = fields[6:]
+            for index in range(0, len(events) - 1, 2):
+                if events[index] != code:
+                    continue
+                value = float(events[index + 1])
+                queue = pending[thread_obj]
+                if value > 0:
+                    queue.append((time_ns, value))
+                elif queue:
+                    start_ns, start_value = queue.popleft()
+                    if time_ns > start_ns:
+                        rows.append((thread_obj, start_ns / scale,
+                                     time_ns / scale, start_value))
+    return rows
+
+
+def kernel_profile(kernel_rows, kernel_names, stream_to_device,
+                   comm_values=(), useful_by_device=None):
+    """Kernel profile of an nsys2prv trace, with the raw data of the Extrae
+    GPU view (extraegpu), for the Complementary Metrics sections Kernel Time
+    and Profiling, Kernel Scalability and Kernel Distribution Across
+    Devices:
+
+    - extrae_kernels: one entry per kernel name (time added over the
+      streams, launches, minimum and maximum duration; no grid and block),
+      largest time first;
+    - kernel_time_bin_<key>: kernel time in each duration range;
+    - kernel_streams_total / kernel_stream_processes and stream_active_time
+      / stream_concurrent_time / stream_max_concurrent: streams with kernels
+      per process and the time with one / two or more of them running
+      kernels;
+    - extrae_gpus: per GPU, processes, kernel-active time (useful_by_device:
+      the useful time of the device, as the Device Load Balance), kernel
+      time and launches.
+
+    kernel_rows: (thread_obj, start, end, value) in us, one row per kernel
+    execution (scan_kernel_rows); kernel_names:
+    {value: label} of the kernel event in the .pcf; the kernels given with
+    --comm-kernels (comm_values) are Device communication and left out.
+    Rows of threads that are not GPU streams are left out. Returns {}
+    without kernels."""
+    from extraegpu import KERNEL_DURATION_BINS, short_kernel_name
+    from rawdata import merge_intervals, sum_intervals
+
+    comm = {float(value) for value in comm_values}
+    names = {float(value): label for value, label in kernel_names.items()}
+    kernels = OrderedDict()
+    bins = OrderedDict((key, 0.0) for key, _low, _high in KERNEL_DURATION_BINS)
+    by_stream = defaultdict(list)
+    gpus = {}
+    for thread_obj, start, end, value in kernel_rows:
+        device = stream_to_device.get(thread_obj)
+        if device is None or value <= 0.0 or value in comm:
+            continue
+        duration = end - start
+        name = names.get(value, 'Kernel {:g}'.format(value))
+        entry = kernels.setdefault(name, {
+            'name': name, 'short': short_kernel_name(name), 'time_us': 0.0,
+            'launches': 0.0, 'grid_min': None, 'grid_max': None,
+            'block_min': None, 'block_max': None,
+            'duration_min': duration, 'duration_max': duration})
+        entry['time_us'] += duration
+        entry['launches'] += 1.0
+        entry['duration_min'] = min(entry['duration_min'], duration)
+        entry['duration_max'] = max(entry['duration_max'], duration)
+        duration_ns = duration * NS_PER_US
+        for key, low, high in KERNEL_DURATION_BINS:
+            if low <= duration_ns < high or (key == 'lt10us'
+                                             and duration_ns < low):
+                bins[key] += duration
+                break
+        by_stream[thread_obj].append((start, end))
+        gpu = gpus.setdefault(device, {
+            'device': device, 'processes': set(), 'active_us': 0.0,
+            'kernel_time_us': 0.0, 'launches': 0.0})
+        gpu['kernel_time_us'] += duration
+        gpu['launches'] += 1.0
+        gpu['processes'].add(_stream_task(thread_obj))
+    if not kernels:
+        return {}
+
+    raw = {'extrae_kernels': sorted(kernels.values(),
+                                    key=lambda entry: -entry['time_us'])}
+    for key, value in bins.items():
+        raw['kernel_time_bin_' + key] = value
+
+    # Streams of each process with kernels, and the time with one / two or
+    # more of them running kernels at once (sweep over the merged
+    # intervals of each stream).
+    streams_by_task = defaultdict(list)
+    for thread_obj, intervals in by_stream.items():
+        streams_by_task[_stream_task(thread_obj)].append(
+            merge_intervals(intervals))
+    raw['kernel_streams_total'] = float(sum(
+        len(streams) for streams in streams_by_task.values()))
+    raw['kernel_stream_processes'] = float(len(streams_by_task))
+    active = concurrent = 0.0
+    most = 0
+    for streams in streams_by_task.values():
+        points = sorted([(start, 1) for stream in streams
+                         for start, _end in stream]
+                        + [(end, -1) for stream in streams
+                           for _start, end in stream],
+                        key=lambda point: (point[0], point[1]))
+        level = 0
+        previous = None
+        for time_point, step in points:
+            if previous is not None and level > 0:
+                active += time_point - previous
+                if level >= 2:
+                    concurrent += time_point - previous
+            level += step
+            most = max(most, level)
+            previous = time_point
+    raw['stream_active_time'] = active
+    raw['stream_concurrent_time'] = concurrent
+    raw['stream_max_concurrent'] = float(most)
+
+    useful_by_device = useful_by_device or {}
+    result = []
+    for device in sorted(gpus, key=_natural_key):
+        gpu = gpus[device]
+        gpu['processes'] = len(gpu['processes'])
+        gpu['active_us'] = float(useful_by_device.get(
+            device, sum_intervals(merge_intervals(
+                [interval for thread_obj, intervals in by_stream.items()
+                 if stream_to_device[thread_obj] == device
+                 for interval in intervals]))))
+        result.append(gpu)
+    raw['extrae_gpus'] = result
+    return raw
+
+
 def select_comm_kernel_rows(rows, comm_values):
     """Rows of kernel_values_streams.cfg whose kernel is in comm_values."""
     values = {float(value) for value in comm_values}
@@ -1223,6 +1405,18 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         comm_kernel_names={int(value): name
                            for value, name in comm_kernels.items()},
     )
+    # Kernel profile (Complementary Metrics): per kernel, per GPU and per
+    # stream, as in Extrae traces. Not written to rawdata.csv except the
+    # duration ranges and the streams.
+    kernel_code = events['resolution']['kernel'].code
+    trace_raw_data.update(kernel_profile(
+        scan_kernel_rows(trace, kernel_code, stream_to_device)
+        if kernel_code is not None else [],
+        _pcf_values(trace_name_control + '.pcf',
+                    events['resolution']['kernel'].code),
+        stream_to_device, comm_values=comm_kernels,
+        useful_by_device={device: values['useful_total'] for device, values
+                          in gpu_agg['per_device'].items()}))
     if comm_kernels:
         trace_raw_data['comm_kernel_time'] = gpu_agg['comm_kernel_total']
         trace_raw_data['kernel_time_all'] = gpu_agg['kernel_total']

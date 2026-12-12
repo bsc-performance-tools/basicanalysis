@@ -102,5 +102,77 @@ class ExtraeCardsTests(unittest.TestCase):
         self.assertIn("'dev_kernel_time_ratio'", cards["kernel_scaling"])
 
 
+class Nsys2prvKernelProfileTests(unittest.TestCase):
+    """nsys2prv traces: the kernel profile from the kernel of each execution
+    on the GPU streams (kernel_values_streams.cfg)."""
+
+    def test_profile(self):
+        from nsys2prvmetrics import kernel_profile
+        s1, s2, s3 = "THREAD 1.1.2", "THREAD 1.1.3", "THREAD 1.2.2"
+        streams = {s1: "n1:D1", s2: "n1:D1", s3: "n1:D2"}
+        rows = [
+            (s1, 0.0, 5.0, 1.0),      # A, 5 us
+            (s1, 10.0, 2010.0, 2.0),  # B, 2 ms
+            (s2, 3.0, 8.0, 1.0),      # A, overlaps s1 for 2 us
+            (s3, 0.0, 50.0, 1.0),     # A, 50 us
+            (s3, 60.0, 70.0, 9.0),    # comm kernel: left out
+            ("THREAD 1.1.1", 0.0, 9.0, 1.0),  # Host thread: left out
+        ]
+        raw = kernel_profile(rows, {"1": "A", "2": "B", "9": "C"}, streams,
+                             comm_values=[9], useful_by_device={"n1:D1": 2008.0})
+        kernels = {k["name"]: k for k in raw["extrae_kernels"]}
+        self.assertEqual(list(kernels), ["B", "A"])
+        self.assertEqual(kernels["A"]["launches"], 3.0)
+        self.assertAlmostEqual(kernels["A"]["time_us"], 60.0)
+        self.assertEqual(kernels["A"]["duration_min"], 5.0)
+        self.assertEqual(kernels["A"]["duration_max"], 50.0)
+        self.assertIsNone(kernels["A"]["grid_min"])
+        self.assertAlmostEqual(raw["kernel_time_bin_lt10us"], 10.0)
+        self.assertAlmostEqual(raw["kernel_time_bin_10_100us"], 50.0)
+        self.assertAlmostEqual(raw["kernel_time_bin_ge1ms"], 2000.0)
+        # Process 1.1: two streams; 1.2: one stream.
+        self.assertEqual(raw["kernel_streams_total"], 3.0)
+        self.assertEqual(raw["kernel_stream_processes"], 2.0)
+        self.assertAlmostEqual(raw["stream_concurrent_time"], 2.0)
+        self.assertAlmostEqual(raw["stream_active_time"], 8.0 + 2000.0 + 50.0)
+        self.assertEqual(raw["stream_max_concurrent"], 2.0)
+        gpus = {g["device"]: g for g in raw["extrae_gpus"]}
+        self.assertEqual(gpus["n1:D1"]["active_us"], 2008.0)
+        self.assertEqual(gpus["n1:D1"]["launches"], 3.0)
+        self.assertEqual(gpus["n1:D2"]["active_us"], 50.0)
+        self.assertEqual(gpus["n1:D2"]["processes"], 1)
+        self.assertEqual(kernel_profile([], {}, streams), {})
+
+    def test_scan_pairs_starts_and_ends_in_file_order(self):
+        import os
+        import tempfile
+        from nsys2prvmetrics import scan_kernel_rows
+        # Kernel 7 ends at 2500 ns; kernel 8 starts at 2000 ns (record
+        # written later): both keep their full duration. Thread 1.1.1 is
+        # not a stream.
+        text = ("#Paraver (01/01/2026 at 00:00):9000_ns:0:1:1(3:0)\n"
+                "2:0:1:1:2:1000:63000006:7\n"
+                "2:0:1:1:2:2500:63000006:0\n"
+                "2:0:1:1:2:2000:63000006:8:9101:4\n"
+                "2:0:1:1:2:4000:63000006:0\n"
+                "2:0:1:1:1:1000:63000006:7\n"
+                "2:0:1:1:1:5000:63000006:0\n")
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "t.prv")
+            with open(path, "w") as handle:
+                handle.write(text)
+            rows = scan_kernel_rows(path, 63000006, {"THREAD 1.1.2"})
+        self.assertEqual(rows, [("THREAD 1.1.2", 1.0, 2.5, 7.0),
+                                ("THREAD 1.1.2", 2.0, 4.0, 8.0)])
+
+    def test_nsys2prv_profile_is_not_the_extrae_view(self):
+        result = {"kernel_launch_config": [{"kernel": "k"}],
+                  "nsys2prv": True}
+        self.assertTrue(ip._has_kernel_profile(result))
+        self.assertFalse(ip._is_extrae_complementary(result))
+        result["nsys2prv"] = False
+        self.assertTrue(ip._is_extrae_complementary(result))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -337,13 +337,13 @@ it. Only the sections with values are shown, in this order:
      - *nsys2prv*
    * - Kernel Time and Profiling
      - ✓
-     - kernel time
+     - ✓ (no grid and block sizes)
    * - Kernel Scalability (several executions)
      - ✓
-     - kernel time ratio
+     - ✓
    * - Kernel Distribution Across Devices
      - ✓
-     -
+     - ✓
    * - Device Communication and Transfers
      - transfers
      - operations
@@ -391,16 +391,21 @@ shown only for *nsys2prv* traces with GPU metrics.
 The view, shown in :numref:`fig-report-gpu-hardware-counters` and
 :numref:`fig-report-complementary-sm-host`, includes:
 
-1. **Kernel Time and Profiling**: the time the GPUs run kernels. In Extrae
-   traces also the kernel launches, the mean kernel duration, the kernel
+1. **Kernel Time and Profiling**: the time the GPUs run kernels, the
+   kernel launches, the mean kernel duration, the kernel
    concurrency per GPU, the streams of each process that run kernels (and
    how often two or more run at once), a bar of the kernel time by kernel
    duration, and the **Kernel Launch Configuration**: the kernels with the
-   most kernel time, their launches, mean and minimum–maximum duration, grid
-   and block sizes (all of them in ``kernel_launch_config.csv``).
-2. **Kernel Scalability** (several executions): the Workload Ratio and the
-   Kernel Time Ratio (× the reference); in Extrae traces also the Kernel
-   Launches Ratio and the Mean Kernel Duration Ratio, and the
+   most kernel time, their launches, mean and minimum–maximum duration, and
+   in Extrae traces the grid and block sizes (all of them in
+   ``kernel_launch_config.csv``). In *nsys2prv* traces the kernel executions
+   are read from the kernel events of the GPU streams in the ``.prv`` (start
+   and end of each execution; the records are not always in time order and
+   kernels of a stream can overlap, so each start is paired with the next
+   end of its stream); the Kernel Concurrency can then be slightly above 1.
+2. **Kernel Scalability** (several executions): the Workload Ratio, the
+   Kernel Time Ratio, the Kernel Launches Ratio and the Mean Kernel
+   Duration Ratio (× the reference), and the
    **Per-Kernel Scaling** table: each kernel compared with the reference,
    with the kernels that add the most kernel time first (all of them in
    ``kernel_scaling.csv``). Read each ratio against the Workload Ratio:
@@ -409,7 +414,7 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters` and
    selector also shows the Device Computation Scalability (unscaled), the
    measured kernel time only; with a user-defined workload it is the
    **Device (traditional)** table of the Heterogeneous Model.
-3. **Kernel Distribution Across Devices** (Extrae traces): the processes
+3. **Kernel Distribution Across Devices**: the processes
    per GPU, the mean and maximum kernel-active time per GPU (their ratio is
    the Device Load Balance), the balance of the launches and the spread of
    the mean kernel duration, with a table per execution of each GPU.
