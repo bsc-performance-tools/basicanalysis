@@ -157,6 +157,8 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
             )
 
         add_io_metrics(other_metrics, raw_data, io_data, trace_list)
+        kernel_launch_config = gpuassessment.create_kernel_launch_config(
+            raw_data, trace_list)
 
         return _without_simulated_metrics(raw_data, {
             "kind": "hybrid",
@@ -182,6 +184,15 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
             "device_comm_breakdown":
                 gpuassessment.create_device_comm_breakdown(raw_data, trace_list),
             "comm_kernels": comm_kernels_by_trace(raw_data, trace_list),
+            "kernel_launch_config": kernel_launch_config,
+            "kernel_scaling": gpuassessment.create_kernel_scaling(
+                kernel_launch_config, trace_list),
+            "gpu_usage_factors": gpuassessment.create_gpu_usage_factors(
+                raw_data, trace_list),
+            "gpu_distribution": gpuassessment.create_gpu_distribution(
+                raw_data, trace_list),
+            "mpi_gpu_states": gpuassessment.create_mpi_gpu_states(
+                raw_data, trace_list),
             "scaling_info": scaling_info,
         }, trace_list, trace_mode, cmdl_args)
 
@@ -384,7 +395,8 @@ def generate_reports(metrics_result, analysis_result, trace_list, trace_processe
 
             # GPU assessment metrics: Scaling work, percentages over kernel
             # time and Host time split (Complementary Metrics view).
-            for name in ('device_work', 'kernel_pct', 'host_calls'):
+            for name in ('gpu_usage', 'device_work', 'kernel_pct',
+                         'host_calls'):
                 factors = metrics_result.get(name + "_factors")
                 if gpuassessment.has_metrics(factors, trace_list):
                     for printer in (gpuassessment.print_table,
@@ -408,6 +420,24 @@ def generate_reports(metrics_result, analysis_result, trace_list, trace_processe
                 gpuassessment.print_device_comm_breakdown_csv(
                     metrics_result["device_comm_breakdown"], trace_list,
                     comm_labels)
+            if metrics_result.get("kernel_launch_config"):
+                gpuassessment.print_kernel_launch_config_csv(
+                    metrics_result["kernel_launch_config"], trace_list,
+                    hybridmetrics._build_hybrid_configuration_labels(
+                        trace_list, trace_processes, trace_tasks,
+                        trace_threads, trace_mode, raw_data))
+            if metrics_result.get("kernel_scaling"):
+                gpuassessment.print_kernel_scaling_csv(
+                    metrics_result["kernel_scaling"], trace_list,
+                    hybridmetrics._build_hybrid_configuration_labels(
+                        trace_list, trace_processes, trace_tasks,
+                        trace_threads, trace_mode, raw_data))
+            if metrics_result.get("gpu_distribution"):
+                gpuassessment.print_gpu_distribution_csv(
+                    metrics_result["gpu_distribution"], trace_list,
+                    hybridmetrics._build_hybrid_configuration_labels(
+                        trace_list, trace_processes, trace_tasks,
+                        trace_threads, trace_mode, raw_data))
         else:
             hybridmetrics.print_mod_factors_table(
                 mod_factors, other_metrics, mod_factors_scale_plus_io,

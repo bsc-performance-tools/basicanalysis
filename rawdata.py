@@ -12,6 +12,7 @@ import json
 from utils import which
 from collections import OrderedDict, defaultdict
 from nsys2prvmetrics import process_one_nsys2prv_trace, optional_raw_data_doc
+import extraegpu
 from tracemetadata import human_readable, get_tasks_threads, get_device_stream_id_mapping, get_execution_mapping, is_gpu_stream_label, is_host_gpu_mode, is_nsys2prv_mode, CUDA_LEGACY_LABEL_RE
 from utils import run_command, move_files,remove_files, create_temp_folder
 from simulatedtraces import skip_resimulation
@@ -3127,6 +3128,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
     trace_name_sim = ''
     
     gpu_useful_stats = None
+    extrae_gpu_runs = {}
     gpu_memtransfer_stats = None
     time_pmd_sim = 0.0
 
@@ -3250,6 +3252,15 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             memtransfer_streams_cfg,
             gpu_memtransfer_stats
         ])
+
+        # Complementary Metrics of Extrae GPU traces: CUDA/HIP and MPI calls
+        # of the Host, kernels and their launch configuration (cfgs with the
+        # event codes of the .pcf of the trace).
+        extrae_gpu_codes = extraegpu.resolve_codes(trace_name_control + '.pcf')
+        extrae_gpu_runs = extraegpu.prepare_cfgs(
+            trace_name, extrae_gpu_codes, with_mpi=is_mpi_gpu)
+        for extrae_cfg, extrae_stats in extrae_gpu_runs.values():
+            cmd_base.extend([extrae_cfg, extrae_stats])
 
   
     if is_openmp:
@@ -3701,7 +3712,19 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
         trace_raw_data['useful_memtransf_device'] = 0.0
         trace_raw_data['useful_memtransf_device_max'] = 0.0
         gpu_agg = {}
-        
+
+        extrae_gpu_stats = {name: stats_path for name, (_cfg, stats_path)
+                            in extrae_gpu_runs.items()}
+        trace_raw_data.update(
+            extraegpu.host_split(extrae_gpu_stats, with_mpi=is_mpi_gpu))
+        trace_raw_data.update(extraegpu.mpi_gpu_state(extrae_gpu_stats))
+        trace_raw_data.update(
+            extraegpu.kernel_duration_bins(extrae_gpu_stats))
+        trace_raw_data.update(extraegpu.transfers(extrae_gpu_stats))
+        trace_raw_data.update(extraegpu.stream_usage(extrae_gpu_stats))
+        trace_raw_data['extrae_kernels'] = extraegpu.parse_kernels(
+            extrae_gpu_stats)
+
         if gpu_useful_stats and os.path.exists(gpu_useful_stats):
             time_gpu_agg = time.time()
             gpu_agg = aggregate_gpu_metrics_from_stream_stats(
@@ -3726,6 +3749,14 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             trace_raw_data['useful_memtransf_device'] = gpu_agg['useful_memtransf_device_total']
             trace_raw_data['useful_memtransf_device_max'] = gpu_agg['useful_memtransf_device_max']
             gpu_measures = True
+            # Work of each GPU (Complementary Metrics of Extrae traces).
+            thread_to_device = build_thread_to_device_map_from_row(row_path)
+            trace_raw_data['extrae_gpus'] = extraegpu.per_gpu(
+                extrae_gpu_stats,
+                [(thread_obj, thread_to_device.get(thread_obj))
+                 for thread_obj in parse_row_thread_labels(row_path)],
+                {device: values['useful_total']
+                 for device, values in gpu_agg['per_device'].items()})
 
             if gpu_agg['unknown_useful_threads']:
                 print('==WARNING== Unknown useful thread ids: ' +
@@ -4074,6 +4105,9 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             move_files(trace_name + '.memtransfer_streams.stats.csv', local_path_dest, cmdl_args)
         if os.path.exists(trace_name + '.memtransfer_streams.stats.legend.csv'):
             move_files(trace_name + '.memtransfer_streams.stats.legend.csv', local_path_dest, cmdl_args)
+        for extrae_cfg, extrae_stats in extrae_gpu_runs.values():
+            move_files(extrae_cfg, local_path_dest, cmdl_args)
+            move_files(extrae_stats, local_path_dest, cmdl_args)
 
     if is_openmp:
         if os.path.exists(trace_name + '.omp_useful_regions.stats.csv'):
@@ -4148,6 +4182,14 @@ def merge_trace_results(results, trace_list):
         # rawdata.csv.
         raw_data.setdefault('device_comm_by_name', {})[trace] = \
             trace_raw_data.get('device_comm_by_name', {})
+        # Kernels and launch configuration (Extrae GPU traces), for the
+        # report and kernel_launch_config.csv; not written to rawdata.csv.
+        raw_data.setdefault('extrae_kernels', {})[trace] = \
+            trace_raw_data.get('extrae_kernels', [])
+        # Work of each GPU (Extrae GPU traces), for the report and
+        # gpu_distribution.csv; not written to rawdata.csv.
+        raw_data.setdefault('extrae_gpus', {})[trace] = \
+            trace_raw_data.get('extrae_gpus', [])
 
         io_data[trace] = result["io_data"]
 

@@ -67,21 +67,112 @@ CUDA_CALL_GROUP_PATTERNS = (
 
 CUDA_CALL_GROUPS = ('launch', 'sync', 'memory', 'graph', 'other')
 
+# Kernel duration ranges of Extrae GPU traces (the cfgs are in
+# extraegpu.KERNEL_DURATION_BINS, same keys): key, label of the range.
+KERNEL_DURATION_BINS = OrderedDict([
+    ('lt10us', 'below 10 us'),
+    ('10_100us', '10-100 us'),
+    ('100us_1ms', '100 us-1 ms'),
+    ('ge1ms', '1 ms or more'),
+])
+
 # Raw data of the host time split (only written when a trace has it).
 host_calls_raw_data_doc = OrderedDict(
     [('host_calls_units', 'Host units of the CUDA call split')]
     + [('host_calls_' + group,
         'Time of the Host units in {} CUDA calls (total, us)'.format(group))
        for group in CUDA_CALL_GROUPS]
+    + [('host_calls_mpi', 'Time of the Host units in MPI calls (total, us)'),
+       ('host_calls_mpi_count', 'Number of MPI calls of the Host units'),
+       # Extrae MPI + GPU traces (extraegpu.mpi_gpu_state): time of the
+       # processes, added over them.
+       ('mpi_gpu_idle', 'Time of the processes with the Host in MPI and '
+        'no kernel on their GPU streams (total, us)'),
+       ('mpi_gpu_busy', 'Time of the processes with the Host in MPI and '
+        'a kernel on their GPU streams (total, us)'),
+       ('nompi_gpu_idle', 'Time of the processes with the Host outside MPI '
+        'and no kernel on their GPU streams (total, us)'),
+       ('nompi_gpu_busy', 'Time of the processes with the Host outside MPI '
+        'and a kernel on their GPU streams (total, us)')]
+    + [('kernel_time_bin_' + key,
+        'Kernel time of the executions of {} (total over the streams, us)'
+        .format(label)) for key, label in KERNEL_DURATION_BINS.items()]
+    + [('transfer_h2d_count', 'Host-to-Device transfers (total)'),
+       ('transfer_h2d_bytes', 'Bytes of the Host-to-Device transfers'),
+       ('transfer_d2h_count', 'Device-to-Host transfers (total)'),
+       ('transfer_d2h_bytes', 'Bytes of the Device-to-Host transfers'),
+       ('transfer_h2d_large_count', 'Host-to-Device transfers of 2 KB or '
+        'more'),
+       ('transfer_d2h_large_count', 'Device-to-Host transfers of 2 KB or '
+        'more'),
+       ('kernel_streams_total', 'GPU streams with kernels (total over the '
+        'processes)'),
+       ('kernel_stream_processes', 'Processes with GPU streams with kernels'),
+       ('stream_active_time', 'Time of the processes with at least one '
+        'stream running kernels (total, us)'),
+       ('stream_concurrent_time', 'Time of the processes with two or more '
+        'streams running kernels (total, us)'),
+       ('stream_max_concurrent', 'Most streams of a process running kernels '
+        'at once')]
 )
 
 mod_host_calls_doc = OrderedDict([
     ('host_time_framework', 'Host Time Outside CUDA Calls'),
+    ('host_time_outside_calls', 'Host Time Outside MPI and GPU Calls'),
+    ('host_time_mpi', 'Host Time in MPI Calls'),
     ('host_time_launch', 'Host Time in Kernel Launch Calls'),
     ('host_time_sync', 'Host Time in Synchronization Calls'),
     ('host_time_memory', 'Host Time in CUDA Memory Calls'),
     ('host_time_graph', 'Host Time in CUDA Graph Management Calls'),
     ('host_time_other', 'Host Time in Other CUDA Calls'),
+])
+
+# GPU usage of Extrae GPU traces (Complementary Metrics, section GPU Usage
+# Over the Execution), from the Running and Memory transfer states of the
+# GPU streams and the kernel table (extrae_kernels).
+mod_gpu_usage_doc = OrderedDict([
+    ('dev_transfer_time', 'Transfer Time Outside Kernels (s)'),
+    ('dev_gpu_busy', 'GPU Busy'),
+    ('dev_kernel_launches', 'Kernel Launches'),
+    ('dev_kernel_mean', 'Mean Kernel Duration (us)'),
+    ('dev_kernel_concurrency', 'Kernel Concurrency'),
+    # Streams of each process (Extrae GPU traces).
+    ('dev_streams_per_process', 'Streams with Kernels per Process'),
+    ('dev_stream_overlap', 'Kernel-Active Time with Two or More Streams '
+     'Busy'),
+    ('dev_stream_max_concurrent', 'Most Streams of a Process Running Kernels '
+     'at Once'),
+    # Kernel time by duration of the kernel executions (% of the kernel time
+    # added over the streams).
+    ('dev_kernel_time_lt10us', 'Kernel Time in Kernels Below 10 us'),
+    ('dev_kernel_time_10_100us', 'Kernel Time in Kernels of 10-100 us'),
+    ('dev_kernel_time_100us_1ms', 'Kernel Time in Kernels of 100 us-1 ms'),
+    ('dev_kernel_time_ge1ms', 'Kernel Time in Kernels of 1 ms or More'),
+    # Transfers between the Host and the GPUs.
+    ('dev_transfer_busy_pct', 'Transfer Time Outside Kernels (% of GPU Busy)'),
+    ('dev_h2d_transfers', 'Host-to-Device Transfers'),
+    ('dev_h2d_volume', 'Host-to-Device Volume (MB)'),
+    ('dev_h2d_mean_size', 'Mean Host-to-Device Transfer Size (bytes)'),
+    ('dev_h2d_small_pct', 'Host-to-Device Transfers below 2 KB (%)'),
+    ('dev_d2h_transfers', 'Device-to-Host Transfers'),
+    ('dev_d2h_volume', 'Device-to-Host Volume (MB)'),
+    ('dev_d2h_mean_size', 'Mean Device-to-Host Transfer Size (bytes)'),
+    ('dev_d2h_small_pct', 'Device-to-Host Transfers below 2 KB (%)'),
+    # Work of each GPU (Extrae GPU traces).
+    ('dev_processes_per_gpu', 'Processes per GPU'),
+    ('dev_gpu_active_mean', 'Kernel-Active Time per GPU, Mean (s)'),
+    ('dev_gpu_active_max', 'Kernel-Active Time per GPU, Maximum (s)'),
+    ('dev_gpu_active_balance', 'Kernel-Active Time per GPU, Mean / Maximum '
+     '(%)'),
+    ('dev_gpu_launch_balance', 'Kernel Launches per GPU, Mean / Maximum '
+     '(%)'),
+    ('dev_gpu_kernel_mean_spread', 'Mean Kernel Duration, Longest / '
+     'Shortest over the GPUs'),
+    # GPU activity during the Host MPI calls (Extrae MPI + GPU traces).
+    ('dev_no_kernel_in_mpi', 'No Kernel Running During Host MPI'),
+    ('dev_mpi_in_no_kernel', 'Host in MPI While No Kernel Runs'),
+    ('dev_launches_per_mpi', 'Kernel Launches per MPI Call'),
+    ('host_time_between_mpi', 'Mean Host Time Between MPI Calls (us)'),
 ])
 
 mod_device_work_doc = OrderedDict([
@@ -112,6 +203,10 @@ mod_work_ratio_doc = OrderedDict([
     ('dev_tensor_ratio', 'Tensor Core Activity Ratio'),
     ('dev_dram_read_ratio', 'DRAM Read Volume Ratio'),
     ('dev_dram_write_ratio', 'DRAM Write Volume Ratio'),
+    # Extrae GPU traces (kernel table and stream states).
+    ('dev_kernel_launches_ratio', 'Kernel Launches Ratio'),
+    ('dev_kernel_mean_ratio', 'Mean Kernel Duration Ratio'),
+    ('dev_transfer_time_ratio', 'Transfer Time Ratio'),
 ])
 
 WORK_RATIO_INTEGRALS = OrderedDict([
@@ -140,7 +235,10 @@ UNAVAILABLE = ('Non-Avail', 'NaN', 'N/A', None)
 
 
 def classify_cuda_call(name):
-    """Group of a CUDA call name: launch, sync, memory, graph or other."""
+    """Group of a CUDA call name: launch, sync, memory, graph or other
+    (mpi for the MPI calls of the Extrae breakdown)."""
+    if name.startswith('MPI_'):
+        return 'mpi'
     for group, pattern in CUDA_CALL_GROUP_PATTERNS:
         if pattern.search(name):
             return group
@@ -217,7 +315,9 @@ def host_call_group_times(calls_by_thread, host_threads):
     totals = OrderedDict((group, 0.0) for group in CUDA_CALL_GROUPS)
     for thread_obj in host_threads:
         for call, time_us in calls_by_thread.get(thread_obj, {}).items():
-            totals[classify_cuda_call(call)] += time_us
+            group = classify_cuda_call(call)
+            if group in totals:
+                totals[group] += time_us
     return totals
 
 
@@ -324,6 +424,10 @@ def create_work_ratio_factors(raw_data, trace_list, scaling_info):
                 continue
             factors[key][trace] = (integral / integral_ref
                                    if integral_ref > 0 else 'NaN')
+        for key, value, value_ref in _extrae_work(raw_data, trace,
+                                                  reference):
+            factors[key][trace] = (value / value_ref if value_ref
+                                   else 'NaN')
 
     # Without any counter or kernel ratio, the workload row alone says
     # nothing: leave the table empty.
@@ -333,6 +437,33 @@ def create_work_ratio_factors(raw_data, trace_list, scaling_info):
         for trace in trace_list:
             factors['dev_workload_ratio'][trace] = 'Non-Avail'
     return factors
+
+
+def _extrae_work(raw_data, trace, reference):
+    """(ratio key, value, reference value) of the Extrae work: kernel
+    launches, mean kernel duration (kernel time on the streams / launches)
+    and transfer time outside kernels. Empty when a trace has no kernel
+    table (nsys2prv traces)."""
+    def work(name):
+        kernels = (raw_data.get('extrae_kernels') or {}).get(name) or []
+        launches = [entry.get('launches') for entry in kernels]
+        if not kernels or any(count is None for count in launches) \
+                or not sum(launches):
+            return None
+        busy = _number(_raw(raw_data, 'useful_memtransf_device', name))
+        kernel = _number(_raw(raw_data, 'useful_device', name))
+        transfer = (max(0.0, busy - kernel)
+                    if busy is not None and kernel is not None else None)
+        stream_time = sum(entry['time_us'] for entry in kernels)
+        return {'dev_kernel_launches_ratio': sum(launches),
+                'dev_kernel_mean_ratio': stream_time / sum(launches),
+                'dev_transfer_time_ratio': transfer}
+
+    values, values_ref = work(trace), work(reference)
+    if values is None or values_ref is None:
+        return []
+    return [(key, values[key], values_ref[key]) for key in values
+            if values[key] is not None and values_ref[key] is not None]
 
 
 def format_ratio(value):
@@ -397,8 +528,16 @@ def create_host_calls_factors(raw_data, trace_list):
         host_time = units * runtime
         for group, time_us in groups.items():
             factors['host_time_' + group][trace] = 100.0 * time_us / host_time
-        factors['host_time_framework'][trace] = max(
-            0.0, 100.0 - 100.0 * sum(groups.values()) / host_time)
+        # Extrae traces with MPI: the MPI calls are a part of the split, and
+        # the rest is outside MPI and GPU calls.
+        mpi = _number(_raw(raw_data, 'host_calls_mpi', trace))
+        outside = max(0.0, 100.0 - 100.0 * (sum(groups.values())
+                                            + (mpi or 0.0)) / host_time)
+        if mpi is None:
+            factors['host_time_framework'][trace] = outside
+        else:
+            factors['host_time_mpi'][trace] = 100.0 * mpi / host_time
+            factors['host_time_outside_calls'][trace] = outside
     return factors
 
 
@@ -435,8 +574,425 @@ def create_host_call_breakdown(raw_data, trace_list):
 
 CUDA_CALL_GROUP_LABELS = OrderedDict([
     ('launch', 'Launch'), ('sync', 'Sync'), ('memory', 'Memory'),
-    ('graph', 'Graph'), ('other', 'Other calls'),
+    ('graph', 'Graph'), ('other', 'Other calls'), ('mpi', 'MPI'),
 ])
+
+
+def create_gpu_usage_factors(raw_data, trace_list):
+    """GPU usage of Extrae GPU traces: {metric key: {trace: value}}.
+
+    useful_device and useful_memtransf_device are, added over the devices,
+    the union of the kernel (Running) intervals of the streams of a device,
+    without and with the memory transfers (us). The kernel table gives the
+    kernel time added over the streams and the launches."""
+    factors = OrderedDict(
+        (key, {trace: 'Non-Avail' for trace in trace_list})
+        for key in mod_gpu_usage_doc
+    )
+    for trace in trace_list:
+        kernels = (raw_data.get('extrae_kernels') or {}).get(trace) or []
+        if not kernels:
+            continue
+        devices = _number(_raw(raw_data, 'count_devices', trace))
+        runtime = _number(_raw(raw_data, 'runtime', trace))
+        busy_kernel = _number(_raw(raw_data, 'useful_device', trace))
+        busy = _number(_raw(raw_data, 'useful_memtransf_device', trace))
+        stream_time = sum(entry['time_us'] for entry in kernels)
+        launches = [entry.get('launches') for entry in kernels]
+        if busy is not None and busy_kernel is not None:
+            factors['dev_transfer_time'][trace] = max(
+                0.0, busy - busy_kernel) / 1.0e6
+            if busy > 0:
+                factors['dev_transfer_busy_pct'][trace] = (
+                    100.0 * max(0.0, busy - busy_kernel) / busy)
+            if devices and runtime:
+                factors['dev_gpu_busy'][trace] = (
+                    100.0 * busy / (devices * runtime))
+        if busy_kernel:
+            factors['dev_kernel_concurrency'][trace] = (
+                stream_time / busy_kernel)
+        if all(count is not None for count in launches) and sum(launches):
+            factors['dev_kernel_launches'][trace] = sum(launches)
+            factors['dev_kernel_mean'][trace] = stream_time / sum(launches)
+        _mpi_gpu_activity(factors, raw_data, trace, launches)
+        bins = {key: _number(_raw(raw_data, 'kernel_time_bin_' + key, trace))
+                for key in KERNEL_DURATION_BINS}
+        if all(value is not None for value in bins.values()) \
+                and sum(bins.values()) > 0:
+            for key, value in bins.items():
+                factors['dev_kernel_time_' + key][trace] = (
+                    100.0 * value / sum(bins.values()))
+        streams = _number(_raw(raw_data, 'kernel_streams_total', trace))
+        processes = _number(_raw(raw_data, 'kernel_stream_processes', trace))
+        if streams is not None and processes:
+            factors['dev_streams_per_process'][trace] = streams / processes
+        active = _number(_raw(raw_data, 'stream_active_time', trace))
+        overlap = _number(_raw(raw_data, 'stream_concurrent_time', trace))
+        if active and overlap is not None:
+            factors['dev_stream_overlap'][trace] = 100.0 * overlap / active
+            factors['dev_stream_max_concurrent'][trace] = _number(
+                _raw(raw_data, 'stream_max_concurrent', trace))
+        for direction in ('h2d', 'd2h'):
+            count = _number(_raw(raw_data, 'transfer_{}_count'.format(
+                direction), trace))
+            volume = _number(_raw(raw_data, 'transfer_{}_bytes'.format(
+                direction), trace))
+            if count is None or volume is None:
+                continue
+            factors['dev_{}_transfers'.format(direction)][trace] = count
+            factors['dev_{}_volume'.format(direction)][trace] = volume / 1.0e6
+            if count:
+                factors['dev_{}_mean_size'.format(direction)][trace] = (
+                    volume / count)
+                large = _number(_raw(
+                    raw_data, 'transfer_{}_large_count'.format(direction),
+                    trace))
+                if large is not None:
+                    factors['dev_{}_small_pct'.format(direction)][trace] = (
+                        100.0 * (count - large) / count)
+        _gpu_distribution_factors(factors, raw_data, trace)
+    return factors
+
+
+def _gpu_distribution_factors(factors, raw_data, trace):
+    """Summary of the work of each GPU (raw data extrae_gpus): processes
+    per GPU, kernel-active time per GPU (mean, maximum, mean / maximum =
+    Device Load Balance), launches per GPU (mean / maximum) and the spread
+    of the mean kernel duration over the GPUs (longest / shortest)."""
+    gpus = [gpu for gpu in (_raw(raw_data, 'extrae_gpus', trace) or [])
+            if isinstance(gpu, dict)]
+    if not gpus:
+        return
+    count = float(len(gpus))
+    factors['dev_processes_per_gpu'][trace] = sum(
+        gpu['processes'] for gpu in gpus) / count
+    active = [gpu['active_us'] for gpu in gpus]
+    factors['dev_gpu_active_mean'][trace] = sum(active) / count / 1.0e6
+    factors['dev_gpu_active_max'][trace] = max(active) / 1.0e6
+    if max(active) > 0:
+        factors['dev_gpu_active_balance'][trace] = (
+            100.0 * sum(active) / count / max(active))
+    launches = [gpu['launches'] for gpu in gpus]
+    if all(value is not None for value in launches) and max(launches) > 0:
+        factors['dev_gpu_launch_balance'][trace] = (
+            100.0 * sum(launches) / count / max(launches))
+        means = [gpu['kernel_time_us'] / gpu['launches'] for gpu in gpus
+                 if gpu['launches']]
+        if means and min(means) > 0:
+            factors['dev_gpu_kernel_mean_spread'][trace] = (
+                max(means) / min(means))
+
+
+def create_gpu_distribution(raw_data, trace_list):
+    """Work of each GPU of the Extrae GPU traces, for the report and
+    gpu_distribution.csv: {trace: [{'device', 'processes', 'active_s',
+    'active_pct_max', 'kernel_time_s', 'launches', 'mean_us'}]} in the
+    order of the GPUs; active_pct_max is the kernel-active time in % of the
+    GPU with the most."""
+    result = OrderedDict()
+    for trace in trace_list:
+        gpus = [gpu for gpu in (_raw(raw_data, 'extrae_gpus', trace) or [])
+                if isinstance(gpu, dict)]
+        if not gpus:
+            continue
+        most = max(gpu['active_us'] for gpu in gpus)
+        result[trace] = [{
+            'device': gpu['device'],
+            'processes': gpu['processes'],
+            'active_s': gpu['active_us'] / 1.0e6,
+            'active_pct_max': (100.0 * gpu['active_us'] / most
+                               if most > 0 else None),
+            'kernel_time_s': gpu['kernel_time_us'] / 1.0e6,
+            'launches': gpu['launches'],
+            'mean_us': (gpu['kernel_time_us'] / gpu['launches']
+                        if gpu['launches'] else None),
+        } for gpu in gpus]
+    return result
+
+
+def print_gpu_distribution_csv(rows, trace_list, trace_labels):
+    """Write gpu_distribution.csv: one row per GPU of each execution."""
+    if not rows:
+        return
+    file_path = os.path.join(os.getcwd(), 'gpu_distribution.csv')
+    with open(file_path, 'w') as output:
+        output.write('Execution,GPU,Processes,Kernel-Active Time (s),'
+                     'Kernel-Active Time (% of the busiest GPU),'
+                     'Kernel Time added over the streams (s),'
+                     'Kernel Launches,Mean Kernel Duration (us)\n')
+        for trace, label in zip(trace_list, trace_labels):
+            for gpu in rows.get(trace, []):
+                output.write('"{}","{}",{},{:.6f},{},{:.6f},{},{}\n'.format(
+                    label, gpu['device'], gpu['processes'], gpu['active_s'],
+                    '' if gpu['active_pct_max'] is None
+                    else '{:.2f}'.format(gpu['active_pct_max']),
+                    gpu['kernel_time_s'],
+                    '' if gpu['launches'] is None
+                    else '{:.0f}'.format(gpu['launches']),
+                    '' if gpu['mean_us'] is None
+                    else '{:.3f}'.format(gpu['mean_us'])))
+    print('======== Output File: GPU Distribution ========')
+    print('GPU distribution written to {}'.format(file_path))
+
+
+def _mpi_gpu_activity(factors, raw_data, trace, launches):
+    """GPU activity during the Host MPI calls (Extrae MPI + GPU traces),
+    from the time of the processes in each combination of Host in MPI and
+    kernel running on their streams (mpi_gpu_*), the MPI calls and the
+    kernel launches."""
+    idle_mpi = _number(_raw(raw_data, 'mpi_gpu_idle', trace))
+    busy_mpi = _number(_raw(raw_data, 'mpi_gpu_busy', trace))
+    idle_other = _number(_raw(raw_data, 'nompi_gpu_idle', trace))
+    if idle_mpi is not None and busy_mpi is not None \
+            and idle_mpi + busy_mpi > 0:
+        factors['dev_no_kernel_in_mpi'][trace] = (
+            100.0 * idle_mpi / (idle_mpi + busy_mpi))
+    if idle_mpi is not None and idle_other is not None \
+            and idle_mpi + idle_other > 0:
+        factors['dev_mpi_in_no_kernel'][trace] = (
+            100.0 * idle_mpi / (idle_mpi + idle_other))
+    calls = _number(_raw(raw_data, 'host_calls_mpi_count', trace))
+    if not calls:
+        return
+    if all(count is not None for count in launches) and launches:
+        factors['dev_launches_per_mpi'][trace] = sum(launches) / calls
+    units = _number(_raw(raw_data, 'host_calls_units', trace))
+    runtime = _number(_raw(raw_data, 'runtime', trace))
+    mpi = _number(_raw(raw_data, 'host_calls_mpi', trace))
+    if units and runtime and mpi is not None:
+        factors['host_time_between_mpi'][trace] = max(
+            0.0, units * runtime - mpi) / calls
+
+
+def create_mpi_gpu_states(raw_data, trace_list):
+    """Time of the processes in each combination of Host in MPI or not and
+    kernel running on their streams or not (Extrae MPI + GPU traces), in %
+    of their total: {trace: {'mpi_gpu_idle', 'mpi_gpu_busy',
+    'nompi_gpu_busy', 'nompi_gpu_idle'}}, for the plot of the report."""
+    states = ('mpi_gpu_idle', 'mpi_gpu_busy', 'nompi_gpu_busy',
+              'nompi_gpu_idle')
+    result = OrderedDict()
+    for trace in trace_list:
+        values = [_number(_raw(raw_data, state, trace)) for state in states]
+        if any(value is None for value in values) or not sum(values):
+            continue
+        total = sum(values)
+        result[trace] = OrderedDict(
+            (state, 100.0 * value / total)
+            for state, value in zip(states, values))
+    return result
+
+
+def create_kernel_launch_config(raw_data, trace_list):
+    """Kernel launch configuration of Extrae GPU traces, for the report and
+    kernel_launch_config.csv: a list of {'kernel', 'short', 'traces':
+    {trace: {'pct', 'launches', 'mean_us', 'min_us', 'max_us', 'grid_min',
+    'grid_max', 'block_min', 'block_max'}}}, the kernels with the largest
+    share of the kernel time first. pct is in % of the kernel time of the
+    execution; min_us and max_us are the shortest and longest execution."""
+    kernels = OrderedDict()
+    for trace in trace_list:
+        entries = (raw_data.get('extrae_kernels') or {}).get(trace) or []
+        total = sum(entry['time_us'] for entry in entries)
+        if not total:
+            continue
+        for entry in entries:
+            row = kernels.setdefault(entry['name'], {
+                'kernel': entry['name'], 'short': entry['short'],
+                'traces': {}})
+            launches = entry.get('launches')
+            row['traces'][trace] = {
+                'pct': 100.0 * entry['time_us'] / total,
+                'time_us': entry['time_us'],
+                'launches': launches,
+                'mean_us': (entry['time_us'] / launches
+                            if launches else None),
+                'min_us': entry.get('duration_min'),
+                'max_us': entry.get('duration_max'),
+                'grid_min': entry.get('grid_min'),
+                'grid_max': entry.get('grid_max'),
+                'block_min': entry.get('block_min'),
+                'block_max': entry.get('block_max'),
+            }
+    rows = sorted(
+        kernels.values(),
+        key=lambda row: -max(v['pct'] for v in row['traces'].values()))
+    # Different kernels can have the same short name (one per lambda of a
+    # C++ template): number the repeats in the order of the table.
+    seen = {}
+    repeated = {row['short'] for row in rows
+                if sum(r['short'] == row['short'] for r in rows) > 1}
+    for row in rows:
+        if row['short'] in repeated:
+            seen[row['short']] = seen.get(row['short'], 0) + 1
+            row['display'] = '{} #{}'.format(row['short'], seen[row['short']])
+        else:
+            row['display'] = row['short']
+    return rows
+
+
+def _size_text(low, high):
+    if low is None or high is None:
+        return 'Non-Avail'
+    if low == high:
+        return '{0:.0f}'.format(low)
+    return '{0:.0f}-{1:.0f}'.format(low, high)
+
+
+# Share of the added kernel time is only given when the kernel time changes
+# by at least this fraction of the reference (otherwise the shares of a tiny
+# change are large and meaningless).
+KERNEL_SCALING_MIN_CHANGE = 0.01
+
+
+def create_kernel_scaling(kernels, trace_list):
+    """Per-kernel scaling of Extrae GPU traces (two or more executions),
+    for the report and kernel_scaling.csv, from the kernel launch
+    configuration (create_kernel_launch_config): a list of {'kernel',
+    'display', 'ref_pct', 'traces': {trace: {'time_ratio', 'launches_ratio',
+    'mean_ratio', 'added_share', 'status'}}} for the traces after the
+    reference (the first one).
+
+    The ratios are value / value of the reference (None when the kernel or
+    the value is missing in one of them; status 'new' or 'absent' then).
+    added_share is the % of the change of the kernel time (sum of the kernel
+    times of the streams, T - T_ref) that comes from the kernel:
+    100 x (t - t_ref) / (T - T_ref); None when the kernel time changes by
+    less than KERNEL_SCALING_MIN_CHANGE of the reference. The kernels with
+    the largest share of the added kernel time come first."""
+    if len(trace_list) < 2 or not kernels:
+        return []
+    reference = trace_list[0]
+    totals = {trace: sum(row['traces'][trace]['time_us'] for row in kernels
+                         if trace in row['traces'])
+              for trace in trace_list}
+    if not totals[reference]:
+        return []
+
+    def ratio(value, value_ref):
+        if value is None or not value_ref:
+            return None
+        return value / value_ref
+
+    rows = []
+    for row in kernels:
+        entry_ref = row['traces'].get(reference)
+        out = {'kernel': row['kernel'], 'display': row['display'],
+               'ref_pct': entry_ref['pct'] if entry_ref else 0.0,
+               'traces': OrderedDict()}
+        for trace in trace_list[1:]:
+            if not totals[trace]:
+                continue
+            entry = row['traces'].get(trace)
+            time = entry['time_us'] if entry else 0.0
+            time_ref = entry_ref['time_us'] if entry_ref else 0.0
+            change = totals[trace] - totals[reference]
+            status = ('new' if entry_ref is None
+                      else 'absent' if entry is None else '')
+            out['traces'][trace] = {
+                'time_ratio': ratio(time, time_ref) if not status else None,
+                'launches_ratio': (ratio(entry.get('launches'),
+                                         entry_ref.get('launches'))
+                                   if not status else None),
+                'mean_ratio': (ratio(entry.get('mean_us'),
+                                     entry_ref.get('mean_us'))
+                               if not status else None),
+                'added_share': (100.0 * (time - time_ref) / change
+                                if abs(change) >= KERNEL_SCALING_MIN_CHANGE
+                                * totals[reference] else None),
+                'status': status,
+            }
+        rows.append(out)
+
+    def weight(row):
+        shares = [abs(v['added_share']) for v in row['traces'].values()
+                  if v['added_share'] is not None]
+        return (-(max(shares) if shares else 0.0), -row['ref_pct'])
+    return sorted(rows, key=weight)
+
+
+def print_kernel_scaling_csv(rows, trace_list, trace_labels):
+    """Write kernel_scaling.csv: one row per kernel, with its % of the
+    kernel time of the reference and, per execution after the reference,
+    the time, launches and mean duration ratios and the % of the added
+    kernel time."""
+    if not rows:
+        return
+    file_path = os.path.join(os.getcwd(), 'kernel_scaling.csv')
+    header = ['"Kernel"', '"Full name"',
+              '"{} % Kernel time"'.format(trace_labels[0])]
+    for label in trace_labels[1:]:
+        header += ['"{} Time ratio"'.format(label),
+                   '"{} Launches ratio"'.format(label),
+                   '"{} Mean duration ratio"'.format(label),
+                   '"{} % of added kernel time"'.format(label)]
+
+    def text(value, status=''):
+        if value is None:
+            return status or 'Non-Avail'
+        return '{0:.6f}'.format(value)
+    with open(file_path, 'w') as output:
+        output.write(','.join(header) + '\n')
+        for row in rows:
+            line = ['"{}"'.format(row['display'].replace('"', "'")),
+                    '"{}"'.format(row['kernel'].replace('"', "'")),
+                    '{0:.6f}'.format(row['ref_pct'])]
+            for trace in trace_list[1:]:
+                entry = row['traces'].get(trace)
+                if entry is None:
+                    line += ['Non-Avail'] * 4
+                    continue
+                line += [text(entry['time_ratio'], entry['status']),
+                         text(entry['launches_ratio'], entry['status']),
+                         text(entry['mean_ratio'], entry['status']),
+                         text(entry['added_share'])]
+            output.write(','.join(line) + '\n')
+    print('======== Output File: Kernel Scaling ========')
+    print('Kernel Scaling written to {}'.format(file_path))
+    print('')
+
+
+def print_kernel_launch_config_csv(kernels, trace_list, trace_labels):
+    """Write kernel_launch_config.csv: one row per kernel, with, per trace,
+    the % of the kernel time, launches, mean, minimum and maximum duration
+    (us), grid (blocks per grid) and block (threads per block); a range when
+    it changes."""
+    if not kernels:
+        return
+    file_path = os.path.join(os.getcwd(), 'kernel_launch_config.csv')
+    header = ['"Kernel"', '"Full name"']
+    for label in trace_labels:
+        header += ['"{} % Kernel time"'.format(label),
+                   '"{} Launches"'.format(label),
+                   '"{} Mean duration (us)"'.format(label),
+                   '"{} Min duration (us)"'.format(label),
+                   '"{} Max duration (us)"'.format(label),
+                   '"{} Grid (blocks)"'.format(label),
+                   '"{} Block (threads)"'.format(label)]
+    with open(file_path, 'w') as output:
+        output.write(','.join(header) + '\n')
+        for row in kernels:
+            line = ['"{}"'.format(row['display'].replace('"', "'")),
+                    '"{}"'.format(row['kernel'].replace('"', "'"))]
+            for trace in trace_list:
+                entry = row['traces'].get(trace)
+                if entry is None:
+                    line += ['0.000000', '0', '', '', '', '', '']
+                    continue
+                line.append('{0:.6f}'.format(entry['pct']))
+                line.append('{0:.0f}'.format(entry['launches'])
+                            if entry['launches'] is not None else 'Non-Avail')
+                for key in ('mean_us', 'min_us', 'max_us'):
+                    line.append('{0:.3f}'.format(entry[key])
+                                if entry.get(key) is not None
+                                else 'Non-Avail')
+                line.append(_size_text(entry['grid_min'], entry['grid_max']))
+                line.append(_size_text(entry['block_min'],
+                                       entry['block_max']))
+            output.write(','.join(line) + '\n')
+    print('======== Output File: Kernel Launch Configuration ========')
+    print('Kernel Launch Configuration written to {}'.format(file_path))
+    print('')
 
 
 def print_call_breakdown_csv(breakdown, trace_list, trace_labels):
@@ -644,14 +1200,45 @@ def format_value(key, value):
     number = _number(value)
     if number is None:
         return '{}'.format(value)
-    if key == 'dev_kernel_time':
+    if key in ('dev_kernel_time', 'dev_transfer_time'):
         return '{0:.3f}'.format(number)
+    if key == 'dev_kernel_launches':
+        return '{0:,.0f}'.format(number)
+    if key in ('dev_kernel_mean', 'host_time_between_mpi'):
+        return '{0:,.1f}'.format(number)
+    if key in ('dev_h2d_transfers', 'dev_d2h_transfers',
+               'dev_h2d_mean_size', 'dev_d2h_mean_size'):
+        return '{0:,.0f}'.format(number)
+    if key in ('dev_h2d_volume', 'dev_d2h_volume'):
+        return '{0:,.3f}'.format(number)
+    if key == 'dev_launches_per_mpi':
+        return '{0:,.2f}'.format(number)
+    if key == 'dev_kernel_concurrency':
+        return '{0:.2f}'.format(number)
+    if key in ('dev_streams_per_process', 'dev_processes_per_gpu'):
+        return '{0:.1f}'.format(number)
+    if key in ('dev_gpu_active_mean', 'dev_gpu_active_max'):
+        return '{0:.3f}'.format(number)
+    if key == 'dev_gpu_kernel_mean_spread':
+        return '{0:.2f}'.format(number)
+    if key == 'dev_stream_max_concurrent':
+        return '{0:.0f}'.format(number)
     if key in mod_work_ratio_doc:
         return format_ratio(number)
     return '{0:.2f}%'.format(number)
 
 
 TABLES = {
+    'gpu_usage': {
+        'doc': mod_gpu_usage_doc,
+        'title': (' GPU usage over the execution (Extrae): transfers outside '
+                  'kernels, GPU busy,\n launches, mean kernel duration, '
+                  'kernel concurrency, streams per process,\n kernel time by '
+                  'kernel duration, '
+                  'transfers and GPU activity during the Host MPI calls:'),
+        'csv': 'gpu_usage_metrics.csv',
+        'csv_title': 'GPU Usage',
+    },
     'device_work': {
         'doc': mod_device_work_doc,
         'title': (' Scaling work: kernel time and scalability of the work measured by the '
@@ -706,7 +1293,8 @@ def print_table(name, factors, trace_list, trace_processes, trace_tasks,
         for trace in trace_list:
             row += ' | ' + format_value(key, factors[key][trace]).rjust(width)
         print(row)
-        if key in ('dev_comp_scale_unscaled', 'host_time_framework'):
+        if key in ('dev_comp_scale_unscaled', 'host_time_framework',
+                   'host_time_outside_calls'):
             print(''.ljust(len(line), '-'))
     print(''.ljust(len(line), '='))
     print('')
