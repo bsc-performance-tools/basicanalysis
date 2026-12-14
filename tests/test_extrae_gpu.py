@@ -4,6 +4,7 @@ and the kernel launch configuration of the report."""
 
 import os
 import tempfile
+import json
 import unittest
 
 import extraegpu
@@ -515,6 +516,49 @@ class ExtraeGpuTest(unittest.TestCase):
             {'dev_h2d_transfers': {'a': 0.0},
              'dev_d2h_transfers': {'a': 0.0}}, ['a'], ['A']), '')
 
+    def test_plot_kernel_names(self):
+        names = interactiveplots._plot_kernel_names
+        limit = interactiveplots.KERNEL_PLOT_NAME_CHARS
+        # Kernels of one library: first word, then what they do not share.
+        labels = names(['nvjet_sm90_tst_256x8_64x6_4x1_v_bz_TNT',
+                        'nvjet_sm90_tst_128x8_64x12_4x1_v_bz_splitK_TNT',
+                        'k1'])
+        self.assertEqual(labels[0], 'nvjet\u2026256x8_64x6_4x1_v_bz_TNT')
+        self.assertTrue(labels[1].startswith('nvjet\u2026128x8_'))
+        self.assertTrue(labels[1].endswith('splitK_TNT'))
+        self.assertLessEqual(len(labels[1]), limit)
+        self.assertEqual(labels[2], 'k1')
+        # Without a short first word: cut in the middle.
+        label = names(['x' * 30 + 'abcdefghij' + 'y' * 30])[0]
+        self.assertEqual(len(label), limit)
+        # Two names equal once shortened keep their own rows.
+        labels = names(['a' * 20 + 'x' + 'b' * 20, 'a' * 20 + 'y' + 'b' * 20])
+        self.assertEqual(len(set(labels)), 2)
+        self.assertTrue(labels[0].endswith('#1'))
+
+    def test_kernel_time_profile(self):
+        kernels = [{'kernel': 'k1(int)', 'display': 'k1', 'traces': {
+            'a': {'time_us': 2e6}, 'b': {'time_us': 5e6}}},
+                   {'kernel': 'k2', 'display': 'k2', 'traces': {
+            'a': {'time_us': 1e6}}}]
+        plot = interactiveplots._build_kernel_time_profile_html(
+            kernels, ['a', 'b'], ['A', 'B'])
+        self.assertIn('cm-kp-data', plot)
+        self.assertIn('Selected kernels', plot)
+        self.assertIn("title='k1(int)'", plot)
+        data = json.loads(plot.split("class='cm-kp-data'>")[1]
+                          .split('</script>')[0])
+        self.assertEqual(data['names'], ['k1', 'k2'])
+        self.assertEqual(data['totals'], [3.0, 5.0])
+        self.assertEqual(data['times'][1], [1.0, 0.0])
+        printable = interactiveplots._build_kernel_time_profile_html(
+            kernels, ['a', 'b'], ['A', 'B'], printable=True)
+        self.assertNotIn('cm-kp-search', printable)
+        self.assertIn('Selected kernels: k1</p>', printable)
+        # One execution: no profile.
+        self.assertEqual(interactiveplots._build_kernel_time_profile_html(
+            kernels, ['a'], ['A']), '')
+
     def test_kernel_config_plot(self):
         kernels = [{'kernel': 'k1', 'display': 'k1', 'traces': {
             'a': {'pct': 90.0, 'launches': 10.0, 'mean_us': 900.0,
@@ -525,7 +569,8 @@ class ExtraeGpuTest(unittest.TestCase):
         plot = interactiveplots._build_kernel_config_plot_html(
             kernels, ['a'], ['A'])
         self.assertIn('largest share of the kernel time', plot)
-        self.assertIn('Launches and mean duration', plot)
+        self.assertIn('kernel time = launches', plot)
+        self.assertIn('Mean duration', plot)
         self.assertEqual(interactiveplots._build_kernel_config_plot_html(
             [], ['a'], ['A']), '')
         table = interactiveplots._build_kernel_config_html(
