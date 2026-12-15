@@ -24,10 +24,13 @@ import os
 import interactiveplots as ip
 
 from comparison import (
+    NSYS2PRV_COMPARISON_NOTES,
     build_comparison_cells,
     build_comparison_device_cells,
+    comparison_title,
     get_programming_model,
     get_programming_models,
+    has_nsys2prv_trace,
 )
 from report.renderer.html import (
     render_execution_mapping,
@@ -277,6 +280,34 @@ def _build_comparison_table_html(rows, trace_list, trace_labels,
 def _build_notice_html(trace_list, trace_mode, trace_labels):
     models = get_programming_models(trace_list, trace_mode)
 
+    if has_nsys2prv_trace(trace_list, trace_mode):
+        return """
+    <div class="analysis-scope-note">
+        <h3>Comparison of Extrae and nsys2prv traces</h3>
+        <p>
+            The analyzed traces were generated with different tools or
+            programming models: <strong>{models}</strong>. Each trace is
+            described with its own efficiency metrics. Empty cells
+            correspond to metrics that its trace cannot give.
+        </p>
+        <ul>{notes}</ul>
+        <p>
+            Scalability metrics are not computed between Extrae and nsys2prv
+            traces: open the tab of each one for the complete analysis of its
+            traces, with their scalability. Speedup is the runtime ratio
+            relative to the first trace (<strong>{reference}</strong>,
+            <code>{reference_trace}</code>); it also includes the different
+            overhead of the tools and the different regions of the traces.
+        </p>
+    </div>
+    """.format(
+            models=html.escape(", ".join(models)),
+            notes="".join("<li>{}</li>".format(html.escape(note))
+                          for note in NSYS2PRV_COMPARISON_NOTES),
+            reference=html.escape(trace_labels[0] if trace_labels else ""),
+            reference_trace=html.escape(os.path.basename(trace_list[0])),
+        )
+
     return """
     <div class="analysis-scope-note">
         <h3>Comparison of programming models</h3>
@@ -426,9 +457,9 @@ def _build_comparison_view_html(metrics_result, report, report_model,
         interaction_hint = ip._build_metric_interaction_hint_html()
 
     return """
-    <section class="application-panel" aria-label="Programming model comparison">
+    <section class="application-panel" aria-label="{title}">
         <div class="workspace-panel">
-            <h2>Programming Model Comparison</h2>
+            <h2>{title}</h2>
 
             {notice_html}
 
@@ -461,6 +492,7 @@ def _build_comparison_view_html(metrics_result, report, report_model,
         </div>
     </section>
     """.format(
+        title=html.escape(comparison_title(trace_list, trace_mode), quote=True),
         notice_html=_build_notice_html(trace_list, trace_mode, trace_labels),
         trace_config_html=trace_config_html,
         execution_mapping_html=execution_mapping_html,
@@ -664,15 +696,16 @@ COMPARISON_SCRIPT = """
 """
 
 
-def _build_workspace_html(comparison_html, model_reports):
+def _build_workspace_html(comparison_html, model_reports,
+                          title="Programming Model Comparison"):
     """Tab bar, comparison panel and one embedded report per model."""
     tabs = [
         "<button type='button' role='tab' class='pmc-tab' "
         "id='pmc-tab-comparison' aria-controls='pmc-comparison' "
         "aria-selected='true' onclick='showComparisonTab(this)'>"
-        "Programming Model Comparison"
+        "{}"
         "<span class='pmc-tab-detail'>All traces</span>"
-        "</button>"
+        "</button>".format(html.escape(title))
     ]
 
     panels = [
@@ -764,7 +797,9 @@ def build_comparison_report_html(metrics_result, report, report_model,
     )
 
     return ip._build_interactive_report_document(
-        workspace_html=_build_workspace_html(comparison_html, model_reports),
+        workspace_html=_build_workspace_html(
+            comparison_html, model_reports,
+            title=comparison_title(trace_list, trace_mode)),
         printable_report_html=printable_html,
     )
 

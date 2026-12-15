@@ -711,6 +711,10 @@ instead of the views described above:
 
    Programming Model Comparison of MPI, MPI+OpenMP, and MPI+CUDA executions.
 
+When *nsys2prv* traces are compared with Extrae traces, the first tab is named
+**Extrae and nsys2prv Comparison** and explains the differences between the
+metrics of both tools.
+
 The **Programming Model Comparison** tab contains:
 
 * the programming models compared and the reference execution used for

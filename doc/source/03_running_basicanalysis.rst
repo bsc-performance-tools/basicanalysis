@@ -426,10 +426,26 @@ application, list it first and preserve the input order:
    modelfactors.py --no-sort app_legacy_mpi.prv app_new_mpi_cuda.prv
 
 The comparison is supported for **Detailed** traces of MPI-based programming
-models, such as MPI, MPI+OpenMP, MPI+CUDA, and MPI+HIP. If a trace set with
-different programming models contains a Burst trace or a trace without MPI,
-BasicAnalysis stops and lists the traces that cannot be compared. These traces
-should be analyzed separately.
+models, such as MPI, MPI+OpenMP, MPI+CUDA, and MPI+HIP, and for *nsys2prv*
+traces. If a trace set with different programming models contains a Burst
+trace or another trace without MPI, BasicAnalysis stops and lists the traces
+that cannot be compared. These traces should be analyzed separately.
+
+Extrae and *nsys2prv* traces of the same application can be compared in the
+same way:
+
+.. code-block:: sh
+
+   modelfactors.py --no-sort app_extrae_1N.prv app_extrae_2N.prv \
+                   app_nsys_1N.prv app_nsys_2N.prv
+
+Extrae traces of GPU applications without MPI are also accepted in this case.
+The report then contains the **Extrae and nsys2prv Comparison** tab, with all
+the traces, and one tab per tool with the complete analysis of its traces,
+including their scalability. Compare regions of the execution that are
+equivalent in both tools. The tools record different information about MPI and
+NCCL, which affects the Host and Device metrics (see
+:ref:`sec:methodology-programming-model-comparison`).
 
 The comparison always uses the hybrid metric workflow, which covers all
 MPI-based programming models, even when ``--metrics simple`` is selected.

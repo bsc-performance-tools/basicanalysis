@@ -13,6 +13,9 @@ When the analyzed traces do not share the same programming model
       executions use different kinds of resources.
     - Execution time and Speedup (runtime ratio against the first trace)
       remain available.
+
+Traces of two tools (Extrae and nsys2prv) are compared in the same way:
+the nsys2prv traces are one more model, without MPI information.
 """
 
 from __future__ import print_function, division
@@ -20,6 +23,11 @@ from __future__ import print_function, division
 import sys
 
 from scaling import ScalingInfo
+from tracemetadata import (
+    NSYS2PRV_DISPLAY_MODE,
+    is_host_gpu_mode,
+    is_nsys2prv_mode,
+)
 
 
 GPU_RUNTIMES = ("CUDA", "HIP")
@@ -68,8 +76,12 @@ def get_programming_model(mode):
         Detailed+MPI+CUDA -> MPI+CUDA
         Burst+MPI         -> MPI
         Sampling          -> Sampling
+        nsys2prv+CUDA     -> nsys2prv (the report names only the tool)
     """
     mode = str(mode)
+
+    if is_nsys2prv_mode(mode):
+        return NSYS2PRV_DISPLAY_MODE
 
     for prefix in ("Detailed+", "Burst+"):
         if mode.startswith(prefix):
@@ -83,6 +95,48 @@ def is_gpu_model(mode):
     return get_programming_model(mode) in (
         "MPI+" + runtime for runtime in GPU_RUNTIMES
     )
+
+
+def has_device_metrics(mode):
+    """Return True for trace modes with Host and Device metrics: MPI+GPU,
+    GPU without MPI and nsys2prv."""
+    return is_gpu_model(mode) or is_host_gpu_mode(mode)
+
+
+def has_nsys2prv_trace(trace_list, trace_mode):
+    """Return True when any trace was generated with nsys2prv."""
+    return any(is_nsys2prv_mode(trace_mode[trace]) for trace in trace_list)
+
+
+def comparison_title(trace_list, trace_mode):
+    """Title of the comparison: of the tools (Extrae and nsys2prv) or of
+    the programming models."""
+    if has_nsys2prv_trace(trace_list, trace_mode):
+        return "Extrae and nsys2prv Comparison"
+    return "Programming Model Comparison"
+
+
+# What can be compared between an Extrae and an nsys2prv trace.
+NSYS2PRV_COMPARISON_NOTES = (
+    "Device metrics: same formulas for Extrae and nsys2prv traces, but NCCL "
+    "kernels and memset are Device communication in nsys2prv traces. In "
+    "Extrae traces every kernel recorded as Running is useful time, and "
+    "memset on the device is not recorded.",
+    "Kernel durations: the tools can measure different durations for the "
+    "same kernels. With many very short kernels (a few microseconds) the "
+    "difference in Device Parallel Efficiency can be large.",
+    "Time in CUDA calls: the Host time of the same calls (kernel launches, "
+    "copies, synchronization) can also differ between the tools. With many "
+    "short kernels this changes Device Offload Efficiency.",
+    "Number of GPUs: nsys2prv traces have no node information. When the GPU "
+    "metrics rows show that the node is missing, each process is assumed to "
+    "use its own GPUs. Check that the number of GPUs is the expected one.",
+    "Host metrics: nsys2prv traces have no MPI information. Their Host "
+    "useful time is the elapsed time outside CUDA calls, so the time in MPI "
+    "counts as useful. Host Parallel Efficiency and Device Offload "
+    "Efficiency are therefore not directly comparable with those of the "
+    "Extrae traces.",
+)
 
 
 def get_second_level_runtime(mode):
@@ -121,26 +175,34 @@ def is_comparison_mode(trace_list, trace_mode):
     )
 
 
-def _is_supported_mode(mode):
-    """Comparison mode supports Detailed traces of MPI-based models."""
+def _is_supported_mode(mode, with_nsys2prv=False):
+    """Comparison mode supports Detailed traces of MPI-based models and
+    nsys2prv traces; with nsys2prv traces, also Extrae traces of GPU
+    applications without MPI (the same application with both tools)."""
     mode = str(mode)
-    return mode == "Detailed+MPI" or mode.startswith("Detailed+MPI+")
+    return (
+        mode == "Detailed+MPI"
+        or mode.startswith("Detailed+MPI+")
+        or is_nsys2prv_mode(mode)
+        or (with_nsys2prv and is_host_gpu_mode(mode))
+    )
 
 
 def check_comparison_support(trace_list, trace_mode):
     """Stop the analysis when a comparison includes unsupported traces.
 
     Comparison mode supports Detailed traces of MPI-based programming
-    models. Burst traces, and traces without MPI, cannot be compared
-    with other programming models.
+    models and nsys2prv traces. Burst traces, and other traces without
+    MPI, cannot be compared with other programming models.
     """
     if not is_comparison_mode(trace_list, trace_mode):
         return
 
+    with_nsys2prv = has_nsys2prv_trace(trace_list, trace_mode)
     unsupported = [
         trace
         for trace in trace_list
-        if not _is_supported_mode(trace_mode[trace])
+        if not _is_supported_mode(trace_mode[trace], with_nsys2prv)
     ]
 
     if not unsupported:
@@ -150,7 +212,8 @@ def check_comparison_support(trace_list, trace_mode):
           "some of them cannot be compared.")
     print("          Comparison of programming models supports Detailed "
           "traces of MPI-based models")
-    print("          (MPI, MPI+OpenMP, MPI+CUDA, MPI+HIP, ...).")
+    print("          (MPI, MPI+OpenMP, MPI+CUDA, MPI+HIP, ...) and "
+          "nsys2prv traces.")
     print("")
     print("          Unsupported traces:")
     for trace in unsupported:
@@ -199,10 +262,20 @@ def print_comparison_info(trace_list, trace_mode):
     """Print the comparison-mode notice."""
     models = get_programming_models(trace_list, trace_mode)
 
-    print("Comparison of programming models:")
-    print("  Programming models : {}".format(", ".join(models)))
-    print("  Scalability metrics are not computed across programming models.")
+    with_nsys2prv = has_nsys2prv_trace(trace_list, trace_mode)
+
+    if with_nsys2prv:
+        print("Comparison of Extrae and nsys2prv traces:")
+        print("  Trace modes : {}".format(", ".join(models)))
+        print("  Scalability metrics are not computed across trace modes.")
+    else:
+        print("Comparison of programming models:")
+        print("  Programming models : {}".format(", ".join(models)))
+        print("  Scalability metrics are not computed across programming models.")
     print("  Speedup is relative to the first trace: {}".format(trace_list[0]))
+    if with_nsys2prv:
+        for note in NSYS2PRV_COMPARISON_NOTES:
+            print("  " + note)
     print("")
 
 
@@ -228,6 +301,8 @@ def _trace_kind(mode):
     """Classify a trace mode for the comparison table."""
     if is_gpu_model(mode):
         return 'gpu'
+    if is_host_gpu_mode(mode):
+        return 'host_gpu'
     if get_second_level_runtime(mode) is not None:
         return 'mpi_x'
     return 'mpi'
@@ -242,6 +317,7 @@ def build_comparison_cells(trace_list, trace_mode, mod_factors,
         MPI         -> classic MPI metrics (mod_factors)
         MPI+<CPU>   -> MPI and second-level runtime metrics (hybrid_factors)
         MPI+GPU     -> Host metrics (host_factors)
+        nsys2prv, GPU without MPI -> Host metrics without the MPI rows
 
     Device metrics are built by build_comparison_device_cells().
 
@@ -251,7 +327,7 @@ def build_comparison_cells(trace_list, trace_mode, mod_factors,
     Returns:
         list of (label, {trace: ComparisonCell or None})
     """
-    has_gpu = any(is_gpu_model(trace_mode[trace]) for trace in trace_list)
+    has_gpu = any(has_device_metrics(trace_mode[trace]) for trace in trace_list)
 
     second_level_runtimes = []
     for trace in trace_list:
@@ -294,6 +370,7 @@ def build_comparison_cells(trace_list, trace_mode, mod_factors,
         # efficiency (MPI x second-level runtime).
         row(top_label, {
             'gpu': (host_factors, 'host_parallel_eff'),
+            'host_gpu': (host_factors, 'host_parallel_eff'),
             'mpi_x': (mod_factors, 'parallel_eff', 'hybrid_eff'),
             'mpi': (mod_factors, 'parallel_eff'),
         }),
@@ -329,17 +406,20 @@ def build_comparison_cells(trace_list, trace_mode, mod_factors,
     if has_gpu:
         rows.append(row('-- Device Offload efficiency', {
             'gpu': (host_factors, 'dev_offload_eff'),
+            'host_gpu': (host_factors, 'dev_offload_eff'),
         }))
 
-    return rows
+    # MPI rows when no trace has MPI (Extrae CUDA and nsys2prv).
+    return [(label, cells) for label, cells in rows
+            if any(cell is not None for cell in cells.values())]
 
 
 def build_comparison_device_cells(trace_list, trace_mode, device_factors):
-    """Build the Device rows of the comparison table (MPI+GPU only).
+    """Build the Device rows of the comparison table (GPU traces only).
 
     Returns an empty list when no trace uses a GPU programming model.
     """
-    if not any(is_gpu_model(trace_mode[trace]) for trace in trace_list):
+    if not any(has_device_metrics(trace_mode[trace]) for trace in trace_list):
         return []
 
     rows = []
@@ -350,7 +430,7 @@ def build_comparison_device_cells(trace_list, trace_mode, device_factors):
             ('   -- Device Orchestration efficiency', 'dev_orches_eff')):
         cells = {}
         for trace in trace_list:
-            if is_gpu_model(trace_mode[trace]):
+            if has_device_metrics(trace_mode[trace]):
                 cells[trace] = ComparisonCell(
                     device_factors[key][trace], key
                 )
