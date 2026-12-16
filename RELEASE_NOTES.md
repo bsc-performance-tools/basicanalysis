@@ -416,6 +416,10 @@
 
 ### Fixes
 
+- **Print comparison** (comparison of programming models): the tables were cut
+  at the right margin in the PDF, so the last traces were missing. The
+  comparison is now printed in landscape pages, the tables fit the page width,
+  and with more than eight traces the metric tables are printed in parts.
 - GPU traces: the Application level now takes the Host units and the
   physical devices as units, with the streams of a device flattened, for
   every trace source (Extrae MPI+GPU, Extrae GPU without MPI, nsys2prv) and

@@ -317,5 +317,49 @@ class ClearReferenceMetricsTests(unittest.TestCase):
         self.assertEqual(other_metrics['speedup'][MPI], 0.5)
 
 
+
+class PrintedComparisonTests(unittest.TestCase):
+    """The printed tables are split so that no column is cut."""
+
+    def _tables(self, count, printable):
+        import comparisonreport as cr
+        from types import SimpleNamespace
+
+        traces = ["t{}.prv".format(i) for i in range(count)]
+        labels = ["{} x 1 GPU [T{}]".format(i, i + 1) for i in range(count)]
+        mode = {trace: "Detailed+MPI+CUDA" for trace in traces}
+        cells = {
+            trace: SimpleNamespace(metric_key="host_parallel_eff", value=50.0)
+            for trace in traces
+        }
+        rows = [("Host Parallel efficiency", cells, False)]
+
+        groups = (cr._print_trace_groups(traces, labels) if printable
+                  else [(traces, labels)])
+        return labels, [
+            cr._build_comparison_table_html(
+                rows, group, names, mode, printable=printable)
+            for group, names in groups
+        ]
+
+    def test_up_to_eight_traces_in_one_table(self):
+        _labels, tables = self._tables(8, True)
+        self.assertEqual(len(tables), 1)
+
+    def test_more_traces_are_split_and_none_is_lost(self):
+        labels, tables = self._tables(18, True)
+        self.assertEqual([t.count("pmc-column-model") for t in tables],
+                         [8, 8, 2])
+        for table in tables:
+            self.assertEqual(table.count(">Metric</th>"), 1)
+        for label in labels:
+            self.assertEqual(
+                sum(table.count(label + "<br>") for table in tables), 1)
+
+    def test_comparison_prints_in_landscape(self):
+        import comparisonreport as cr
+        self.assertIn("size: A4 landscape", cr.COMPARISON_STYLE)
+
+
 if __name__ == "__main__":
     unittest.main()

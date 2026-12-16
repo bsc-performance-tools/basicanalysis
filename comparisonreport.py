@@ -145,6 +145,23 @@ def _comparison_rows(metrics_result, trace_list, trace_mode):
     return rows
 
 
+# Traces per table in the printed comparison (landscape A4). With more traces,
+# the metric tables are split and each part repeats the Metric column.
+PRINT_TRACES_PER_TABLE = 8
+
+
+def _print_trace_groups(trace_list, trace_labels):
+    """Split the traces in groups that fit the width of a printed page.
+
+    Returns a list of (traces, labels).
+    """
+    step = PRINT_TRACES_PER_TABLE
+    return [
+        (trace_list[start:start + step], trace_labels[start:start + step])
+        for start in range(0, len(trace_list), step)
+    ]
+
+
 def _build_comparison_table_html(rows, trace_list, trace_labels,
                                  trace_mode, printable=False):
     """Build the efficiency comparison table (heatmap)."""
@@ -408,20 +425,32 @@ def _build_comparison_view_html(metrics_result, report, report_model,
         _build_trace_sections_html(report_model)
     )
 
-    table_html = _build_comparison_table_html(
-        rows,
-        trace_list,
-        trace_labels,
-        trace_mode,
-        printable=printable,
-    )
-
     if printable:
+        groups = _print_trace_groups(trace_list, trace_labels)
+
         # Same wrapper as the standard printable report, so the print
         # styles fit the table to the page width.
-        table_html = (
+        table_html = "\n".join(
             "<div class='print-metric-results metric-table-card "
-            "print-export-style'>{}</div>".format(table_html)
+            "print-export-style'>{}</div>".format(
+                _build_comparison_table_html(
+                    rows, traces, labels, trace_mode, printable=True,
+                )
+            )
+            for traces, labels in groups
+        )
+        general_html = "\n".join(
+            _build_general_metrics_html(
+                other_metrics, traces, labels, trace_mode,
+            )
+            for traces, labels in groups
+        )
+    else:
+        table_html = _build_comparison_table_html(
+            rows, trace_list, trace_labels, trace_mode,
+        )
+        general_html = _build_general_metrics_html(
+            other_metrics, trace_list, trace_labels, trace_mode,
         )
 
     column_note = (
@@ -457,7 +486,7 @@ def _build_comparison_view_html(metrics_result, report, report_model,
         interaction_hint = ip._build_metric_interaction_hint_html()
 
     return """
-    <section class="application-panel" aria-label="{title}">
+    <section class="application-panel{print_class}" aria-label="{title}">
         <div class="workspace-panel">
             <h2>{title}</h2>
 
@@ -493,13 +522,12 @@ def _build_comparison_view_html(metrics_result, report, report_model,
     </section>
     """.format(
         title=html.escape(comparison_title(trace_list, trace_mode), quote=True),
+        print_class=" pmc-print-view" if printable else "",
         notice_html=_build_notice_html(trace_list, trace_mode, trace_labels),
         trace_config_html=trace_config_html,
         execution_mapping_html=execution_mapping_html,
         column_note=column_note,
-        general_html=_build_general_metrics_html(
-            other_metrics, trace_list, trace_labels, trace_mode,
-        ),
+        general_html=general_html,
         interaction_hint=interaction_hint,
         metric_info_script=metric_info_script,
         table_html=table_html,
@@ -635,6 +663,72 @@ COMPARISON_STYLE = """
         border: 1px solid var(--border);
         border-radius: var(--radius-md);
         background: var(--surface);
+    }
+
+    /*
+     * Print comparison: landscape pages, and tables that fit the page width
+     * (a printed page cannot scroll: what does not fit is cut).
+     */
+    @page {
+        size: A4 landscape;
+        margin: 12mm;
+    }
+
+    @media print {
+        .pmc-print-view,
+        .pmc-print-view .workspace-panel,
+        .pmc-print-view .report-section,
+        .pmc-print-view .efficiency-table-wrapper {
+            overflow: visible !important;
+        }
+
+        .pmc-print-view,
+        .pmc-print-view .workspace-panel {
+            border: 0 !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+        }
+
+        .pmc-print-view .print-metric-results,
+        .pmc-print-view .metric-table {
+            width: 100% !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
+            margin-bottom: 12px !important;
+        }
+
+        .pmc-print-view .metric-table {
+            display: table !important;
+        }
+
+        .pmc-print-view .metric-table th,
+        .pmc-print-view .metric-table td {
+            min-width: 0 !important;
+            padding: 5px 7px !important;
+            font-size: 9pt !important;
+        }
+
+        /* Long trace names continue in the next line. */
+        .pmc-print-view .metric-table code {
+            white-space: normal !important;
+            overflow-wrap: anywhere;
+        }
+
+        .pmc-print-view thead {
+            display: table-header-group;
+        }
+
+        .pmc-print-view tr,
+        .pmc-print-view .metric-table,
+        .pmc-print-view .print-metric-results,
+        .pmc-print-view .efficiency-scale-panel {
+            break-inside: avoid;
+        }
+
+        .pmc-print-view h3,
+        .pmc-print-view .section-description {
+            break-after: avoid;
+        }
     }
 </style>
 """

@@ -746,7 +746,9 @@ generates when those traces are analyzed alone, and it provides its own
 navigation, Metric Details, and export functions.
 
 The **Print comparison** button prints the Programming Model Comparison tab
-or saves it as PDF. The report of each programming model is printed from its
+or saves it as PDF, in landscape pages. With more than eight traces, the
+General metrics and Efficiency metrics tables are printed in parts of up to
+eight traces, and each part repeats the Metric column. The report of each programming model is printed from its
 own export menu.
 
 A typical comparison starts in the Programming Model Comparison tab to
