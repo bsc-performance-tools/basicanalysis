@@ -116,12 +116,13 @@ def build_argument_parser():
                              'is not found in the .pcf of the traces')
     parser.add_argument("--comm-kernels", metavar="FILE", type=_comm_kernels_argument,
                         default=None,
-                        help='nsys2prv traces: file with the names of kernels to count as Device '
-                             'communication instead of useful time, one pattern per line (a part '
-                             'of the name or a regular expression, case ignored; lines starting '
-                             'with # are comments). For communication kernels that are not NCCL '
-                             'kernels or memory copies, e.g. the all-reduce kernels of a '
-                             'framework. The names are searched in the .pcf of each trace')
+                        help='GPU traces (Extrae and nsys2prv): file with the names of kernels '
+                             'to count as Device communication instead of useful time, one '
+                             'pattern per line (a part of the name or a regular expression, case '
+                             'ignored; lines starting with # are comments). For communication '
+                             'kernels that are not memory transfers, e.g. the kernels that pack '
+                             'and unpack the buffers of an MPI exchange, or the all-reduce kernels '
+                             'of a framework. The names are searched in the .pcf of each trace')
     parser.add_argument("--thresholds", metavar="CRITICAL,ATTENTION", type=_thresholds_argument,
                         default=None,
                         help='efficiency thresholds, in %%, of the colors of the efficiency tables and '

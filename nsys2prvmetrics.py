@@ -903,6 +903,48 @@ def resolve_comm_kernels(pcf_path, kernel_code, patterns):
     return matched, unmatched
 
 
+def print_comm_kernels(comm_kernels, unmatched, display_name=None):
+    """Standard output of --comm-kernels for one trace: the kernels found
+    ({value: name}) and the patterns without a kernel. display_name, when
+    given, shortens the names (long C++ names of Extrae traces)."""
+    if comm_kernels:
+        print('==> Kernels counted as Device communication (--comm-kernels):')
+        for value, name in comm_kernels.items():
+            print('    {}: {}'.format(
+                value, display_name(name) if display_name else name))
+    else:
+        print('==WARNING== No kernel of the trace matches --comm-kernels: '
+              'all kernels are useful time.')
+    if unmatched:
+        print('==WARNING== --comm-kernels patterns without a kernel in this '
+              'trace: ' + ', '.join(unmatched))
+
+
+# Longest short kernel name kept with its template arguments.
+SHORT_KERNEL_NAME_MAX = 40
+
+
+def short_kernel_name(name):
+    """Short name of a kernel label of an Extrae .pcf, for the standard
+    output and the report. Extrae labels are 'abbreviated [full name]', and
+    with C++ templates the abbreviation is the same for many kernels
+    ('void clover::par_ranged1d_kernel'), so the short name comes from the
+    full name: the function of the &(name(...)) pattern of the lambdas
+    (CloverLeaf), or the name without 'void ' and the parameters, and
+    without the template arguments when long."""
+    full = name
+    match = re.search(r'\[(.*)\]\s*$', name)
+    if match:
+        full = match.group(1)
+    match = re.search(r'&\(?(\w+)\(', full)
+    if match:
+        return match.group(1)
+    short = re.sub(r'^void\s+', '', full.strip()).split('(')[0].strip()
+    if len(short) > SHORT_KERNEL_NAME_MAX:
+        short = short.split('<')[0].strip()
+    return short or name
+
+
 def comm_kernels_by_trace(raw_data, trace_list):
     """Kernels given with --comm-kernels, for the report:
     {trace: (names, time in s)}, only traces where a kernel matched."""
@@ -1447,16 +1489,7 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         trace_name_control + '.pcf', events['resolution']['kernel'].code,
         getattr(cmdl_args, 'comm_kernels', None))
     if getattr(cmdl_args, 'comm_kernels', None):
-        if comm_kernels:
-            print('==> Kernels counted as Device communication (--comm-kernels):')
-            for value, name in comm_kernels.items():
-                print('    {}: {}'.format(value, name))
-        else:
-            print('==WARNING== No kernel of the trace matches --comm-kernels: '
-                  'all kernels are useful time.')
-        if comm_unmatched:
-            print('==WARNING== --comm-kernels patterns without a kernel in this '
-                  'trace: ' + ', '.join(comm_unmatched))
+        print_comm_kernels(comm_kernels, comm_unmatched)
     if comm_kernels:
         stats['kernel_values_streams'] = trace_name + '.kernel_values_streams.stats.csv'
         written, _missing = write_trace_cfgs(

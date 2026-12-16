@@ -45,6 +45,8 @@ from collections import OrderedDict
 from nsys2prvevents import parse_pcf_event_types, rewrite_cfg
 from gpuassessment import (host_call_group_times, host_calls_by_name,
                            parse_cuda_calls_by_name, NS_PER_US)
+from nsys2prvmetrics import (kernel_profile, parse_nsys2prv_timeline,
+                             short_kernel_name)
 
 CFG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        'cfgs', 'extrae-gpu')
@@ -199,37 +201,17 @@ def host_rows(stats_path):
     return [label for label, _fields in rows if is_host_row(label)]
 
 
-# Longest short name with its template arguments (SendPlane<4>).
-SHORT_NAME_MAX = 40
-
-
-def short_kernel_name(name):
-    """Short name of a kernel label of the .pcf. Paraver labels are
-    'abbreviated [full name]' (older Extrae abbreviates with '..'), so the
-    short name comes from the full name: the lambda of the &(name(...))
-    pattern of C++ templates (CloverLeaf), or the name without 'void ' and
-    the parameters, and without the template arguments when long."""
-    full = name
-    match = re.search(r'\[(.*)\]\s*$', name)
-    if match:
-        full = match.group(1)
-    match = re.search(r'&\(?(\w+)\(', full)
-    if match:
-        return match.group(1)
-    short = re.sub(r'^void\s+', '', full.strip()).split('(')[0].strip()
-    if len(short) > SHORT_NAME_MAX:
-        short = short.split('<')[0].strip()
-    return short or name
-
-
-def parse_kernels(stats):
+def parse_kernels(stats, comm_names=()):
     """Kernels of the GPU streams: list of {'name', 'short', 'time_us',
     'launches', 'grid_min', 'grid_max', 'block_min', 'block_max',
     'duration_min', 'duration_max'} (None when not in the trace; durations
     in us), added over the streams, largest time first.
 
     stats: {cfg name: stats path} (kernel_time, kernel_count,
-    kernel_grid_min/max, kernel_block_min/max, kernel_duration_min/max)."""
+    kernel_grid_min/max, kernel_block_min/max, kernel_duration_min/max).
+    comm_names: kernels counted as Device communication (NCCL,
+    --comm-kernels), left out."""
+    comm_names = {name.strip() for name in comm_names}
     header, time_rows = _read_table(stats.get('kernel_time'))
     if not header:
         return []
@@ -250,7 +232,7 @@ def parse_kernels(stats):
             continue
         for column, (kernel, text) in enumerate(zip(header, fields)):
             time_ns = _number(text)
-            if not kernel or not time_ns:
+            if not kernel or not time_ns or kernel in comm_names:
                 continue
             entry = kernels.setdefault(kernel, {
                 'name': kernel, 'short': short_kernel_name(kernel),
@@ -416,7 +398,19 @@ def stream_usage(stats):
     return raw
 
 
-def per_gpu(stats, thread_devices, active_by_device):
+def compute_kernel_usage(kernel_values_path, stream_to_device, comm_values):
+    """Duration ranges and streams (raw data of kernel_duration_bins and
+    stream_usage) without the kernels counted as Device communication
+    (comm_values: their values in the kernel event), from the timeline of
+    the kernel of each burst (kernel_values_streams.cfg), as in nsys2prv
+    traces."""
+    profile = kernel_profile(parse_nsys2prv_timeline(kernel_values_path), {},
+                             stream_to_device, comm_values=comm_values)
+    return {key: value for key, value in profile.items()
+            if key not in ('extrae_kernels', 'extrae_gpus')}
+
+
+def per_gpu(stats, thread_devices, active_by_device, comm_names=()):
     """Work of each GPU: list of {'device', 'processes', 'active_us',
     'kernel_time_us', 'launches'}, in the order of the devices.
 
@@ -425,7 +419,9 @@ def per_gpu(stats, thread_devices, active_by_device):
     active_by_device: {device key: kernel-active time in us} (the Running
     state of the streams of the GPU merged, as the Device Load Balance).
     kernel_time_us is added over the streams (it can exceed active_us when
-    streams overlap); launches from kernel_count (None without it)."""
+    streams overlap); launches from kernel_count (None without it).
+    comm_names: kernels counted as Device communication, left out."""
+    comm_names = {name.strip() for name in comm_names}
     if not active_by_device:
         return []
     gpus = OrderedDict(
@@ -435,14 +431,16 @@ def per_gpu(stats, thread_devices, active_by_device):
         for device in sorted(active_by_device, key=_natural_key))
     for name, key, scale in (('kernel_time', 'kernel_time_us', NS_PER_US),
                              ('kernel_count', 'launches', 1.0)):
-        _header, rows = _read_table(stats.get(name))
+        header, rows = _read_table(stats.get(name))
         if len(rows) != len(thread_devices):
             continue
         for (label, fields), (thread_obj, device) in zip(rows,
                                                          thread_devices):
             if device not in gpus or is_host_row(label):
                 continue
-            value = sum(_number(text) or 0.0 for text in fields) / scale
+            value = sum(_number(text) or 0.0
+                        for kernel, text in zip(header, fields)
+                        if kernel not in comm_names) / scale
             gpu = gpus[device]
             gpu[key] = (gpu[key] or 0.0) + value
             if value > 0:

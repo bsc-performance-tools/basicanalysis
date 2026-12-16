@@ -98,17 +98,15 @@
   Validated against the `.prv` on the ring traces (4 and 16 GPUs: 30 and
   150 SendRecv per GPU, 404 and 1,963 µs on average, the same as the events);
   the other results are unchanged (vLLM CSV files identical).
-- `--comm-kernels FILE` for nsys2prv traces: kernels counted as Device
-  communication instead of useful time, given by name (one pattern per line,
-  part of the name or regular expression), for communication kernels that are
-  not NCCL kernels or memory copies (for example, framework all-reduce
-  kernels). The names are searched in the `.pcf` of each trace; the standard
-  output and the report (under the Device table of the Heterogeneous Model
-  view) list the kernels found and their time, and `rawdata.csv` gives the
-  time of these kernels and of all the kernels. The hardware counters
-  relative to Kernel Time keep the time of all the kernels. New cfg
-  `cfgs/nsys2prv/kernel_values_streams.cfg` (kernel of each burst), only run
-  with the option.
+- Extrae and nsys2prv traces can be analyzed together (before, BasicAnalysis
+  stopped with "some of them cannot be compared"). The report has an
+  **Extrae and nsys2prv Comparison** tab with all the traces and one tab per
+  tool with its complete analysis. The output explains the differences:
+  nsys2prv traces have no MPI information (the time in MPI counts as Host
+  useful time), memset on the GPU is not recorded in Extrae traces, and
+  both tools can measure different durations for very short kernels and for the
+  CUDA calls. nsys2prv traces have no node information, so the output also
+  explains how their number of GPUs is obtained.
 - Exported table images (PNG, ZIP and assessment slides) are the tables as
   shown in the report: the "Columns: ..." line is no longer drawn below the
   table. It is written in the PNG metadata (Description, with the table
@@ -135,6 +133,30 @@
   Efficiency and Speedup and the workload-adjusted ones. In GPU traces, IPC
   and frequency are shown for the Host (CPU counters) and the Device (GPC
   clock of the nsys2prv GPU metrics).
+- NCCL kernels are Device communication in Extrae traces too, as in nsys2prv
+  traces. Before, they counted as Device useful time, because the Running state
+  does not tell which kernel runs. They are found automatically by their event
+  ("NCCL kernel execution") or by their name (`ncclKernel_...`,
+  `ncclDevKernel_...`), and the standard output shows their time. Traces
+  without NCCL kernels give the same results as before.
+- `--comm-kernels FILE` for GPU traces (Extrae and nsys2prv): kernels
+  counted as Device communication instead of useful time, given by name (one
+  pattern per line, part of the name or regular expression), for
+  communication kernels that are not memory transfers, for example the
+  kernels that pack and unpack the buffers of an MPI halo exchange or
+  framework all-reduce kernels. The names are searched in the `.pcf` of each
+  trace (the kernel event of Extrae traces is found by its label: CUDA or
+  HIP). The standard output and the report (under the Device table of the
+  Heterogeneous Model view) list the kernels found and their time, and
+  `rawdata.csv` gives the time of these kernels and of all the kernels. In
+  Extrae traces the Runtime Model changes too. The kernel profile of the
+  Complementary Metrics leaves out the communication kernels (these and the
+  NCCL kernels) with both tools, and in nsys2prv traces the hardware counters
+  relative to Kernel Time keep the time of all the kernels. New cfgs
+  `cfgs/kernel_values_streams.cfg` (Extrae) and
+  `cfgs/nsys2prv/kernel_values_streams.cfg` (kernel of each burst), only run
+  with the option. Validated against the `.prv` on CloverLeaf (Extrae 5.1.3,
+  4/8/16 GPUs) and on ring traces (nsys2prv).
 - Useful Duration timeline for nsys2prv traces in **Validate in Paraver**.
   The Extrae `useful_duration.cfg` uses the Running state, which nsys2prv
   traces do not have, so Paraver showed an empty timeline. Each nsys2prv
@@ -630,6 +652,10 @@
 
 ### Fixes
 
+- **Print comparison** (comparison of programming models): the tables were cut
+  at the right margin in the PDF, so the last traces were missing. The
+  comparison is now printed in landscape pages, the tables fit the page width,
+  and with more than eight traces the metric tables are printed in parts.
 - GPU traces: the Application level now takes the Host units and the
   physical devices as units, with the streams of a device flattened, for
   every trace source (Extrae MPI+GPU, Extrae GPU without MPI, nsys2prv) and
