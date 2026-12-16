@@ -25,6 +25,7 @@ from comparison import (
     clear_reference_metrics,
     get_comparison_scaling_info,
     get_programming_model,
+    has_nsys2prv_trace,
     is_comparison_mode,
 )
 from configuration import (
@@ -1032,10 +1033,11 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
         is_mpi_gpu = trace_mode[trace] in ('Detailed+MPI+CUDA','Detailed+MPI+HIP',)        
 
         # GPU without MPI (serial host): Host/Device model with the
-        # TALP-style metrics. The classic model uses the simple metrics.
+        # TALP-style metrics. The classic model uses the simple metrics,
+        # except in a comparison, which always shows Host and Device.
         is_host_gpu = (
             is_host_gpu_mode(trace_mode[trace])
-            and cmdl_args.pop_model_to_apply == 'talp'
+            and (cmdl_args.pop_model_to_apply == 'talp' or comparison)
         )
 
         # Control OutMPI values no availables
@@ -2721,7 +2723,10 @@ def print_comparison_table(mod_factors, hybrid_factors, device_factors,
         trace_list, trace_mode,
     )
 
-    print('\n Overview of the Efficiency metrics (comparison of programming models):')
+    with_nsys2prv = has_nsys2prv_trace(trace_list, trace_mode)
+    print('\n Overview of the Efficiency metrics (comparison of {}):'.format(
+        'Extrae and nsys2prv traces' if with_nsys2prv
+        else 'programming models'))
 
     longest_name = max(
         len(label)
@@ -2776,6 +2781,16 @@ def print_comparison_table(mod_factors, hybrid_factors, device_factors,
 
     print(''.ljust(len(line_head), '='))
     print('Empty cells: metric not applicable to the programming model.')
+    if with_nsys2prv:
+        print('nsys2prv traces: no MPI information; the time in MPI counts as '
+              'Host useful time.')
+        print('Device metrics: same definitions in both tools (copies and NCCL '
+              'kernels are Device communication); Extrae does not record memset '
+              'on the GPU.')
+        print('Very short kernels: the tools can measure different durations of '
+              'the kernels and of the CUDA calls.')
+        print('Number of GPUs: nsys2prv traces have no node information; check '
+              'that it is the expected one.')
     if len(warning_simulation) > 0:
         print("===> Warning! Metrics obtained from simulated traces exceed 100%. "
               "Please review original and simulated traces.")

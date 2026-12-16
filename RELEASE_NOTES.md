@@ -25,6 +25,15 @@
 
 ### New Features
 
+- Extrae and nsys2prv traces can be analyzed together (before, BasicAnalysis
+  stopped with "some of them cannot be compared"). The report has an
+  **Extrae and nsys2prv Comparison** tab with all the traces and one tab per
+  tool with its complete analysis. The output explains the differences:
+  nsys2prv traces have no MPI information (the time in MPI counts as Host
+  useful time), memset on the GPU is not recorded in Extrae traces, and
+  both tools can measure different durations for very short kernels and for the
+  CUDA calls. nsys2prv traces have no node information, so the output also
+  explains how their number of GPUs is obtained.
 - Exported table images (PNG, ZIP and assessment slides) are the tables as
   shown in the report: the "Columns: ..." line is no longer drawn below the
   table. It is written in the PNG metadata (Description, with the table
@@ -407,6 +416,10 @@
 
 ### Fixes
 
+- **Print comparison** (comparison of programming models): the tables were cut
+  at the right margin in the PDF, so the last traces were missing. The
+  comparison is now printed in landscape pages, the tables fit the page width,
+  and with more than eight traces the metric tables are printed in parts.
 - GPU traces: the Application level now takes the Host units and the
   physical devices as units, with the streams of a device flattened, for
   every trace source (Extrae MPI+GPU, Extrae GPU without MPI, nsys2prv) and

@@ -179,6 +179,8 @@ correctly, cannot be fully characterized by the Device execution-domain
 metrics.
 
 
+.. _sec:gpu-trace-sources:
+
 GPU Trace Sources: Extrae and nsys2prv
 --------------------------------------
 
@@ -441,13 +443,43 @@ analysis or specialized I/O performance-analysis tools may be required for
 further diagnosis.
 
 
+.. _sec:limitations-comparison:
+
 Comparison of Programming Models
 --------------------------------
 
 The comparison of executions that use different programming models is
 supported for Detailed traces of MPI-based programming models, such as MPI,
-MPI+OpenMP, MPI+CUDA, and MPI+HIP. Burst traces and traces without MPI cannot
-be included in such a comparison and must be analyzed separately.
+MPI+OpenMP, MPI+CUDA, and MPI+HIP, and for *nsys2prv* traces. Burst traces and
+other traces without MPI cannot be included in such a comparison and must be
+analyzed separately (Extrae traces of GPU applications without MPI can be
+compared with *nsys2prv* traces).
+
+*nsys2prv* traces have no MPI information: their Host Parallel Efficiency and
+Device Offload Efficiency count the time in MPI as useful and are not directly
+comparable with those of Extrae traces. The Device metrics have the same
+definitions in both tools, except that ``memset`` on the GPU is not recorded in
+Extrae traces. Differences between the two tools also
+include their different overhead and, when the traces are cut, the region that
+each one covers.
+
+The duration of the kernels can also differ. In SIESTA (4 to 32 GPUs, the same
+region and practically the same number of kernels with both tools), every
+kernel was on average 5.4 to 5.7 microseconds longer in the Extrae traces. The
+mean kernel duration in the *nsys2prv* traces was only 5 to 7 microseconds, so
+the Device useful time of the Extrae traces was 1.8 to 2.2 times larger, and
+Device Parallel Efficiency was higher (for example, 11.2% and 7.3% with 4
+GPUs). Compare the number of kernels and their mean duration before
+interpreting a difference in the Device metrics.
+
+The time of the CUDA calls on the Host differs too. In the same SIESTA traces, a
+kernel launch took about 12 microseconds in Extrae and 3.2 to 3.6 microseconds
+in *nsys2prv*, and the Host time in CUDA calls was about 3 times larger in
+Extrae. Device Offload Efficiency was 64% to 77% in Extrae and 91% to 94% in
+*nsys2prv*. Part of this difference comes from the time in MPI, which is
+excluded in Extrae traces and counts as useful in *nsys2prv* traces. The rest
+comes from the longer CUDA calls. The two values should therefore not be
+compared directly.
 
 Scalability metrics, Global Efficiency, Efficiency, and the detection of the
 scaling model are not computed across programming models, because they would

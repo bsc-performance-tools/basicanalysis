@@ -11,11 +11,13 @@ from comparison import (
     build_comparison_rows,
     check_comparison_support,
     clear_reference_metrics,
+    comparison_title,
     get_comparison_scaling_info,
     get_programming_model,
     get_second_level_runtime,
     is_comparison_mode,
     is_gpu_model,
+    print_comparison_info,
 )
 
 
@@ -23,6 +25,7 @@ CUDA = "cuda.prv"
 HIP = "hip.prv"
 MPI = "mpi.prv"
 OMP = "mpi_omp.prv"
+NSYS = "nsys.prv"
 
 
 def _factors(keys, values):
@@ -84,6 +87,34 @@ class ComparisonModeTests(unittest.TestCase):
     def test_supported_comparison_does_not_stop(self):
         trace_mode = {CUDA: "Detailed+MPI+CUDA", MPI: "Detailed+MPI"}
         check_comparison_support([CUDA, MPI], trace_mode)
+
+    def test_nsys2prv_with_extrae_does_not_stop(self):
+        for mode in ("Detailed+MPI+CUDA", "Detailed+CUDA"):
+            trace_mode = {CUDA: mode, NSYS: "nsys2prv+CUDA"}
+            self.assertTrue(is_comparison_mode([CUDA, NSYS], trace_mode))
+            check_comparison_support([CUDA, NSYS], trace_mode)
+            output = io.StringIO()
+            with redirect_stdout(output):
+                print_comparison_info([CUDA, NSYS], trace_mode)
+            self.assertIn("Extrae and nsys2prv", output.getvalue())
+            self.assertIn("no MPI information", output.getvalue())
+
+    def test_gpu_without_mpi_and_burst_still_stop(self):
+        for trace_mode in (
+                {CUDA: "Detailed+CUDA", MPI: "Detailed+MPI"},
+                {NSYS: "nsys2prv+CUDA", MPI: "Burst+MPI"}):
+            with redirect_stdout(io.StringIO()), \
+                    self.assertRaises(SystemExit):
+                check_comparison_support(list(trace_mode), trace_mode)
+
+    def test_titles(self):
+        self.assertEqual(get_programming_model("nsys2prv+CUDA"), "nsys2prv")
+        self.assertEqual(comparison_title(
+            [CUDA, NSYS], {CUDA: "Detailed+MPI+CUDA", NSYS: "nsys2prv+CUDA"}),
+            "Extrae and nsys2prv Comparison")
+        self.assertEqual(comparison_title(
+            [CUDA, MPI], {CUDA: "Detailed+MPI+CUDA", MPI: "Detailed+MPI"}),
+            "Programming Model Comparison")
 
     def test_scaling_info_disables_scaling_analysis(self):
         scaling_info = get_comparison_scaling_info()
@@ -185,6 +216,35 @@ class ComparisonRowsTests(_ComparisonFixture):
         self.assertEqual(device_pe[MPI], NOT_APPLICABLE)
 
 
+class Nsys2prvRowsTests(_ComparisonFixture):
+
+    def test_nsys2prv_has_host_and_device_but_no_mpi_rows(self):
+        self.trace_mode[NSYS] = "nsys2prv+CUDA"
+        self.host_factors['host_parallel_eff'][NSYS] = 70.0
+        self.host_factors['dev_offload_eff'][NSYS] = 70.0
+        for values in self.device_factors.values():
+            values[NSYS] = 40.0
+        rows = dict(build_comparison_rows(
+            [CUDA, NSYS], self.trace_mode, self.mod_factors,
+            self.hybrid_factors, self.host_factors))
+        self.assertEqual(rows['Host Parallel efficiency'][NSYS], 70.0)
+        self.assertEqual(rows['-- Device Offload efficiency'][NSYS], 70.0)
+        for label, values in rows.items():
+            if 'MPI' in label or 'Serial' in label or 'Transfer' in label:
+                self.assertEqual(values[NSYS], NOT_APPLICABLE, label)
+                self.assertEqual(values[CUDA], 100.0, label)
+        for _label, values in build_comparison_device_rows(
+                [CUDA, NSYS], self.trace_mode, self.device_factors):
+            self.assertEqual(values, {CUDA: 50.0, NSYS: 40.0})
+        # No trace with MPI: no MPI rows.
+        self.trace_mode[CUDA] = "Detailed+CUDA"
+        labels = [label for label, _values in build_comparison_rows(
+            [CUDA, NSYS], self.trace_mode, self.mod_factors,
+            self.hybrid_factors, self.host_factors)]
+        self.assertEqual(labels, ['Host Parallel efficiency',
+                                  '-- Device Offload efficiency'])
+
+
 class ComparisonCellsTests(_ComparisonFixture):
     """Cells refer to the metric of each trace's own programming model."""
 
@@ -255,6 +315,50 @@ class ClearReferenceMetricsTests(unittest.TestCase):
         # Per-trace metrics and runtime Speedup are kept.
         self.assertEqual(mod_factors['parallel_eff'][CUDA], 90.0)
         self.assertEqual(other_metrics['speedup'][MPI], 0.5)
+
+
+
+class PrintedComparisonTests(unittest.TestCase):
+    """The printed tables are split so that no column is cut."""
+
+    def _tables(self, count, printable):
+        import comparisonreport as cr
+        from types import SimpleNamespace
+
+        traces = ["t{}.prv".format(i) for i in range(count)]
+        labels = ["{} x 1 GPU [T{}]".format(i, i + 1) for i in range(count)]
+        mode = {trace: "Detailed+MPI+CUDA" for trace in traces}
+        cells = {
+            trace: SimpleNamespace(metric_key="host_parallel_eff", value=50.0)
+            for trace in traces
+        }
+        rows = [("Host Parallel efficiency", cells, False)]
+
+        groups = (cr._print_trace_groups(traces, labels) if printable
+                  else [(traces, labels)])
+        return labels, [
+            cr._build_comparison_table_html(
+                rows, group, names, mode, printable=printable)
+            for group, names in groups
+        ]
+
+    def test_up_to_eight_traces_in_one_table(self):
+        _labels, tables = self._tables(8, True)
+        self.assertEqual(len(tables), 1)
+
+    def test_more_traces_are_split_and_none_is_lost(self):
+        labels, tables = self._tables(18, True)
+        self.assertEqual([t.count("pmc-column-model") for t in tables],
+                         [8, 8, 2])
+        for table in tables:
+            self.assertEqual(table.count(">Metric</th>"), 1)
+        for label in labels:
+            self.assertEqual(
+                sum(table.count(label + "<br>") for table in tables), 1)
+
+    def test_comparison_prints_in_landscape(self):
+        import comparisonreport as cr
+        self.assertIn("size: A4 landscape", cr.COMPARISON_STYLE)
 
 
 if __name__ == "__main__":
