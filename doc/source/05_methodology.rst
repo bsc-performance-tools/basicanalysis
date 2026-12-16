@@ -1122,6 +1122,36 @@ Metrics that do not apply to a programming model are left empty. The Metric
 Details of each value describe the metric of the corresponding execution's
 programming model.
 
+Extrae and nsys2prv traces
+--------------------------
+
+*nsys2prv* traces are compared with their Host and Device metrics. Their MPI
+rows are empty, because these traces have no MPI information. Both tools use
+the same formulas, but they record different information (see
+:ref:`sec:gpu-trace-sources`), which must be considered when their values are
+compared:
+
+* **Device metrics**: the definitions are the same in both tools. Kernels are
+  useful time, and memory copies and NCCL kernels are Device communication. The
+  only difference is ``memset``, which is Device communication in *nsys2prv*
+  traces and is not recorded on the GPU in Extrae traces.
+* **Kernel durations**: both tools can record the same kernels with different
+  durations. The difference matters for applications with many kernels of a
+  few microseconds (see :ref:`sec:limitations-comparison`).
+* **Time in CUDA calls**: the Host time of the same CUDA calls can also differ
+  between the tools, which changes Device Offload Efficiency.
+* **Number of GPUs**: in Extrae traces, a GPU is identified by the node of the
+  process and the device in the label of the stream. *nsys2prv* traces have no
+  node information. When the trace has more GPU metrics rows than GPUs
+  identified by their device number, each process is assumed to use its own
+  GPUs, and the output prints a message. Without GPU metrics rows this check is
+  not possible: processes with the same device number are analyzed as sharing
+  the GPU, with a warning.
+* **Host metrics**: the Host useful time of an *nsys2prv* trace is the elapsed
+  time outside CUDA calls, so the time in MPI counts as useful, and Host
+  Parallel Efficiency equals Device Offload Efficiency. In an MPI+CUDA Extrae
+  trace, the time in MPI is a loss described by MPI Parallel Efficiency.
+
 Reference execution and Speedup
 -------------------------------
 

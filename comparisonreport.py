@@ -24,10 +24,13 @@ import os
 import interactiveplots as ip
 
 from comparison import (
+    NSYS2PRV_COMPARISON_NOTES,
     build_comparison_cells,
     build_comparison_device_cells,
+    comparison_title,
     get_programming_model,
     get_programming_models,
+    has_nsys2prv_trace,
 )
 from report.renderer.html import (
     render_execution_mapping,
@@ -140,6 +143,23 @@ def _comparison_rows(metrics_result, trace_list, trace_mode):
     ]
 
     return rows
+
+
+# Traces per table in the printed comparison (landscape A4). With more traces,
+# the metric tables are split and each part repeats the Metric column.
+PRINT_TRACES_PER_TABLE = 8
+
+
+def _print_trace_groups(trace_list, trace_labels):
+    """Split the traces in groups that fit the width of a printed page.
+
+    Returns a list of (traces, labels).
+    """
+    step = PRINT_TRACES_PER_TABLE
+    return [
+        (trace_list[start:start + step], trace_labels[start:start + step])
+        for start in range(0, len(trace_list), step)
+    ]
 
 
 def _build_comparison_table_html(rows, trace_list, trace_labels,
@@ -277,6 +297,34 @@ def _build_comparison_table_html(rows, trace_list, trace_labels,
 def _build_notice_html(trace_list, trace_mode, trace_labels):
     models = get_programming_models(trace_list, trace_mode)
 
+    if has_nsys2prv_trace(trace_list, trace_mode):
+        return """
+    <div class="analysis-scope-note">
+        <h3>Comparison of Extrae and nsys2prv traces</h3>
+        <p>
+            The analyzed traces were generated with different tools or
+            programming models: <strong>{models}</strong>. Each trace is
+            described with its own efficiency metrics. Empty cells
+            correspond to metrics that its trace cannot give.
+        </p>
+        <ul>{notes}</ul>
+        <p>
+            Scalability metrics are not computed between Extrae and nsys2prv
+            traces: open the tab of each one for the complete analysis of its
+            traces, with their scalability. Speedup is the runtime ratio
+            relative to the first trace (<strong>{reference}</strong>,
+            <code>{reference_trace}</code>); it also includes the different
+            overhead of the tools and the different regions of the traces.
+        </p>
+    </div>
+    """.format(
+            models=html.escape(", ".join(models)),
+            notes="".join("<li>{}</li>".format(html.escape(note))
+                          for note in NSYS2PRV_COMPARISON_NOTES),
+            reference=html.escape(trace_labels[0] if trace_labels else ""),
+            reference_trace=html.escape(os.path.basename(trace_list[0])),
+        )
+
     return """
     <div class="analysis-scope-note">
         <h3>Comparison of programming models</h3>
@@ -377,20 +425,32 @@ def _build_comparison_view_html(metrics_result, report, report_model,
         _build_trace_sections_html(report_model)
     )
 
-    table_html = _build_comparison_table_html(
-        rows,
-        trace_list,
-        trace_labels,
-        trace_mode,
-        printable=printable,
-    )
-
     if printable:
+        groups = _print_trace_groups(trace_list, trace_labels)
+
         # Same wrapper as the standard printable report, so the print
         # styles fit the table to the page width.
-        table_html = (
+        table_html = "\n".join(
             "<div class='print-metric-results metric-table-card "
-            "print-export-style'>{}</div>".format(table_html)
+            "print-export-style'>{}</div>".format(
+                _build_comparison_table_html(
+                    rows, traces, labels, trace_mode, printable=True,
+                )
+            )
+            for traces, labels in groups
+        )
+        general_html = "\n".join(
+            _build_general_metrics_html(
+                other_metrics, traces, labels, trace_mode,
+            )
+            for traces, labels in groups
+        )
+    else:
+        table_html = _build_comparison_table_html(
+            rows, trace_list, trace_labels, trace_mode,
+        )
+        general_html = _build_general_metrics_html(
+            other_metrics, trace_list, trace_labels, trace_mode,
         )
 
     column_note = (
@@ -426,9 +486,9 @@ def _build_comparison_view_html(metrics_result, report, report_model,
         interaction_hint = ip._build_metric_interaction_hint_html()
 
     return """
-    <section class="application-panel" aria-label="Programming model comparison">
+    <section class="application-panel{print_class}" aria-label="{title}">
         <div class="workspace-panel">
-            <h2>Programming Model Comparison</h2>
+            <h2>{title}</h2>
 
             {notice_html}
 
@@ -461,13 +521,13 @@ def _build_comparison_view_html(metrics_result, report, report_model,
         </div>
     </section>
     """.format(
+        title=html.escape(comparison_title(trace_list, trace_mode), quote=True),
+        print_class=" pmc-print-view" if printable else "",
         notice_html=_build_notice_html(trace_list, trace_mode, trace_labels),
         trace_config_html=trace_config_html,
         execution_mapping_html=execution_mapping_html,
         column_note=column_note,
-        general_html=_build_general_metrics_html(
-            other_metrics, trace_list, trace_labels, trace_mode,
-        ),
+        general_html=general_html,
         interaction_hint=interaction_hint,
         metric_info_script=metric_info_script,
         table_html=table_html,
@@ -604,6 +664,72 @@ COMPARISON_STYLE = """
         border-radius: var(--radius-md);
         background: var(--surface);
     }
+
+    /*
+     * Print comparison: landscape pages, and tables that fit the page width
+     * (a printed page cannot scroll: what does not fit is cut).
+     */
+    @page {
+        size: A4 landscape;
+        margin: 12mm;
+    }
+
+    @media print {
+        .pmc-print-view,
+        .pmc-print-view .workspace-panel,
+        .pmc-print-view .report-section,
+        .pmc-print-view .efficiency-table-wrapper {
+            overflow: visible !important;
+        }
+
+        .pmc-print-view,
+        .pmc-print-view .workspace-panel {
+            border: 0 !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+        }
+
+        .pmc-print-view .print-metric-results,
+        .pmc-print-view .metric-table {
+            width: 100% !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
+            margin-bottom: 12px !important;
+        }
+
+        .pmc-print-view .metric-table {
+            display: table !important;
+        }
+
+        .pmc-print-view .metric-table th,
+        .pmc-print-view .metric-table td {
+            min-width: 0 !important;
+            padding: 5px 7px !important;
+            font-size: 9pt !important;
+        }
+
+        /* Long trace names continue in the next line. */
+        .pmc-print-view .metric-table code {
+            white-space: normal !important;
+            overflow-wrap: anywhere;
+        }
+
+        .pmc-print-view thead {
+            display: table-header-group;
+        }
+
+        .pmc-print-view tr,
+        .pmc-print-view .metric-table,
+        .pmc-print-view .print-metric-results,
+        .pmc-print-view .efficiency-scale-panel {
+            break-inside: avoid;
+        }
+
+        .pmc-print-view h3,
+        .pmc-print-view .section-description {
+            break-after: avoid;
+        }
+    }
 </style>
 """
 
@@ -664,15 +790,16 @@ COMPARISON_SCRIPT = """
 """
 
 
-def _build_workspace_html(comparison_html, model_reports):
+def _build_workspace_html(comparison_html, model_reports,
+                          title="Programming Model Comparison"):
     """Tab bar, comparison panel and one embedded report per model."""
     tabs = [
         "<button type='button' role='tab' class='pmc-tab' "
         "id='pmc-tab-comparison' aria-controls='pmc-comparison' "
         "aria-selected='true' onclick='showComparisonTab(this)'>"
-        "Programming Model Comparison"
+        "{}"
         "<span class='pmc-tab-detail'>All traces</span>"
-        "</button>"
+        "</button>".format(html.escape(title))
     ]
 
     panels = [
@@ -764,7 +891,9 @@ def build_comparison_report_html(metrics_result, report, report_model,
     )
 
     return ip._build_interactive_report_document(
-        workspace_html=_build_workspace_html(comparison_html, model_reports),
+        workspace_html=_build_workspace_html(
+            comparison_html, model_reports,
+            title=comparison_title(trace_list, trace_mode)),
         printable_report_html=printable_html,
     )
 

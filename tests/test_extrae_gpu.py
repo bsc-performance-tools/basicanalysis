@@ -148,6 +148,27 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertAlmostEqual(kernels[0]['duration_min'], 0.4)
         self.assertAlmostEqual(kernels[0]['duration_max'], 2.0)
         self.assertAlmostEqual(kernels[1]['duration_max'], 1.0)
+        # NCCL and --comm-kernels kernels are not part of the profile.
+        kernels = extraegpu.parse_kernels(stats, comm_names=[KERNEL])
+        self.assertEqual([k['short'] for k in kernels], ['b'])
+
+    def test_kernel_usage_without_comm_kernels(self):
+        # Kernel 2 is Device communication: not in the duration ranges nor
+        # in the streams. Timeline: thread, start, duration (ns), value.
+        path = self.write('kv', ''.join(
+            'THREAD 1.1.{}\t{}\t{}\t{}\n'.format(*row) for row in [
+                (2, 0, 5000, 1), (2, 5000, 5000, 0), (2, 10000, 20000, 2),
+                (3, 0, 20000, 2), (3, 20000, 50000, 1)]))
+        devices = {'THREAD 1.1.2': 'n1:D1', 'THREAD 1.1.3': 'n1:D1'}
+        every = extraegpu.compute_kernel_usage(path, devices, [])
+        self.assertAlmostEqual(every['kernel_time_bin_10_100us'], 90.0)
+        self.assertGreater(every['stream_concurrent_time'], 0.0)
+        raw = extraegpu.compute_kernel_usage(path, devices, [2])
+        self.assertAlmostEqual(raw['kernel_time_bin_lt10us'], 5.0)
+        self.assertAlmostEqual(raw['kernel_time_bin_10_100us'], 50.0)
+        self.assertEqual(raw['kernel_streams_total'], 2.0)
+        self.assertEqual(raw['stream_concurrent_time'], 0.0)
+        self.assertNotIn('extrae_kernels', raw)
 
     def test_host_split_with_mpi(self):
         calls = ['cudaLaunch', 'cudaDeviceSynchronize']
@@ -558,6 +579,11 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(gpus[0]['launches'], 8.0)
         self.assertEqual(gpus[1]['processes'], 1)
         self.assertEqual(extraegpu.per_gpu({}, threads, {}), [])
+        compute = extraegpu.per_gpu(
+            {'kernel_time': kernel_time, 'kernel_count': kernel_count},
+            threads, {'n1:D2': 2.0, 'n1:D1': 5.0}, comm_names=['k2'])
+        self.assertAlmostEqual(compute[0]['kernel_time_us'], 5.0)
+        self.assertEqual(compute[0]['launches'], 7.0)
         # The tables of another trace (other rows): only the active time.
         other = extraegpu.per_gpu({'kernel_time': kernel_time},
                                   threads[:2], {'n1:D1': 5.0})
