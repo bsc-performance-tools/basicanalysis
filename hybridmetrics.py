@@ -2784,8 +2784,9 @@ def print_comparison_table(mod_factors, hybrid_factors, device_factors,
     if with_nsys2prv:
         print('nsys2prv traces: no MPI information; the time in MPI counts as '
               'Host useful time.')
-        print('NCCL kernels: Device communication in nsys2prv traces; in Extrae '
-              'traces every kernel recorded as Running is useful time.')
+        print('Device metrics: same definitions in both tools (copies and NCCL '
+              'kernels are Device communication); Extrae does not record memset '
+              'on the GPU.')
         print('Very short kernels: the tools can measure different durations of '
               'the kernels and of the CUDA calls.')
         print('Number of GPUs: nsys2prv traces have no node information; check '

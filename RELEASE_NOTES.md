@@ -30,7 +30,7 @@
   **Extrae and nsys2prv Comparison** tab with all the traces and one tab per
   tool with its complete analysis. The output explains the differences:
   nsys2prv traces have no MPI information (the time in MPI counts as Host
-  useful time), NCCL kernels are Device communication in nsys2prv traces, and
+  useful time), memset on the GPU is not recorded in Extrae traces, and
   both tools can measure different durations for very short kernels and for the
   CUDA calls. nsys2prv traces have no node information, so the output also
   explains how their number of GPUs is obtained.

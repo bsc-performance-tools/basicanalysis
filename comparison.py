@@ -118,10 +118,11 @@ def comparison_title(trace_list, trace_mode):
 
 # What can be compared between an Extrae and an nsys2prv trace.
 NSYS2PRV_COMPARISON_NOTES = (
-    "Device metrics: same formulas for Extrae and nsys2prv traces, but NCCL "
-    "kernels and memset are Device communication in nsys2prv traces. In "
-    "Extrae traces every kernel recorded as Running is useful time, and "
-    "memset on the device is not recorded.",
+    "Device metrics: same definitions for Extrae and nsys2prv traces. Kernels "
+    "are useful time; memory copies and NCCL kernels are Device "
+    "communication. The only difference is memset, which is Device "
+    "communication in nsys2prv traces and is not recorded on the GPU in "
+    "Extrae traces.",
     "Kernel durations: the tools can measure different durations for the "
     "same kernels. With many very short kernels (a few microseconds) the "
     "difference in Device Parallel Efficiency can be large.",

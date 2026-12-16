@@ -1131,9 +1131,10 @@ the same formulas, but they record different information (see
 :ref:`sec:gpu-trace-sources`), which must be considered when their values are
 compared:
 
-* **Device metrics**: NCCL kernels and ``memset`` are Device communication in
-  *nsys2prv* traces. In Extrae traces every kernel recorded as *Running* is
-  useful time, and ``memset`` on the device is not recorded.
+* **Device metrics**: the definitions are the same in both tools. Kernels are
+  useful time, and memory copies and NCCL kernels are Device communication. The
+  only difference is ``memset``, which is Device communication in *nsys2prv*
+  traces and is not recorded on the GPU in Extrae traces.
 * **Kernel durations**: both tools can record the same kernels with different
   durations. The difference matters for applications with many kernels of a
   few microseconds (see :ref:`sec:limitations-comparison`).

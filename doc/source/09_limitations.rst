@@ -457,9 +457,9 @@ compared with *nsys2prv* traces).
 
 *nsys2prv* traces have no MPI information: their Host Parallel Efficiency and
 Device Offload Efficiency count the time in MPI as useful and are not directly
-comparable with those of Extrae traces. NCCL kernels are Device communication
-in *nsys2prv* traces, while every kernel recorded as *Running* in an Extrae
-trace is useful time. Differences between the two tools also
+comparable with those of Extrae traces. The Device metrics have the same
+definitions in both tools, except that ``memset`` on the GPU is not recorded in
+Extrae traces. Differences between the two tools also
 include their different overhead and, when the traces are cut, the region that
 each one covers.
 

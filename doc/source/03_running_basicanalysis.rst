@@ -443,8 +443,8 @@ Extrae traces of GPU applications without MPI are also accepted in this case.
 The report then contains the **Extrae and nsys2prv Comparison** tab, with all
 the traces, and one tab per tool with the complete analysis of its traces,
 including their scalability. Compare regions of the execution that are
-equivalent in both tools. The tools record different information about MPI and
-NCCL, which affects the Host and Device metrics (see
+equivalent in both tools. *nsys2prv* traces have no MPI information, which
+affects the Host metrics, and the tools can measure different durations (see
 :ref:`sec:methodology-programming-model-comparison`).
 
 The comparison always uses the hybrid metric workflow, which covers all
