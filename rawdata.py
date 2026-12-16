@@ -2659,6 +2659,15 @@ EXTRAE_KERNEL_LABEL_RE = re.compile(r'^(CUDA|HIP) kernel( execution)?$',
 EXTRAE_KERNEL_REFERENCE_CODES = (63000006, 63500006)
 EXTRAE_KERNEL_VALUES_CFG = 'kernel_values_streams.cfg'
 
+# NCCL kernels are Device communication, as in nsys2prv traces. Extrae can
+# record them with their own event ("NCCL kernel execution", found by its
+# label) or with the kernel event, where they are found by name
+# (ncclKernel_..., ncclDevKernel_...).
+EXTRAE_NCCL_LABEL_RE = re.compile(r'^(NCCL|RCCL) kernel( execution)?$',
+                                  re.IGNORECASE)
+NCCL_KERNEL_NAME_RE = re.compile(r'(nccl|rccl)(Dev)?Kernel', re.IGNORECASE)
+EXTRAE_NCCL_VALUES_CFG = 'nccl_values_streams.cfg'
+
 
 def resolve_extrae_kernel_code(pcf_path):
     """Code of the kernel event of an Extrae GPU trace, or None."""
@@ -2674,13 +2683,32 @@ def resolve_extrae_kernel_code(pcf_path):
     return None
 
 
-def write_extrae_kernel_values_cfg(root_dir, kernel_code, dest_dir):
-    """Copy of kernel_values_streams.cfg with the kernel event of the trace."""
+def resolve_extrae_nccl(pcf_path, kernel_code):
+    """NCCL kernels of an Extrae GPU trace.
+
+    Returns (code of the NCCL kernel event or None, {value: name} of the
+    NCCL kernels in the names of the kernel event).
+    """
+    from nsys2prvevents import parse_pcf_event_types
+    nccl_code = None
+    for code, label in parse_pcf_event_types(pcf_path):
+        if EXTRAE_NCCL_LABEL_RE.match(str(label).strip()):
+            nccl_code = int(code)
+            break
+    named, _unmatched = resolve_comm_kernels(
+        pcf_path, kernel_code, [('NCCL', NCCL_KERNEL_NAME_RE)])
+    return nccl_code, named
+
+
+def write_extrae_kernel_values_cfg(root_dir, kernel_code, dest_dir,
+                                   name=EXTRAE_KERNEL_VALUES_CFG):
+    """Copy of kernel_values_streams.cfg with the kernel event of the trace
+    (or its NCCL kernel event, with another file name)."""
     from nsys2prvevents import rewrite_cfg
     with open(os.path.join(root_dir, EXTRAE_KERNEL_VALUES_CFG)) as cfg_file:
         text = cfg_file.read()
     os.makedirs(dest_dir, exist_ok=True)
-    path = os.path.join(dest_dir, EXTRAE_KERNEL_VALUES_CFG)
+    path = os.path.join(dest_dir, name)
     with open(path, 'w') as out:
         out.write(rewrite_cfg(text, {EXTRAE_KERNEL_REFERENCE_CODES[0]: kernel_code}))
     return path
@@ -2698,7 +2726,9 @@ def comm_kernel_display_names(comm_kernels):
 
 def aggregate_gpu_metrics_from_stream_stats(useful_stats_path, memtransfer_stats_path, row_path,
                                             comm_kernel_stats_path=None,
-                                            comm_kernel_values=()):
+                                            comm_kernel_values=(),
+                                            nccl_stats_path=None,
+                                            nccl_kernel_values=()):
     """
     Aggregate GPU metrics per device using the .row file as the authoritative
     mapping from Paraver thread objects to CUDA device labels.
@@ -2732,6 +2762,11 @@ def aggregate_gpu_metrics_from_stream_stats(useful_stats_path, memtransfer_stats
     taken out of the useful time and added to the communication of the
     device, as the memory transfers. Without them the result is the same as
     before.
+
+    NCCL kernels are always communication: nccl_stats_path is the NCCL
+    kernel event of the streams (every burst is an NCCL kernel), and
+    nccl_kernel_values the kernels with an NCCL name in
+    comm_kernel_stats_path.
     """
     thread_to_device = build_thread_to_device_map_from_row(row_path)
     host_threads = {
@@ -2750,6 +2785,20 @@ def aggregate_gpu_metrics_from_stream_stats(useful_stats_path, memtransfer_stats
                 active_values=[float(value) for value in comm_kernel_values]):
             if thread_obj in thread_to_device:
                 comm_kernels_by_stream[thread_obj].append((start, end))
+
+    nccl_by_stream = defaultdict(list)
+    nccl_rows = []
+    if nccl_stats_path and os.path.exists(nccl_stats_path):
+        nccl_rows.extend(parse_gpu_stream_stats(nccl_stats_path,
+                                                positive_only=True))
+    if (nccl_kernel_values and comm_kernel_stats_path
+            and os.path.exists(comm_kernel_stats_path)):
+        nccl_rows.extend(parse_gpu_stream_stats(
+            comm_kernel_stats_path,
+            active_values=[float(value) for value in nccl_kernel_values]))
+    for thread_obj, start, end in nccl_rows:
+        if thread_obj in thread_to_device:
+            nccl_by_stream[thread_obj].append((start, end))
 
     useful_by_rank = defaultdict(list)
 
@@ -2777,10 +2826,24 @@ def aggregate_gpu_metrics_from_stream_stats(useful_stats_path, memtransfer_stats
     # --comm-kernels (they go to the communication of the device).
     kernel_by_device = defaultdict(list)
     comm_kernel_by_device = defaultdict(list)
+    nccl_by_device = defaultdict(list)
+    # A stream can have only NCCL kernels, not recorded as Running.
+    for thread_obj in nccl_by_stream:
+        running_by_stream.setdefault(thread_obj, [])
     for thread_obj, running in running_by_stream.items():
         device_key = thread_to_device[thread_obj]
         useful = merge_intervals(running)
         kernel_by_device[device_key].extend(useful)
+        if thread_obj in nccl_by_stream:
+            nccl = merge_intervals(nccl_by_stream[thread_obj])
+            # The Running time of the NCCL kernels, or the time of their
+            # events when the trace records them with another state.
+            nccl = (subtract_intervals(useful,
+                                       subtract_intervals(useful, nccl))
+                    or nccl)
+            useful = subtract_intervals(useful, nccl)
+            nccl_by_device[device_key].extend(nccl)
+            memtransfer_by_device[device_key].extend(nccl)
         if thread_obj in comm_kernels_by_stream:
             comm_kernel = subtract_intervals(
                 useful, subtract_intervals(
@@ -2812,6 +2875,7 @@ def aggregate_gpu_metrics_from_stream_stats(useful_stats_path, memtransfer_stats
         'useful_memtransf_device_total': 0.0,
         'useful_memtransf_device_max': 0.0,
         'comm_kernel_total': 0.0,
+        'nccl_total': 0.0,
         'kernel_total': 0.0,
         'per_device': {},
         'useful_device_by_rank': {},
@@ -2843,6 +2907,9 @@ def aggregate_gpu_metrics_from_stream_stats(useful_stats_path, memtransfer_stats
         comm_kernel_total = sum_intervals(
             merge_intervals(comm_kernel_by_device.get(device_key, [])))
         result['comm_kernel_total'] += comm_kernel_total
+        nccl_total = sum_intervals(
+            merge_intervals(nccl_by_device.get(device_key, [])))
+        result['nccl_total'] += nccl_total
         result['kernel_total'] += sum_intervals(
             merge_intervals(kernel_by_device.get(device_key, [])))
 
@@ -2852,6 +2919,7 @@ def aggregate_gpu_metrics_from_stream_stats(useful_stats_path, memtransfer_stats
             'memtransfer_only_total': memtransfer_only_total,
             'useful_memtransf_total': useful_memtransf_total,
             'comm_kernel_total': comm_kernel_total,
+            'nccl_total': nccl_total,
             'useful_intervals_merged': useful_flat,
             'memtransfer_intervals_merged': memtransfer_flat,
             'memtransfer_only_intervals': memtransfer_only,
@@ -3229,7 +3297,9 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
     gpu_useful_stats = None
     gpu_memtransfer_stats = None
     gpu_comm_kernel_stats = None
+    gpu_nccl_stats = None
     comm_kernels = OrderedDict()
+    nccl_kernels = OrderedDict()
     time_pmd_sim = 0.0
 
     # ------------------------------------------------------------
@@ -3356,8 +3426,8 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
         # --comm-kernels: kernels taken as Device communication. Their
         # values are found by name in the .pcf; one more timeline gives the
         # kernel of each burst of the streams (only when a name matches).
+        kernel_code = resolve_extrae_kernel_code(trace_name_control + '.pcf')
         if getattr(cmdl_args, 'comm_kernels', None):
-            kernel_code = resolve_extrae_kernel_code(trace_name_control + '.pcf')
             comm_kernels, comm_unmatched = resolve_comm_kernels(
                 trace_name_control + '.pcf', kernel_code, cmdl_args.comm_kernels)
             if kernel_code is None:
@@ -3366,14 +3436,30 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             else:
                 print_comm_kernels(comm_kernels, comm_unmatched,
                                    display_name=short_kernel_name)
-            if comm_kernels:
-                gpu_comm_kernel_stats = trace_name + '.kernel_values_streams.stats.csv'
-                cmd_base.extend([
-                    write_extrae_kernel_values_cfg(
-                        cfgs['root_dir'], kernel_code,
-                        os.path.join(local_path_dest, 'cfgs-comm-kernels')),
-                    gpu_comm_kernel_stats
-                ])
+
+        # NCCL kernels: always Device communication, by their own event or
+        # by their name in the kernel event. Kernels given by the user with
+        # --comm-kernels are reported with the option.
+        nccl_code, nccl_kernels = resolve_extrae_nccl(
+            trace_name_control + '.pcf', kernel_code)
+        for value in comm_kernels:
+            nccl_kernels.pop(value, None)
+        kernel_cfgs_dir = os.path.join(local_path_dest, 'cfgs-comm-kernels')
+        if comm_kernels or nccl_kernels:
+            gpu_comm_kernel_stats = trace_name + '.kernel_values_streams.stats.csv'
+            cmd_base.extend([
+                write_extrae_kernel_values_cfg(
+                    cfgs['root_dir'], kernel_code, kernel_cfgs_dir),
+                gpu_comm_kernel_stats
+            ])
+        if nccl_code is not None:
+            gpu_nccl_stats = trace_name + '.nccl_values_streams.stats.csv'
+            cmd_base.extend([
+                write_extrae_kernel_values_cfg(
+                    cfgs['root_dir'], nccl_code, kernel_cfgs_dir,
+                    name=EXTRAE_NCCL_VALUES_CFG),
+                gpu_nccl_stats
+            ])
 
   
     if is_openmp:
@@ -3834,7 +3920,12 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
                 row_path,
                 comm_kernel_stats_path=gpu_comm_kernel_stats,
                 comm_kernel_values=list(comm_kernels),
+                nccl_stats_path=gpu_nccl_stats,
+                nccl_kernel_values=list(nccl_kernels),
             )
+            if gpu_agg['nccl_total'] > 0.0:
+                print('==> NCCL kernels: {0:.3f} s (Device communication, not '
+                      'useful time)'.format(gpu_agg['nccl_total'] / 1e6))
             if comm_kernels:
                 trace_raw_data['comm_kernel_time'] = gpu_agg['comm_kernel_total']
                 trace_raw_data['kernel_time_all'] = gpu_agg['kernel_total']

@@ -136,6 +136,95 @@ class GpuCommKernelsTests(GpuDeviceAggregationTests):
         self.assertAlmostEqual(result["comm_kernel_total"], 0.0)
 
 
+# NCCL kernel event of the streams: stream 1, 0 to 60.
+NCCL_VALUES = """\
+1.1.2\t0\t60\t14
+1.1.2\t60\t440\t0
+"""
+
+
+class GpuNcclKernelsTests(GpuDeviceAggregationTests):
+    """NCCL kernels of Extrae traces: always Device communication."""
+
+    def _aggregate_nccl(self, useful=USEFUL, **kwargs):
+        return aggregate_gpu_metrics_from_stream_stats(
+            self._write("useful.csv", useful),
+            self._write("memtransfer.csv", MEMTRANSFER),
+            self._write("trace.row", ROW), **kwargs)
+
+    def _check(self, result):
+        self.assertAlmostEqual(result["useful_device_total"], 100.0)
+        self.assertAlmostEqual(result["nccl_total"], 60.0)
+        self.assertAlmostEqual(result["useful_memtransf_device_total"], 200.0)
+        self.assertAlmostEqual(result["comm_kernel_total"], 0.0)
+
+    def test_by_event(self):
+        self._check(self._aggregate_nccl(
+            nccl_stats_path=self._write("nccl.csv", NCCL_VALUES)))
+
+    def test_by_name(self):
+        self._check(self._aggregate_nccl(
+            comm_kernel_stats_path=self._write("kernels.csv", KERNEL_VALUES),
+            nccl_kernel_values=[5]))
+
+    def test_event_not_recorded_as_running(self):
+        # Stream 1 runs only 60-100; the NCCL event 0-60 has another state.
+        useful = "1.1.2\t60\t40\t1\n1.1.3\t50\t100\t1\n"
+        self._check(self._aggregate_nccl(
+            useful=useful,
+            nccl_stats_path=self._write("nccl.csv", NCCL_VALUES)))
+
+    def test_with_comm_kernels_each_kernel_counts_once(self):
+        result = self._aggregate_nccl(
+            comm_kernel_stats_path=self._write("kernels.csv", KERNEL_VALUES),
+            comm_kernel_values=[7],
+            nccl_stats_path=self._write("nccl.csv", NCCL_VALUES))
+        self.assertAlmostEqual(result["useful_device_total"], 0.0)
+        self.assertAlmostEqual(result["nccl_total"], 60.0)
+        self.assertAlmostEqual(result["comm_kernel_total"], 100.0)
+
+    def test_event_defined_without_bursts_changes_nothing(self):
+        result = self._aggregate_nccl(
+            nccl_stats_path=self._write("nccl.csv", "1.1.2\t0\t500\t0\n"))
+        self.assertAlmostEqual(result["useful_device_total"], 150.0)
+        self.assertAlmostEqual(result["nccl_total"], 0.0)
+
+    def test_resolve_from_pcf(self):
+        from rawdata import resolve_extrae_nccl
+        pcf = self._write("t.pcf", """\
+EVENT_TYPE
+0   63000006 CUDA kernel execution
+0   63000016 NCCL kernel execution
+VALUES
+0   End
+3   my_kernel [my_kernel(int)]
+14   ncclKernel_Reduce_RING_LL_Sum_double [ncclKernel_Reduce()]
+15   ncclDevKernel_AllGather_RING_LL
+
+EVENT_TYPE
+0   63000017 NCCL kernel execution source code line
+VALUES
+0   End
+
+EVENT_TYPE
+0   68000000 NCCL call
+VALUES
+2   ncclReduce
+""")
+        code, named = resolve_extrae_nccl(pcf, 63000006)
+        self.assertEqual(code, 63000016)
+        self.assertEqual(sorted(named), [14, 15])
+
+        old = self._write("old.pcf", """\
+EVENT_TYPE
+0   63000006 CUDA kernel
+VALUES
+0   End
+3   my_kernel
+""")
+        self.assertEqual(resolve_extrae_nccl(old, 63000006), (None, {}))
+
+
 PCF_TEMPLATE = """\
 EVENT_TYPE
 0    {launch}    {kind} kernel instantiation

@@ -607,9 +607,9 @@ Kernels counted as Device communication
 =======================================
 
 The Device communication is the time of the memory transfers of the GPU
-streams: the *Memory transfer* state in Extrae traces, and the memory
-copies, memsets and NCCL kernels in *nsys2prv* traces. Every other kernel
-is useful time. Some communication kernels are ordinary kernels, for
+streams (the *Memory transfer* state in Extrae traces, and the memory
+copies and memsets in *nsys2prv* traces) and of the NCCL kernels, which are
+found automatically with both tools. Every other kernel is useful time. Some communication kernels are ordinary kernels, for
 example the kernels that pack and unpack the buffers of an MPI halo
 exchange, the all-reduce kernels of a framework, or a kernel that copies or
 accumulates the buffer of each step of a ring exchange. They can be counted

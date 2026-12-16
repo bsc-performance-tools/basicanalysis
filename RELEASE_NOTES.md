@@ -25,6 +25,12 @@
 
 ### New Features
 
+- NCCL kernels are Device communication in Extrae traces too, as in nsys2prv
+  traces. Before, they counted as Device useful time, because the Running state
+  does not tell which kernel runs. They are found automatically by their event
+  ("NCCL kernel execution") or by their name (`ncclKernel_...`,
+  `ncclDevKernel_...`), and the standard output shows their time. Traces
+  without NCCL kernels give the same results as before.
 - `--comm-kernels FILE` for GPU traces (Extrae and nsys2prv): kernels
   counted as Device communication instead of useful time, given by name (one
   pattern per line, part of the name or regular expression), for

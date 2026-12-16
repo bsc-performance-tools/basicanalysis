@@ -1352,6 +1352,15 @@ state can also appear on host threads, representing the host side of a
 synchronous copy; these intervals are not device activity and are not
 considered.
 
+NCCL kernels are communication by definition, so their time is also part of the
+memory-transfer activity and not of the useful time. Extrae records the kernels
+in the *Running* state, which does not tell which kernel runs. BasicAnalysis
+therefore identifies the NCCL kernels with the events of the trace: the NCCL
+kernel event (``NCCL kernel execution``) or, when they are recorded with the
+event of the other kernels, their names (``ncclKernel_...``,
+``ncclDevKernel_...``). When a trace has NCCL kernels, the standard output shows
+their time.
+
 For each physical device, memory-transfer intervals from all associated GPU
 streams are collected and flattened. BasicAnalysis then removes any portion
 of the resulting transfer activity that overlaps useful device computation.
@@ -2039,7 +2048,8 @@ Device Communication Efficiency
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 **Device Communication Efficiency** characterizes the additional active device
-time associated with memory transfers that do not overlap useful computation.
+time associated with memory transfers and NCCL kernels that do not overlap
+useful computation.
 
 BasicAnalysis computes:
 
