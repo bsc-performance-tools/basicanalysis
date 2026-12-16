@@ -197,10 +197,12 @@ different assumptions. The definitions are described in :doc:`06_metrics`.
      - Extrae
      - nsys2prv
    * - Useful Device time
-     - *Running* state of the GPU streams (kernel execution)
+     - *Running* state of the GPU streams (kernel execution), without the NCCL
+       kernels
      - Kernel events (``63000006``) of the GPU streams
    * - Device communication
-     - *Memory transfer* state of the GPU streams
+     - *Memory transfer* state of the GPU streams and NCCL kernels (found by
+       their event or their name)
      - Memory copies and ``memset`` (``63000001``) and NCCL kernels
        (``63000007``)
    * - ``memset`` on the device

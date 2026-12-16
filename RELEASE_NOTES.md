@@ -60,6 +60,27 @@
   Efficiency and Speedup and the workload-adjusted ones. In GPU traces, IPC
   and frequency are shown for the Host (CPU counters) and the Device (GPC
   clock of the nsys2prv GPU metrics).
+- NCCL kernels are Device communication in Extrae traces too, as in nsys2prv
+  traces. Before, they counted as Device useful time, because the Running state
+  does not tell which kernel runs. They are found automatically by their event
+  ("NCCL kernel execution") or by their name (`ncclKernel_...`,
+  `ncclDevKernel_...`), and the standard output shows their time. Traces
+  without NCCL kernels give the same results as before.
+- `--comm-kernels FILE` for GPU traces (Extrae and nsys2prv): kernels
+  counted as Device communication instead of useful time, given by name (one
+  pattern per line, part of the name or regular expression), for
+  communication kernels that are not memory transfers, for example the
+  kernels that pack and unpack the buffers of an MPI halo exchange or
+  framework all-reduce kernels. The names are searched in the `.pcf` of each
+  trace (the kernel event of Extrae traces is found by its label: CUDA or
+  HIP). The standard output and the report (under the Device table of the
+  Heterogeneous Model view) list the kernels found and their time, and
+  `rawdata.csv` gives the time of these kernels and of all the kernels. In
+  Extrae traces the Runtime Model changes too. New cfgs
+  `cfgs/kernel_values_streams.cfg` (Extrae) and
+  `cfgs/nsys2prv/kernel_values_streams.cfg` (kernel of each burst), only run
+  with the option. Validated against the `.prv` on CloverLeaf (Extrae 5.1.3,
+  4/8/16 GPUs) and on ring traces (nsys2prv).
 - Useful Duration timeline for nsys2prv traces in **Validate in Paraver**.
   The Extrae `useful_duration.cfg` uses the Running state, which nsys2prv
   traces do not have, so Paraver showed an empty timeline. Each nsys2prv

@@ -5484,6 +5484,30 @@ def _metric_value_color(value, thresholds=None):
 
 
 
+def _build_comm_kernels_note_html(comm_kernels, trace_list, trace_labels):
+    """Note under the Device table: kernels given with --comm-kernels
+    (nsys2prv), counted as Device communication instead of useful time.
+    comm_kernels: {trace: (names, time in s)}. Empty without the option."""
+    if not comm_kernels:
+        return ""
+    items = []
+    for index, trace in enumerate(trace_list):
+        if trace not in comm_kernels:
+            continue
+        names, seconds = comm_kernels[trace]
+        label = trace_labels[index] if index < len(trace_labels) else trace
+        time_text = " ({:.3f} s)".format(seconds) if seconds is not None else ""
+        items.append("<li><strong>{}</strong>: {}{}</li>".format(
+            html.escape(str(label)),
+            ", ".join("<code>{}</code>".format(html.escape(name)) for name in names),
+            time_text))
+    return (
+        "<div class='trace-header-note cm-comm-kernels'>"
+        "<p style='margin:0'>Kernels counted as Device communication, not "
+        "useful time (<code>--comm-kernels</code>):</p>"
+        "<ul style='margin:4px 0 0 0'>{}</ul></div>".format("".join(items)))
+
+
 def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_sources, device_sources, trace_list, trace_labels, trace_header_note, trace_column_description="", metrics_result=None, show_runtime_model=True,):
     """Build the combined Host/Device Execution Domains analysis.
 
@@ -5526,6 +5550,9 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
     # --------------------------------------------------
     # Device table
     # --------------------------------------------------
+
+    comm_kernels_html = _build_comm_kernels_note_html(
+        (metrics_result or {}).get("comm_kernels") or {}, trace_list, trace_labels)
 
     device_table_html = _build_efficiency_table_html(
         metric_keys=device_metric_keys,
@@ -5616,6 +5643,7 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
             >
                 {device_table_html}
             </div>
+            {comm_kernels_html}
 
         </section>
 
@@ -5648,6 +5676,7 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
         trace_column_description=html.escape(trace_column_description, quote=True,),        
         host_table_html=host_table_html,
         device_table_html=device_table_html,
+        comm_kernels_html=comm_kernels_html,
         analysis_focus_html=analysis_focus_html,
     )
 
@@ -6177,7 +6206,8 @@ def _build_printable_execution_domains_section(
         trace_list,
         trace_labels,
         trace_column_description,
-        section_number):
+        section_number,
+        comm_kernels=None):
     """Build one combined Host + Device printable analysis."""
 
     all_metric_keys = (
@@ -6209,6 +6239,9 @@ def _build_printable_execution_domains_section(
     # --------------------------------------------------
     # Device table
     # --------------------------------------------------
+
+    comm_kernels_html = _build_comm_kernels_note_html(
+        comm_kernels or {}, trace_list, trace_labels)
 
     device_table_html = _build_efficiency_table_html(
         metric_keys=device_metric_keys,
@@ -6250,6 +6283,7 @@ def _build_printable_execution_domains_section(
         <div class="print-metric-results metric-table-card">
             {device_table_html}
         </div>
+        {comm_kernels_html}
 
         <div class="print-metric-results metric-table-card">
             {host_table_html}
@@ -6260,6 +6294,7 @@ def _build_printable_execution_domains_section(
         guidance_html=guidance_html,
         host_table_html=host_table_html,
         device_table_html=device_table_html,
+        comm_kernels_html=comm_kernels_html,
         trace_column_description=html.escape(
             trace_column_description
         ),
@@ -15557,6 +15592,7 @@ def _build_basicanalysis_printable_report_html(
                     section_number=(
                         execution_domains_section_number
                     ),
+                    comm_kernels=metrics_result.get("comm_kernels"),
                 )
             )
 

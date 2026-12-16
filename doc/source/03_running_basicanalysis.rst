@@ -617,6 +617,81 @@ to ``cfgs-<trace name>`` (or the folder given with ``-o``), and the codes
 used are printed.
 
 
+.. _sec:comm-kernels:
+
+Kernels counted as Device communication
+=======================================
+
+The Device communication is the time of the memory transfers of the GPU
+streams (the *Memory transfer* state in Extrae traces, and the memory
+copies and memsets in *nsys2prv* traces) and of the NCCL kernels, which are
+found automatically with both tools. Every other kernel is useful time. Some communication kernels are ordinary kernels, for
+example the kernels that pack and unpack the buffers of an MPI halo
+exchange, the all-reduce kernels of a framework, or a kernel that copies or
+accumulates the buffer of each step of a ring exchange. They can be counted
+as Device communication with:
+
+.. code-block:: text
+
+   --comm-kernels <file>
+
+with one pattern per line: a part of the kernel name or a regular
+expression, case ignored. Lines starting with ``#`` are comments, for
+example:
+
+.. code-block:: text
+
+   # halo exchange: pack and unpack the MPI buffers (CloverLeaf)
+   clover_(un)?pack_message
+   # ring exchange: buffer kernel of each ring step (nsys2prv)
+   vectorized_elementwise_kernel
+
+The patterns are Python regular expressions, so a line can select kernels
+more precisely:
+
+.. code-block:: text
+
+   # only this kernel: ^ and $ fix the start and the end of the name
+   ^vectorized_elementwise_kernel$
+   # two kernels in one line
+   all_reduce|all_gather
+   # \ before ( ) [ ] . * + ? to find them as characters
+   void copy_buffer\(float\*
+
+A pattern can select more kernels than expected (``elementwise_kernel``
+also selects ``unrolled_elementwise_kernel``): check the list of kernels in
+the standard output. A line that is not a valid regular expression stops
+BasicAnalysis with its line number.
+
+The patterns are searched in the names of the kernels in the ``.pcf`` of
+each trace, because the kernel ids change from trace to trace. In Extrae
+traces the name is the full C++ name of the kernel, with its template
+arguments, so a pattern can use any part of it (``clover_pack_message``
+above is inside the name of a lambda). The standard output lists the
+kernels found in each trace, with a short name, and their time, and warns
+about patterns without a kernel in a trace:
+
+.. code-block:: text
+
+   ==> Kernels counted as Device communication (--comm-kernels):
+       23: clover_pack_message_right
+       24: clover_pack_message_left
+       ...
+   ==> Time of these kernels: 0.242 s (Device communication, not useful time)
+
+The report lists them, with their time, for each execution under the Device
+table of the *Heterogeneous Model* view.
+
+The time of these kernels moves from the Device useful time to the Device
+communication, which changes the Device Load Balance, Communication
+Efficiency and Computation Scalability. While they overlap a kernel of
+another stream of the same GPU, the GPU stays useful. In Extrae traces, the
+Runtime Model changes too, because its useful time includes the Device
+useful time; the Host metrics do not change. ``rawdata.csv`` gives the time
+of these kernels and of all the kernels. The option is only used with GPU
+traces; with other traces BasicAnalysis prints a warning and ignores it.
+
+
 Maximum trace size
 ==================
 
