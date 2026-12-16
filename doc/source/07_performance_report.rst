@@ -509,8 +509,8 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters` and
    kernel time, 7.8% relative to GPU activity, 14.2% during compute kernels
    only (41% of the compute kernel time); Tensor Core Activity 55.3%, 32.2%
    and 66.8%. On 16 GPUs only 1.6% of the compute kernel time is in samples
-   without NCCL kernels, so there is no estimate. A selector shows all the
-   normalizations (default), only kernel time (with the estimate) or only
+   without NCCL kernels, so there is no estimate. A selector shows the
+   values relative to kernel time (default, with the estimate) or relative to
    GPU activity. The row of SM Issue Activity relative to GPU activity is
    SM Utilization. DRAM values above 100% can come from copy-engine
    transfers outside compute activity.
@@ -526,8 +526,7 @@ The view, shown in :numref:`fig-report-gpu-hardware-counters` and
    Efficiency, explained with Achieved Occupancy and the DRAM bandwidth, and
    finally Tensor Core Activity and the GPC Clock as context) to formulate
    hypotheses to investigate in the trace with Paraver, not to assign a root
-   cause. With several executions, the subsection **SM Utilization Trends**
-   plots SM Utilization and its factors per execution.
+   cause.
 
 With GPU hardware
 counters, the collapsible **Analysis focus** at the end of the view

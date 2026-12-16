@@ -368,26 +368,38 @@ class HwcOutputTests(unittest.TestCase):
         self.assertNotIn('>GPU Hardware Counters<', html)
 
         # Compute and memory intensity: both normalizations of each unit, compute before
-        # memory, rows tagged for the selector (Both | Kernel time | GPU
-        # activity, Both first).
+        # memory, rows tagged for the selector (Kernel time | GPU
+        # activity, Kernel time first).
         use = body[body.index("<h3 class='gpu-assessment-heading'>Microarchitectural Resource Utilization During Active Periods<"):body.index("<h4 class='cm-part-heading'>SM Utilization Efficiency<")]
         rows = [use.index(key) for key in (
             "'dev_tensor_kernel_pct'", "'dev_hwc_tensor_activity'",
             "'dev_dram_read_kernel_pct'", "'dev_hwc_dram_read'")]
         self.assertEqual(rows, sorted(rows))
         self.assertLess(use.index('>Memory: DRAM Read Bandwidth'), rows[2])
-        self.assertIn("data-cm-mode='both'", use)
+        self.assertIn("data-cm-mode='kernel'", use)
         self.assertIn("<tr class='cm-norm-kernel'>", use)
         self.assertIn("<tr class='cm-norm-gpu'>", use)
-        self.assertLess(use.index(">Both<"), use.index(">Kernel time<"))
+        self.assertNotIn(">Both<", use)
+        self.assertLess(use.index(">Kernel time<"),
+                        use.index(">GPU activity<"))
 
         # Work growth: ratios shown first, scalability as the other view,
         # with the Device Computation Scalability of the model.
         work = body[body.index("<h3 class='gpu-assessment-heading'>Algorithmic Operation Counts (Normalized)<"):body.index("<h3 class='gpu-assessment-heading'>Microarchitectural Resource Utilization During Active Periods<")]
-        # SM Utilization Trends: after the SM Utilization Efficiency.
-        sm = body[body.index("<h4 class='cm-part-heading'>SM Utilization Efficiency<"):]
-        self.assertIn('<h4>SM Utilization Trends</h4>', sm)
-        self.assertNotIn('<h3>SM Utilization Trends</h3>', body)
+        # A group with rows of one normalization only: its heading is hidden
+        # with them (no heading without rows in the other view).
+        import interactiveplots
+        card = interactiveplots._build_grouped_indicator_card_html(
+            [('Mixed', [('a', 'A', 'kernel'), ('b', 'B', 'gpu')]),
+             ('Basis', [('c', 'C', 'compute')])],
+            {key: {key: {'t': 1.0}} for key in 'abc'}, ['t'], ['T'],
+            section_id='device-hwc', header=None, intro=None,
+            export_name='x', table_label='X')
+        self.assertIn("<tr class='gpu-assessment-group'>", card)
+        self.assertIn("<tr class='gpu-assessment-group cm-norm-compute'>",
+                      card)
+        # No trends plot: the SM Utilization Efficiency table has the values.
+        self.assertNotIn('SM Utilization Trends', body)
         self.assertIn("data-cm-mode='ratios'", work)
         self.assertLess(work.index('cm-view-ratios'),
                         work.index('cm-view-scalability'))

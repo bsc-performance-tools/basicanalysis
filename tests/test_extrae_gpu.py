@@ -575,10 +575,33 @@ class ExtraeGpuTest(unittest.TestCase):
         printable = interactiveplots._build_kernel_time_profile_html(
             kernels, ['a', 'b'], ['A', 'B'], printable=True)
         self.assertNotIn('cm-kp-search', printable)
-        self.assertIn('Selected kernels: k1</p>', printable)
+        self.assertIn('add the most kernel time: k1</p>', printable)
         # One execution: no profile.
         self.assertEqual(interactiveplots._build_kernel_time_profile_html(
             kernels, ['a'], ['A']), '')
+
+    def test_kernel_profile_selection(self):
+        select = interactiveplots._default_profile_selection
+        # The kernels that add the time, not the largest ones.
+        self.assertEqual(select([[10.0, 10.0], [5.0, 4.0], [0.1, 1.1],
+                                 [0.1, 2.1]]), ([3, 2], True))
+        # Nothing grows: the largest, with one kernel left out.
+        self.assertEqual(select([[3.0, 2.0], [2.0, 1.0], [1.0, 1.0]]),
+                         ([0, 1], False))
+        # Small selected kernels are in the plot too.
+        kernels = [{'kernel': 'k%d' % k, 'display': 'k%d' % k, 'traces': {
+            'a': {'time_us': 1e6}, 'b': {'time_us': 1e6}}}
+            for k in range(30)]
+        kernels.append({'kernel': 'grows', 'display': 'grows', 'traces': {
+            'a': {'time_us': 1e4}, 'b': {'time_us': 9e5}}})
+        plot = interactiveplots._build_kernel_time_profile_html(
+            kernels, ['a', 'b'], ['A', 'B'])
+        data = json.loads(plot.split("class='cm-kp-data'>")[1]
+                          .split('</script>')[0])
+        self.assertEqual(data['selected'], [30])
+        self.assertIn(30, data['shown'])
+        self.assertEqual(len(data['shown']),
+                         interactiveplots.KERNEL_PROFILE_PLOT_ROWS)
 
     def test_kernel_config_plot(self):
         kernels = [{'kernel': 'k1', 'display': 'k1', 'traces': {
@@ -591,7 +614,13 @@ class ExtraeGpuTest(unittest.TestCase):
             kernels, ['a'], ['A'])
         self.assertIn('largest share of the kernel time', plot)
         self.assertIn('kernel time = launches', plot)
-        self.assertIn('Mean duration', plot)
+        self.assertIn('line = minimum to maximum', plot)
+        self.assertIn('arrayminus', plot)
+        # Bars and points in the same groups (else the bars are not drawn).
+        self.assertEqual(plot.count('"offsetgroup":"0"'), 3)
+        self.assertEqual(interactiveplots._duration_gap(2.0, 5.0), 3.0)
+        self.assertEqual(interactiveplots._duration_gap(None, 5.0), 0.0)
+        self.assertEqual(interactiveplots._duration_gap(0.0, 5.0), 0.0)
         self.assertEqual(interactiveplots._build_kernel_config_plot_html(
             [], ['a'], ['A']), '')
         table = interactiveplots._build_kernel_config_html(

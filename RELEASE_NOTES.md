@@ -26,6 +26,11 @@
 ### New Features
 
 - Complementary Metrics > Microarchitectural Resource Utilization During
+  Active Periods: the selector has two views, **Kernel time** (default) and
+  **GPU activity**, without the *Both* view, and the SM Utilization Trends
+  plot is removed (its values are in the SM Utilization Efficiency table).
+  The printable report still shows both normalizations.
+- Complementary Metrics > Microarchitectural Resource Utilization During
   Active Periods (*nsys2prv* traces with GPU metrics): new row **during
   compute kernels only (estimate)** for SM Issue, Tensor Core and DRAM read
   and write activity, from the counter samples without communication
