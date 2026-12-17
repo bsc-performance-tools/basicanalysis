@@ -1275,13 +1275,333 @@ def _render_navigation_script() -> str:
 
                 printableReport.hidden = false;
 
+                // The layout of the paper, to measure with it.
+                setPrintMediaActive(true);
+
                 preparePrintableEfficiencyTables(
                     printableReport
                 );
 
-                window.setTimeout(function () {
-                    window.print();
-                }, 50);
+                fitPrintableTables(printableReport);
+
+                fitPrintablePlots(printableReport).then(function () {
+                    window.setTimeout(function () {
+                        window.print();
+                    }, 50);
+                });
+            }
+
+            /*
+            * Apply the "@media print" rules on the screen (and put them
+            * back), so that tables and plots are measured with the styles
+            * and the width of the printed page.
+            */
+            function setPrintMediaActive(active) {
+                Array.from(document.styleSheets).forEach(function (sheet) {
+                    let rules;
+
+                    try {
+                        rules = sheet.cssRules;
+                    } catch (error) {
+                        return;  // A style sheet of another origin.
+                    }
+
+                    Array.from(rules || []).forEach(function (rule) {
+                        if (!rule.media) {
+                            return;
+                        }
+                        if (active && rule.media.mediaText === "print") {
+                            rule.media.mediaText = "print, screen";
+                        } else if (
+                            !active
+                            && rule.media.mediaText === "print, screen"
+                        ) {
+                            rule.media.mediaText = "print";
+                        }
+                    });
+                });
+            }
+
+            /*
+            * Tables wider than the page: a little wider, they are scaled;
+            * otherwise their columns are split into several tables, one
+            * under the other, that repeat the name column. The columns of
+            * one execution stay together.
+            */
+            const PRINT_MIN_ZOOM = 0.8;
+            const PRINT_KEEP_HEIGHT = 520;
+
+            function fitPrintableTables(printableReport) {
+                printableReport.querySelectorAll(
+                    ".metric-table-card table, .io-table-wrap table, "
+                    + ".io-files-table-wrap table"
+                ).forEach(function (table) {
+                    const available = printableReport.clientWidth - 4;
+                    const width = table.getBoundingClientRect().width;
+
+                    if (!width || width <= available) {
+                        return;
+                    }
+                    if (width * PRINT_MIN_ZOOM <= available) {
+                        table.style.zoom = String(
+                            Math.floor(100 * available / width) / 100
+                        );
+                        return;
+                    }
+                    splitPrintableTable(table, available);
+                });
+
+                // Small tables are not split between two pages.
+                printableReport.querySelectorAll(
+                    ".metric-table-card"
+                ).forEach(function (card) {
+                    card.classList.toggle(
+                        "print-keep-together",
+                        card.getBoundingClientRect().height
+                            < PRINT_KEEP_HEIGHT
+                    );
+                });
+            }
+
+            // Cells of each row with their first column and their columns.
+            function tableGrid(table) {
+                const taken = [];
+
+                return Array.from(table.rows).map(function (row, index) {
+                    let column = 0;
+
+                    return Array.from(row.cells).map(function (cell) {
+                        while (taken[column] > index) {
+                            column += 1;
+                        }
+                        const item = {
+                            cell: cell, start: column, span: cell.colSpan
+                        };
+                        for (let k = 0; k < cell.colSpan; k += 1) {
+                            taken[column + k] = index + cell.rowSpan;
+                        }
+                        column += cell.colSpan;
+                        return item;
+                    });
+                });
+            }
+
+            function splitPrintableTable(table, available) {
+                const grid = tableGrid(table);
+                const head = grid[0] || [];
+                const twoLevels = head.some(function (item) {
+                    return item.cell.rowSpan > 1;
+                });
+
+                // Columns of the names, repeated in every part.
+                let names = 0;
+                if (twoLevels) {
+                    head.every(function (item) {
+                        if (item.cell.rowSpan < 2) {
+                            return false;
+                        }
+                        names = item.start + item.span;
+                        return true;
+                    });
+                } else {
+                    names = 1;
+                }
+
+                const widths = [];
+                grid.forEach(function (row) {
+                    row.forEach(function (item) {
+                        if (item.span === 1) {
+                            widths[item.start] = item.cell
+                                .getBoundingClientRect().width;
+                        }
+                    });
+                });
+                function widthOf(start, end) {
+                    let total = 0;
+                    for (let k = start; k < end; k += 1) {
+                        total += widths[k] || 0;
+                    }
+                    return total;
+                }
+
+                const parts = [];
+                let room = 0;
+                head.forEach(function (item) {
+                    if (item.start < names) {
+                        return;
+                    }
+                    const end = item.start + item.span;
+                    const width = widthOf(item.start, end);
+                    if (!parts.length || width > room) {
+                        parts.push({start: item.start, end: end});
+                        room = available - widthOf(0, names);
+                    }
+                    parts[parts.length - 1].end = end;
+                    room -= width;
+                });
+                if (parts.length < 2) {
+                    return;
+                }
+
+                parts.forEach(function (part) {
+                    const copy = table.cloneNode(true);
+
+                    tableGrid(copy).forEach(function (row) {
+                        row.forEach(function (item) {
+                            let columns = 0;
+                            for (let k = item.start;
+                                 k < item.start + item.span; k += 1) {
+                                if (k < names
+                                    || (k >= part.start && k < part.end)) {
+                                    columns += 1;
+                                }
+                            }
+                            if (!columns) {
+                                item.cell.remove();
+                            } else {
+                                item.cell.colSpan = columns;
+                            }
+                        });
+                    });
+                    copy.classList.add("print-table-part");
+                    table.parentNode.insertBefore(copy, table);
+                });
+                table.remove();
+            }
+
+            /*
+            * Titles of the panels of a plot (a title and a small subtitle):
+            * on paper the panels are narrow, so the subtitles take several
+            * lines, with more room above the panels.
+            */
+            const PRINT_SUBTITLE_CHARS = 22;
+            const PRINT_SUBTITLE_LINE = 10;
+
+            function wrapPanelTitles(layout, update) {
+                const pattern = /^(<b>.*<\/b>)<br><sup>(.*)<\/sup>$/;
+                const notes = layout.annotations || [];
+                let extra = 0;
+
+                if (notes.filter(function (note) {
+                    return pattern.test(note.text || "");
+                }).length < 3) {
+                    return;
+                }
+                update.annotations = notes.map(function (note) {
+                    const match = pattern.exec(note.text || "");
+                    if (!match) {
+                        return note;
+                    }
+                    const lines = [""];
+                    match[2].split(" ").forEach(function (word) {
+                        const last = lines[lines.length - 1];
+                        if (last && last.length + word.length
+                                >= PRINT_SUBTITLE_CHARS) {
+                            lines.push(word);
+                        } else {
+                            lines[lines.length - 1] =
+                                (last ? last + " " : "") + word;
+                        }
+                    });
+                    extra = Math.max(extra, lines.length - 1);
+                    return Object.assign({}, note, {
+                        font: Object.assign({}, note.font, {size: 11}),
+                        text: match[1] + lines.map(function (line) {
+                            return "<br><sup>" + line + "</sup>";
+                        }).join("")
+                    });
+                });
+
+                const room = extra * PRINT_SUBTITLE_LINE;
+                const margin = layout.margin || {};
+                if (!room || !layout.height) {
+                    return;
+                }
+                update.margin = Object.assign(
+                    {}, margin, {t: (margin.t || 80) + room}
+                );
+                update.height = layout.height + room;
+                if (layout.legend && layout.legend.y > 1) {
+                    const inside = layout.height - (margin.t || 80)
+                        - (margin.b || 80);
+                    update.legend = Object.assign({}, layout.legend, {
+                        y: layout.legend.y + room / Math.max(1, inside)
+                    });
+                }
+            }
+
+            /*
+            * Plotly gives a legend above the plot at most half of the
+            * height and a scroll bar for the rest: more room for it.
+            */
+            function showWholeLegend(plot) {
+                const layout = plot._fullLayout || {};
+                const legend = layout.legend || {};
+                const hidden = (legend._height || 0)
+                    - (legend._effHeight || 0);
+
+                if (!layout.showlegend || !(hidden > 1)
+                        || !(legend.y > 1)) {
+                    return null;
+                }
+                return window.Plotly.relayout(plot, {
+                    height: layout.height + 2 * hidden,
+                    "margin.t": layout.margin.t + 2 * hidden
+                });
+            }
+
+            /*
+            * Plots with the width of the page. The buttons of a plot do not
+            * work on paper: they are replaced by the name of what is shown.
+            */
+            function fitPrintablePlots(printableReport) {
+                if (typeof window.Plotly === "undefined") {
+                    return Promise.resolve();
+                }
+
+                const updates = Array.from(
+                    printableReport.querySelectorAll(".js-plotly-plot")
+                ).map(function (plot) {
+                    const layout = plot._fullLayout || {};
+                    const update = {
+                        width: Math.floor(
+                            plot.parentNode.getBoundingClientRect().width
+                        )
+                    };
+                    const menu = (layout.updatemenus || [])[0];
+
+                    if (menu && menu.visible !== false) {
+                        const option = (menu.buttons || [])[menu.active];
+                        if (option && option.label) {
+                            const note = document.createElement("p");
+                            note.className = "print-plot-shown";
+                            note.textContent = "Shown: " + option.label;
+                            plot.parentNode.insertBefore(note, plot);
+                        }
+                        update.updatemenus = [];
+                    }
+                    if (!update.width) {
+                        return null;
+                    }
+                    wrapPanelTitles(plot.layout || {}, update);
+                    // Drawn again: the report was hidden when the plot was
+                    // made, so its labels had no size.
+                    return window.Plotly.newPlot(
+                        plot,
+                        plot.data,
+                        Object.assign({}, plot.layout, update),
+                        {displayModeBar: false, staticPlot: true}
+                    ).then(function () {
+                        return showWholeLegend(plot);
+                    });
+                });
+
+                return Promise.all(updates).catch(function (error) {
+                    console.error(
+                        "BasicAnalysis print layout of a plot failed:",
+                        error
+                    );
+                });
             }
 
             /*
@@ -1299,6 +1619,7 @@ def _render_navigation_script() -> str:
                     document.body.classList.remove(
                         "basicanalysis-print-mode"
                     );
+                    setPrintMediaActive(false);
 
                     if (printableReport) {
                         printableReport.hidden = true;

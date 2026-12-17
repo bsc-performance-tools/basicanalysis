@@ -4100,7 +4100,7 @@ def _build_kernel_added_bar_html(kernels, trace_list, trace_labels):
                     x=0.0, traceorder="normal"),
         paper_bgcolor="white", plot_bgcolor="white")
     fig.update_xaxes(title_text="Kernel time (s)",
-                     range=[0, 1.18 * longest], showgrid=True,
+                     range=[0, 1.3 * longest], showgrid=True,
                      gridcolor="#e3e8ee", zeroline=False)
     fig.update_yaxes(autorange="reversed", automargin=True, zeroline=False,
                      tickmode="array", tickvals=positions, ticktext=labels)
@@ -15525,6 +15525,140 @@ def _build_interactive_report_document(workspace_html,
         @page {
             size: A4;
             margin: 16mm 18mm 16mm 18mm;
+        }
+
+        @media print {
+            /* A4 without the margins: tables and plots are fitted to it
+               before printing (fitPrintableTables, fitPrintablePlots). */
+            body.basicanalysis-print-mode
+            .basicanalysis-printable-report {
+                width: 174mm;
+                max-width: 174mm;
+            }
+
+            .basicanalysis-printable-report p {
+                overflow-wrap: anywhere;
+            }
+            .basicanalysis-printable-report .trace-header-note {
+                break-inside: avoid-page;
+                page-break-inside: avoid;
+            }
+
+            /* Plotly measures the labels of the plots in this element, out
+               of the page: it must not be hidden with the rest. */
+            body.basicanalysis-print-mode > #js-plotly-tester {
+                display: block !important;
+            }
+
+            /* Buttons and icons do not work on paper. */
+            .basicanalysis-printable-report .modebar-container {
+                display: none !important;
+            }
+            .basicanalysis-printable-report .print-plot-shown {
+                margin: 4px 0 0;
+                font-size: 9.5pt !important;
+                font-weight: 600;
+                color: #31465d;
+                break-after: avoid-page;
+            }
+
+            /* A plot is not split, and stays with its title and note. */
+            .basicanalysis-printable-report .js-plotly-plot {
+                break-inside: avoid-page;
+                page-break-inside: avoid;
+            }
+            .basicanalysis-printable-report .cm-plot-title,
+            .basicanalysis-printable-report .cm-plot-title + p,
+            .basicanalysis-printable-report
+            .cm-plot-title + p + .trace-header-note,
+            .basicanalysis-printable-report .cm-part-heading,
+            .basicanalysis-printable-report .gpu-assessment-heading,
+            .basicanalysis-printable-report .cm-question,
+            .basicanalysis-printable-report .cm-factor,
+            .basicanalysis-printable-report summary,
+            .basicanalysis-printable-report
+            .trace-header-note:has(+ .metric-table-card) {
+                break-inside: avoid-page;
+                page-break-inside: avoid;
+                break-after: avoid-page;
+                page-break-after: avoid;
+            }
+            .basicanalysis-printable-report summary {
+                list-style: none;
+                font-weight: 700;
+            }
+
+            /* Tables of the Complementary Metrics: the whole table, without
+               scroll bars, in a compact form. */
+            .basicanalysis-printable-report .print-keep-together {
+                break-inside: avoid-page;
+                page-break-inside: avoid;
+            }
+            .basicanalysis-printable-report .io-table-wrap,
+            .basicanalysis-printable-report .io-files-table-wrap,
+            .print-device-hwc-analysis .metric-table-card,
+            .print-device-hwc-analysis .efficiency-table-wrapper {
+                display: block;
+                max-width: none !important;
+                overflow: visible !important;
+                box-shadow: none !important;
+            }
+            .print-device-hwc-analysis .gpu-assessment-card {
+                margin: 6px 0 12px !important;
+                border: 0 !important;
+            }
+            .print-device-hwc-analysis .device-hwc-indicators {
+                display: table !important;
+                width: auto !important;
+                min-width: 0 !important;
+                overflow: visible !important;
+                border-radius: 0 !important;
+                box-shadow: none !important;
+            }
+            .print-device-hwc-analysis .print-table-part {
+                margin-bottom: 10px;
+            }
+            .print-device-hwc-analysis .device-hwc-indicators th,
+            .print-device-hwc-analysis .device-hwc-indicators td {
+                min-width: 0 !important;
+                padding: 3px 6px !important;
+                font-size: 8.5pt !important;
+                line-height: 1.25;
+                text-align: center;
+            }
+            .print-device-hwc-analysis .device-hwc-indicators th {
+                position: static !important;
+                white-space: normal !important;
+            }
+            .print-device-hwc-analysis .device-hwc-indicators td {
+                white-space: nowrap;
+            }
+            .print-device-hwc-analysis .device-hwc-indicators th:first-child,
+            .print-device-hwc-analysis .device-hwc-indicators td:first-child {
+                text-align: left;
+            }
+            .print-device-hwc-analysis .device-hwc-indicators
+            td:first-child {
+                min-width: 135px !important;
+                white-space: normal !important;
+            }
+            .print-device-hwc-analysis .device-hwc-indicators td code {
+                padding: 0;
+                background: none;
+                font-size: 7.5pt !important;
+                overflow-wrap: anywhere;
+            }
+            .print-device-hwc-analysis .cm-cell-ratio {
+                display: block;
+                font-size: 7pt;
+                color: #5b6675;
+            }
+            .print-device-hwc-analysis .device-hwc-indicator-value {
+                min-width: 62px !important;
+                height: 21px !important;
+                padding: 0 5px !important;
+                font-size: 8.5pt !important;
+            }
         }
 
         @media print {
