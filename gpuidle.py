@@ -15,6 +15,9 @@ synchronization, memory, graph, other), or outside all of them (the Host does
 other work and does not feed the GPU). With several processes on one GPU, I is
 shared in equal parts among their Hosts.
 
+The busy time G + D is split in the same way: both splits added are the time
+of the Host.
+
 The split says what happens at the same time, not what causes the idle time.
 """
 
@@ -131,13 +134,15 @@ def scan_host_calls(prv_file, codes, threads, scale=NS_PER_US):
 def gpu_time_split(busy_by_device, thread_devices, host_calls, host_threads,
                    runtime, group_of):
     """Time of each GPU: list of {'device', 'compute_us', 'comm_us',
-    'idle_us', 'idle': {group: us}}, in the order of busy_by_device.
+    'idle_us', 'idle': {group: us}, 'busy': {group: us}}, in the order of
+    busy_by_device; 'idle' and 'busy': the Host activity while the GPU is
+    idle and while it works; 'hosts': number of Host threads of the GPU.
 
     busy_by_device: {device: (compute intervals, communication-only
     intervals)} in us; thread_devices: {GPU stream thread: device};
     host_calls: from scan_host_calls; host_threads: the Host thread of each
     process; runtime: elapsed time in us; group_of(code, value): group of a
-    call (IDLE_GROUPS). 'idle' is None when the Host thread of a GPU is not
+    call (IDLE_GROUPS). 'idle' and 'busy' are None when the Host thread of a GPU is not
     known or no call of the Host threads was found."""
     host_of_task = {task_of(thread): thread for thread in host_threads}
     hosts_of_device = defaultdict(list)
@@ -160,29 +165,34 @@ def gpu_time_split(busy_by_device, thread_devices, host_calls, host_threads,
                 union = merge(union + by_group[group])
             covers[host].append((group, union))
 
+    def host_split(hosts, intervals):
+        """Time of each group in the intervals, mean over the Hosts."""
+        split = OrderedDict((group, 0.0) for group in (OUTSIDE,) + IDLE_GROUPS)
+        total = length(intervals)
+        for host in hosts:
+            previous = 0.0
+            for group, union in covers[host]:
+                covered = overlap(intervals, union)
+                split[group] += (covered - previous) / len(hosts)
+                previous = covered
+            split[OUTSIDE] += (total - previous) / len(hosts)
+        return split
+
     result = []
     for device, (compute, comm) in busy_by_device.items():
         busy = merge(list(compute) + list(comm))
         gaps = complement(busy, runtime)
         idle = length(gaps)
         hosts = hosts_of_device.get(device) or []
-        split = None
-        if hosts and host_calls:
-            split = OrderedDict((group, 0.0)
-                                for group in (OUTSIDE,) + IDLE_GROUPS)
-            for host in hosts:
-                previous = 0.0
-                for group, union in covers[host]:
-                    covered = overlap(gaps, union)
-                    split[group] += (covered - previous) / len(hosts)
-                    previous = covered
-                split[OUTSIDE] += (idle - previous) / len(hosts)
+        known = bool(hosts and host_calls)
         compute_us = length(merge(compute))
         result.append({
             'device': device,
             'compute_us': compute_us,
             'comm_us': max(0.0, length(busy) - compute_us),
             'idle_us': idle,
-            'idle': split,
+            'idle': host_split(hosts, gaps) if known else None,
+            'busy': host_split(hosts, busy) if known else None,
+            'hosts': len(hosts),
         })
     return result

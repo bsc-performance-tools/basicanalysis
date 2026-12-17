@@ -63,6 +63,10 @@ class SplitTests(unittest.TestCase):
         self.assertEqual(gpu["idle"]["sync"], 10.0)
         self.assertEqual(gpu["idle"]["outside"], 25.0)
         self.assertAlmostEqual(sum(gpu["idle"].values()), gpu["idle_us"])
+        # The Host while the GPU works: [10,15) launch, [45,50) sync.
+        self.assertEqual(gpu["busy"]["launch"], 5.0)
+        self.assertEqual(gpu["busy"]["sync"], 5.0)
+        self.assertEqual(gpu["busy"]["outside"], 30.0)
 
     def test_gpu_shared_by_two_processes(self):
         other = "THREAD 1.2.1"
@@ -78,6 +82,7 @@ class SplitTests(unittest.TestCase):
         gpu = self.split({"n:D1": ([(0.0, 50.0)], [])}, {})[0]
         self.assertEqual(gpu["idle_us"], 50.0)
         self.assertIsNone(gpu["idle"])
+        self.assertIsNone(gpu["busy"])
 
 
 class FactorTests(unittest.TestCase):
@@ -98,6 +103,8 @@ class FactorTests(unittest.TestCase):
             self.raw(idle), ["t"])
         self.assertAlmostEqual(factors["dev_compute_gpu_pct"]["t"], 40.0)
         self.assertAlmostEqual(factors["dev_idle_pct"]["t"], 55.0)
+        self.assertAlmostEqual(factors["dev_idle_min"]["t"], 50.0)
+        self.assertAlmostEqual(factors["dev_idle_max"]["t"], 60.0)
         self.assertAlmostEqual(factors["dev_idle_outside"]["t"], 40.0)
         # No MPI row in traces without Host MPI time.
         self.assertEqual(factors["dev_idle_mpi"]["t"], "Non-Avail")
@@ -108,8 +115,62 @@ class FactorTests(unittest.TestCase):
             self.raw(None), ["t"])
         self.assertAlmostEqual(factors["dev_idle_pct"]["t"], 55.0)
         self.assertEqual(factors["dev_idle_outside"]["t"], "Non-Avail")
-        self.assertEqual(ip._build_gpu_idle_bar_html(factors, ["t"], ["T"]),
-                         "")
+        self.assertAlmostEqual(factors["dev_idle_time"]["t"], 55.0e-6)
+        rows = gpuassessment.create_gpu_time(self.raw(None), ["t"])
+        self.assertEqual(ip._build_gpu_idle_bar_html(rows, ["t"], ["T"]), "")
+
+    def test_table_rows(self):
+        raw = self.raw({"outside": 55.0, "graph": 0.0})
+        factors = gpuassessment.create_gpu_usage_factors(raw, ["t"])
+        factors["dev_idle_time"]["t"] = 1.27
+        html = ip._build_grouped_indicator_card_html(
+            [(None, [("dev_idle_time", "Idle in seconds")])],
+            {"dev_idle_time": factors}, ["t"], ["T"],
+            section_id="x", header=None, intro=None, export_name="x",
+            table_label="T", card_class="")
+        self.assertIn("1.270\u00a0s", html)
+        self.assertNotIn("1.270%", html)
+
+    def test_device_and_host_bars(self):
+        raw = self.raw({"outside": 45.0, "launch": 10.0})
+        for gpu in raw["gpu_time"]["t"]:
+            gpu["busy"] = {"outside": 5.0, "sync": 40.0}
+        rows = gpuassessment.create_gpu_time(raw, ["t"])
+        html = ip._build_gpu_idle_bar_html(rows, ["t"], ["T"])
+        for text in ("Device: idle", "Host: launching",
+                     "Host: synchronization", "Seconds"):
+            self.assertIn(text, html)
+        self.assertNotIn("Host: MPI", html)
+        self.assertEqual(ip._build_gpu_idle_bar_html({}, ["t"], ["T"]), "")
+
+    def test_idle_time_of_each_gpu(self):
+        idle = {"outside": 40.0, "mpi": 0.0, "launch": 10.0, "graph": 0.0}
+        raw = self.raw(idle)
+        rows = gpuassessment.create_gpu_time(raw, ["t"])
+        self.assertAlmostEqual(rows["t"][0]["idle_pct"], 60.0)
+        self.assertEqual(list(rows["t"][0]["idle_split"]),
+                         ["outside", "launch", "graph"])
+        html = ip._build_gpu_idle_table_html(rows, ["t"], ["T"])
+        # The least idle GPU is marked; groups without time have no column.
+        self.assertIn("<code>n:D2</code> least idle", html)
+        self.assertIn("Host launching", html)
+        self.assertNotIn("Host in graph calls", html)
+        self.assertNotIn("<details class='cm-gpu-distribution' open", html)
+        self.assertIn("<details class='cm-gpu-distribution' open",
+                      ip._build_gpu_idle_table_html(rows, ["t"], ["T"],
+                                                    printable=True))
+        # Without the Host calls: the idle time only.
+        rows = gpuassessment.create_gpu_time(self.raw(None), ["t"])
+        html = ip._build_gpu_idle_table_html(rows, ["t"], ["T"])
+        self.assertIn("60.00%", html)
+        self.assertNotIn("Host launching", html)
+        # One GPU: the mean is its value; no table, no minimum, no maximum.
+        raw["gpu_time"]["t"] = raw["gpu_time"]["t"][:1]
+        rows = gpuassessment.create_gpu_time(raw, ["t"])
+        self.assertEqual(
+            ip._build_gpu_idle_table_html(rows, ["t"], ["T"]), "")
+        factors = gpuassessment.create_gpu_usage_factors(raw, ["t"])
+        self.assertEqual(factors["dev_idle_min"]["t"], "Non-Avail")
 
     def test_gpu_with_each_maximum(self):
         rows = gpuassessment.create_gpu_time({"gpu_time": {"t": [

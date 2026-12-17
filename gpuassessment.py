@@ -127,6 +127,22 @@ mod_host_calls_doc = OrderedDict([
     ('host_time_other', 'Host Time in Other CUDA Calls'),
 ])
 
+# Device Offload Efficiency: the Host time outside MPI, its base, split into
+# the useful computation (the factor) and the causes of the loss; the parts
+# add up to 100%. The synchronization is split by the state of the Device
+# when the Host activity during it is known (gpuidle).
+mod_host_offload_doc = OrderedDict([
+    ('offload_useful', 'Useful Host Computation (= Device Offload Efficiency)'),
+    ('offload_sync_busy', 'Synchronization Calls, Device Working'),
+    ('offload_sync_idle', 'Synchronization Calls, Device Idle'),
+    ('offload_sync', 'Synchronization Calls (Outside MPI)'),
+    ('offload_launch', 'Kernel Launch Calls (Outside MPI)'),
+    ('offload_memory', 'Memory Calls (Outside MPI)'),
+    ('offload_graph', 'Graph Management Calls (Outside MPI)'),
+    ('offload_other', 'Other GPU Calls (Outside MPI)'),
+    ('offload_not_useful', 'Outside All Calls, Not Useful Computation'),
+])
+
 # GPU usage (Complementary Metrics). Extrae GPU traces: from the Running and
 # Memory transfer states of the GPU streams and the kernel table
 # (extrae_kernels). The Device communication outside compute kernels (D =
@@ -139,6 +155,9 @@ mod_gpu_usage_doc = OrderedDict([
     # gpu_pct) and idle, with the idle time by Host activity (gpuidle).
     ('dev_compute_gpu_pct', 'Compute Kernels (% of GPU Time)'),
     ('dev_idle_pct', 'GPU Idle (% of GPU Time)'),
+    ('dev_idle_time', 'GPU Idle Time per GPU, Mean (s)'),
+    ('dev_idle_min', 'GPU Idle, Least Idle GPU'),
+    ('dev_idle_max', 'GPU Idle, Most Idle GPU'),
     ('dev_idle_outside', 'GPU Idle, Host Outside MPI and GPU Calls'),
     ('dev_idle_mpi', 'GPU Idle, Host in MPI Calls'),
     ('dev_idle_launch', 'GPU Idle, Host in Kernel Launch Calls'),
@@ -609,12 +628,63 @@ def create_host_calls_factors(raw_data, trace_list):
     return factors
 
 
+def create_host_offload_factors(raw_data, trace_list, host_factors):
+    """Parts of the Host time outside MPI, the base of Device Offload
+    Efficiency: {metric key: {trace: %}}. The useful part is the factor
+    itself (host_factors); the GPU calls come from the Host time split and
+    the rest is time outside all the calls without useful computation (I/O,
+    time without a Running state in the trace). Non-Avail without the factor
+    or the split, or when they do not fit in the Host time."""
+    factors = OrderedDict(
+        (key, {trace: 'Non-Avail' for trace in trace_list})
+        for key in mod_host_offload_doc
+    )
+    for trace in trace_list:
+        useful = _number(
+            ((host_factors or {}).get('dev_offload_eff') or {}).get(trace))
+        units = _number(_raw(raw_data, 'host_calls_units', trace))
+        runtime = _number(_raw(raw_data, 'runtime', trace))
+        groups = {group: _number(_raw(raw_data, 'host_calls_' + group, trace))
+                  for group in CUDA_CALL_GROUPS}
+        if useful is None or not units or not runtime \
+                or any(value is None for value in groups.values()):
+            continue
+        base = units * runtime - (
+            _number(_raw(raw_data, 'host_calls_mpi', trace)) or 0.0)
+        if base <= 0:
+            continue
+        shares = {group: 100.0 * time_us / base
+                  for group, time_us in groups.items()}
+        rest = 100.0 - useful - sum(shares.values())
+        if rest < -OFFLOAD_MAX_EXCESS:
+            continue
+        for group, share in shares.items():
+            factors['offload_' + group][trace] = share
+        factors['offload_useful'][trace] = useful
+        factors['offload_not_useful'][trace] = max(0.0, rest)
+        # Synchronization while the Device works and while it is idle.
+        gpus = _raw(raw_data, 'gpu_time', trace)
+        gpus = [gpu for gpu in gpus if gpu.get('busy') and gpu.get('idle')] \
+            if isinstance(gpus, list) else []
+        working, idle = (sum(gpu[part].get('sync', 0.0) * gpu.get('hosts', 1)
+                             for gpu in gpus) for part in ('busy', 'idle'))
+        if working + idle > 0:
+            share = shares['sync'] / (working + idle)
+            factors['offload_sync_busy'][trace] = share * working
+            factors['offload_sync_idle'][trace] = share * idle
+            factors['offload_sync'][trace] = 'Non-Avail'
+    return factors
+
+
 def create_host_call_breakdown(raw_data, trace_list):
     """CUDA call breakdown of the Host units, for the report and
     host_cuda_call_breakdown.csv: a list of {'call', 'group', 'traces':
-    {trace: {'time_us', 'pct', 'count', 'mean_us'}}}, the calls with the
+    {trace: {'time_us', 'pct', 'count', 'mean_us', 'outside_mpi_pct',
+    'count_per_host'}}}, the calls with the
     largest share of the Host time (largest over the traces) first. pct is
-    in % of the Host time (H x T), as the Host Time Decomposition; count and
+    in % of the Host time (H x T), as the Host Time Decomposition, and
+    outside_mpi_pct in % of the Host time outside MPI (None for the MPI
+    calls), as Device Offload Efficiency; count and
     mean_us are None without the counts."""
     calls = OrderedDict()
     for trace in trace_list:
@@ -624,6 +694,8 @@ def create_host_call_breakdown(raw_data, trace_list):
         if not by_name or not units or not runtime:
             continue
         host_time = units * runtime
+        outside_mpi = host_time - (
+            _number(_raw(raw_data, 'host_calls_mpi', trace)) or 0.0)
         for call, entry in by_name.items():
             count = entry.get('count')
             row = calls.setdefault(call, {
@@ -634,6 +706,11 @@ def create_host_call_breakdown(raw_data, trace_list):
                 'pct': 100.0 * entry['time_us'] / host_time,
                 'count': count,
                 'mean_us': (entry['time_us'] / count) if count else None,
+                'outside_mpi_pct': (
+                    100.0 * entry['time_us'] / outside_mpi
+                    if outside_mpi > 0 and row['group'] != 'mpi' else None),
+                'count_per_host': (count / units if count is not None
+                                   else None),
             }
     return sorted(
         calls.values(),
@@ -750,6 +827,13 @@ def _gpu_idle_factors(factors, raw_data, trace, runtime):
         100.0 * sum(gpu['compute_us'] for gpu in gpus) / total)
     factors['dev_idle_pct'][trace] = (
         100.0 * sum(gpu['idle_us'] for gpu in gpus) / total)
+    factors['dev_idle_time'][trace] = (
+        sum(gpu['idle_us'] for gpu in gpus) / len(gpus) / 1.0e6)
+    if len(gpus) > 1:
+        # 100% - minimum = Device Orchestration Efficiency.
+        idle = [gpu['idle_us'] for gpu in gpus]
+        factors['dev_idle_min'][trace] = 100.0 * min(idle) / runtime
+        factors['dev_idle_max'][trace] = 100.0 * max(idle) / runtime
     if any(gpu['idle'] is None for gpu in gpus):
         return
     with_mpi = _number(_raw(raw_data, 'host_calls_mpi', trace)) is not None
@@ -762,18 +846,37 @@ def _gpu_idle_factors(factors, raw_data, trace, runtime):
 
 def create_gpu_time(raw_data, trace_list):
     """Computation and communication outside compute kernels of each GPU,
-    for the Device Communication Efficiency section: {trace: [{'device',
-    'compute_s', 'comm_s', 'idle_s'}]}."""
+    for the Device Communication Efficiency section, and the idle time by
+    Host activity, for the Device Orchestration Efficiency section: {trace:
+    [{'device', 'compute_s', 'comm_s', 'idle_s', 'idle_pct', 'idle_split':
+    {group: % of the runtime} or None, 'busy_split': the same while the GPU
+    works, 'runtime_s'}]}; idle_pct in % of the runtime. The MPI part only
+    when the Host makes MPI calls."""
+
+    def percentages(split, runtime, with_mpi):
+        if not runtime or split is None:
+            return None
+        return OrderedDict((group, 100.0 * value / runtime)
+                           for group, value in split.items()
+                           if group != 'mpi' or with_mpi)
     result = OrderedDict()
     for trace in trace_list:
         gpus = _raw(raw_data, 'gpu_time', trace) or []
         if not isinstance(gpus, list) or not gpus:
             continue
+        runtime = _number(_raw(raw_data, 'runtime', trace))
+        with_mpi = _number(
+            _raw(raw_data, 'host_calls_mpi', trace)) is not None
         result[trace] = [{
             'device': gpu['device'],
             'compute_s': gpu['compute_us'] / 1.0e6,
             'comm_s': gpu['comm_us'] / 1.0e6,
             'idle_s': gpu['idle_us'] / 1.0e6,
+            'idle_pct': (100.0 * gpu['idle_us'] / runtime
+                         if runtime else None),
+            'idle_split': percentages(gpu.get('idle'), runtime, with_mpi),
+            'busy_split': percentages(gpu.get('busy'), runtime, with_mpi),
+            'runtime_s': runtime / 1.0e6 if runtime else None,
         } for gpu in gpus]
     return result
 
@@ -916,8 +1019,23 @@ def create_gpu_distribution(raw_data, trace_list):
                        if gpu['device'] in times else None),
             'idle_s': (times[gpu['device']]['idle_us'] / 1.0e6
                        if gpu['device'] in times else None),
+            'idle_by_host_s': {
+                group: value / 1.0e6 for group, value in
+                ((times.get(gpu['device']) or {}).get('idle') or {}).items()},
         } for gpu in gpus]
     return result
+
+
+# Columns of gpu_distribution.csv with the idle time by Host activity.
+GPU_IDLE_COLUMNS = [
+    ('outside', 'Idle with the Host Outside MPI and GPU Calls (s)'),
+    ('mpi', 'Idle with the Host in MPI Calls (s)'),
+    ('launch', 'Idle with the Host in Kernel Launch Calls (s)'),
+    ('sync', 'Idle with the Host in Synchronization Calls (s)'),
+    ('memory', 'Idle with the Host in Memory Calls (s)'),
+    ('graph', 'Idle with the Host in Graph Management Calls (s)'),
+    ('other', 'Idle with the Host in Other GPU Calls (s)'),
+]
 
 
 def print_gpu_distribution_csv(rows, trace_list, trace_labels):
@@ -931,10 +1049,13 @@ def print_gpu_distribution_csv(rows, trace_list, trace_labels):
                      'Kernel Time added over the streams (s),'
                      'Kernel Launches,Mean Kernel Duration (us),'
                      'Communication Outside Compute Kernels (s),'
-                     'Idle Time (s)\n')
+                     'Idle Time (s),'
+                     + ','.join(name for _group, name in GPU_IDLE_COLUMNS)
+                     + '\n')
         for trace, label in zip(trace_list, trace_labels):
             for gpu in rows.get(trace, []):
-                output.write('"{}","{}",{},{:.6f},{},{:.6f},{},{},{},{}\n'.format(
+                split = gpu.get('idle_by_host_s') or {}
+                output.write('"{}","{}",{},{:.6f},{},{:.6f},{},{},{},{},{}\n'.format(
                     label, gpu['device'], gpu['processes'], gpu['active_s'],
                     '' if gpu['active_pct_max'] is None
                     else '{:.2f}'.format(gpu['active_pct_max']),
@@ -944,7 +1065,10 @@ def print_gpu_distribution_csv(rows, trace_list, trace_labels):
                     '' if gpu['mean_us'] is None
                     else '{:.3f}'.format(gpu['mean_us']),
                     *('' if gpu.get(key) is None else '{:.6f}'.format(gpu[key])
-                      for key in ('comm_s', 'idle_s'))))
+                      for key in ('comm_s', 'idle_s')),
+                    ','.join('{:.6f}'.format(split[group])
+                             if group in split else ''
+                             for group, _name in GPU_IDLE_COLUMNS)))
     print('======== Output File: GPU Distribution ========')
     print('GPU distribution written to {}'.format(file_path))
 
@@ -1480,7 +1604,8 @@ def format_value(key, value):
         return '{0:.2f}'.format(number)
     if key in ('dev_streams_per_process', 'dev_processes_per_gpu'):
         return '{0:.1f}'.format(number)
-    if key in ('dev_gpu_active_mean', 'dev_gpu_active_max'):
+    if key in ('dev_gpu_active_mean', 'dev_gpu_active_max',
+               'dev_idle_time'):
         return '{0:.3f}'.format(number)
     if key in ('dev_busiest_launches_diff', 'dev_busiest_duration_diff'):
         # Without the sign of a difference that rounds to zero.
@@ -1494,7 +1619,20 @@ def format_value(key, value):
     return '{0:.2f}%'.format(number)
 
 
+# The useful time and the GPU calls can exceed the Host time outside MPI by
+# this (points of %) before the split is discarded: rounding and calls that
+# start in a Running state.
+OFFLOAD_MAX_EXCESS = 0.5
+
 TABLES = {
+    'host_offload': {
+        'doc': mod_host_offload_doc,
+        'title': (' Device Offload Efficiency: Host time outside MPI, useful '
+                  'computation and\n causes of the loss (in %, adds up to '
+                  '100%):'),
+        'csv': 'device_offload_breakdown.csv',
+        'csv_title': 'Device Offload Breakdown',
+    },
     'gpu_usage': {
         'doc': mod_gpu_usage_doc,
         'title': (' GPU usage over the execution (Extrae): transfers outside '

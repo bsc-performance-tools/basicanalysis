@@ -90,6 +90,7 @@ NON_MPI_LEVEL_GROUPS = (
     'work_ratio_factors',
     'kernel_pct_factors',
     'host_calls_factors',
+    'host_offload_factors',
     'gpu_usage_factors',
 )
 

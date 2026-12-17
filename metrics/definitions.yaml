@@ -2481,6 +2481,93 @@ metrics:
     sources:
       - basicanalysis_gpu_assessment
 
+  dev_idle_time:
+    name: GPU Idle Time per GPU, Mean (s)
+    short_name: GPU idle time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean over the GPUs of the time in which no kernel and no communication operation is recorded on the GPU streams, in seconds.
+    formula:
+      text: GPU idle time = idle time added over the GPUs / N
+      latex: \frac{\sum_d I_d}{N}
+      variables:
+        I_d: >-
+          Time of device d with no kernel and no communication operation recorded on its streams.
+        N: >-
+          Number of devices.
+    interpretation:
+      reading: >-
+        Read it with the percentage across the executions. When the percentage grows and the seconds stay constant, the GPUs do not wait longer; the computation is shorter and the time between the kernels does not scale.
+      low: >-
+        The GPUs wait for work a short time.
+      high: >-
+        The GPUs wait for work a long time.
+    next_steps:
+      - Look at which Host activity keeps its seconds constant when the number of GPUs grows.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_min:
+    name: GPU Idle, Least Idle GPU
+    short_name: Least idle GPU
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Idle time of the GPU with the least idle time, as a share of the execution time. Reported with two or more GPUs.
+    formula:
+      text: minimum idle time of the GPUs / T
+      latex: \frac{\min_d I_d}{T}
+      variables:
+        I_d: >-
+          Time of device d with no kernel and no communication operation recorded on its streams.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        It is 100% minus Device Orchestration Efficiency: even the GPU with the most work waits during this time.
+      low: >-
+        At least one GPU has work during most of the execution.
+      high: >-
+        All the GPUs wait for work during an important part of the execution.
+    next_steps:
+      - Look at what the Host does during the idle time, in the rows below.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_max:
+    name: GPU Idle, Most Idle GPU
+    short_name: Most idle GPU
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Idle time of the GPU with the most idle time, as a share of the execution time. Reported with two or more GPUs.
+    formula:
+      text: maximum idle time of the GPUs / T
+      latex: \frac{\max_d I_d}{T}
+      variables:
+        I_d: >-
+          Time of device d with no kernel and no communication operation recorded on its streams.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        Compare it with the least idle GPU. The difference is work that the other GPU has and this one does not, not a problem of orchestration.
+      low: >-
+        No GPU waits for work during an important part of the execution.
+      high: >-
+        At least one GPU waits for work during an important part of the execution.
+    next_steps:
+      - When it is far from the least idle GPU, look at Device Load Balance.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
   dev_idle_outside:
     name: GPU Idle, Host Outside MPI and GPU Calls
     short_name: Host outside calls
@@ -4349,6 +4436,303 @@ metrics:
       - Use Paraver to relate launches to kernel execution and Device idle periods.
       - If frequent short-kernel launches limit performance, consider fusion or
         CUDA graphs.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_useful:
+    name: "Useful Host Computation (= Device Offload Efficiency)"
+    short_name: "Useful Host"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in useful computation. It is Device Offload Efficiency, without the colours of the model.
+    formula:
+      text: "Useful Host time / (H x T - T_MPI)"
+      latex: '\frac{T_{useful}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{useful}: >-
+          Useful computation time of the Host.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        The other parts of the split are the loss of the factor.
+      low: >-
+        The Host spends most of its time in GPU calls. This is expected when it only feeds the Device and waits for it.
+      high: >-
+        The Host computes during most of its time outside MPI.
+    next_steps:
+      - Look at which of the other parts takes the most time.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_sync_busy:
+    name: "Synchronization Calls, Device Working"
+    short_name: "Sync, Device working"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in synchronization calls while the Device of the process runs kernels or communicates.
+    formula:
+      text: "Synchronization time with the Device working / (H x T - T_MPI)"
+      latex: '\frac{T_{sync}^{busy}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{sync}^{busy}: >-
+          Time in synchronization calls while the Device works, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        The Host waits for work that is in progress. It lowers the factor but it does not leave the Device idle.
+      low: >-
+        The Host rarely waits for the Device while it works.
+      high: >-
+        The Host waits for the Device. It could do useful computation during this time.
+    next_steps:
+      - Check whether the Host can do useful work while the kernels run.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_sync_idle:
+    name: "Synchronization Calls, Device Idle"
+    short_name: "Sync, Device idle"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in synchronization calls while the Device of the process is idle.
+    formula:
+      text: "Synchronization time with the Device idle / (H x T - T_MPI)"
+      latex: '\frac{T_{sync}^{idle}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{sync}^{idle}: >-
+          Time in synchronization calls while the Device is idle, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        Time at the start and at the end of the synchronization calls, when no work runs on the Device. It also lowers Device Orchestration Efficiency.
+      low: >-
+        The synchronization calls take little time beyond the work of the Device.
+      high: >-
+        The synchronization calls add time in which neither the Host nor the Device works.
+    next_steps:
+      - Reduce the number of synchronization calls, or launch more work before each one.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_sync:
+    name: "Synchronization Calls (Outside MPI)"
+    short_name: "Sync"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in synchronization and completion query calls, when the state of the Device during them is not known.
+    formula:
+      text: "Synchronization time / (H x T - T_MPI)"
+      latex: '\frac{T_{sync}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{sync}: >-
+          Time in synchronization calls, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        It includes waiting for the kernels and the cost of the calls.
+      low: >-
+        Little Host time in synchronization.
+      high: >-
+        Much Host time in synchronization.
+    next_steps:
+      - Look at the number of calls and their mean duration.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_launch:
+    name: "Kernel Launch Calls (Outside MPI)"
+    short_name: "Launch"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in kernel launch calls.
+    formula:
+      text: "Launch time / (H x T - T_MPI)"
+      latex: '\frac{T_{launch}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{launch}: >-
+          Time in kernel launch calls, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        The cost of the launches depends on their number, not on the duration of the kernels. With short kernels it can be as long as the computation.
+      low: >-
+        The launches take little Host time.
+      high: >-
+        The launches take an important part of the Host time.
+    next_steps:
+      - Look at the number of launches and the duration of the kernels. Consider joining short kernels.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_memory:
+    name: "Memory Calls (Outside MPI)"
+    short_name: "Memory"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in memory calls (copies, allocation, initialization).
+    formula:
+      text: "Memory call time / (H x T - T_MPI)"
+      latex: '\frac{T_{memory}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{memory}: >-
+          Time in memory calls, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        A synchronous copy keeps the Host in the call until the copy ends. Allocations also take Host time.
+      low: >-
+        The memory calls take little Host time.
+      high: >-
+        The memory calls take an important part of the Host time.
+    next_steps:
+      - Look at which memory calls take the time. Consider asynchronous copies and reusing allocations.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_graph:
+    name: "Graph Management Calls (Outside MPI)"
+    short_name: "Graph"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in CUDA graph management calls.
+    formula:
+      text: "Graph call time / (H x T - T_MPI)"
+      latex: '\frac{T_{graph}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{graph}: >-
+          Time in graph management calls, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        Creating and updating graphs takes Host time; launching them counts as launch.
+      low: >-
+        The graph management takes little Host time.
+      high: >-
+        The graph management takes an important part of the Host time.
+    next_steps:
+      - Check whether the graphs can be created once and reused.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_other:
+    name: "Other GPU Calls (Outside MPI)"
+    short_name: "Other calls"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in other GPU library calls (events, streams, attributes).
+    formula:
+      text: "Other call time / (H x T - T_MPI)"
+      latex: '\frac{T_{other}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{other}: >-
+          Time in the other GPU calls, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        Usually many very short calls.
+      low: >-
+        These calls take little Host time.
+      high: >-
+        These calls take an important part of the Host time.
+    next_steps:
+      - Look at the call table for the calls with the most time.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_not_useful:
+    name: "Outside All Calls, Not Useful Computation"
+    short_name: "Not useful, outside calls"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI that is outside all the MPI and GPU calls and is not useful computation in the trace.
+    formula:
+      text: "Time outside all the calls without useful computation / (H x T - T_MPI)"
+      latex: '\frac{T_{rest}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{rest}: >-
+          Time outside MPI and GPU calls that is not useful computation, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        Time in I/O, before a process is created or without a Running state in the trace. The factor counts it as loss, but it is not caused by the GPU calls.
+      low: >-
+        The loss of the factor comes from the GPU calls.
+      high: >-
+        A part of the loss of the factor does not come from the GPU calls.
+    next_steps:
+      - Look at the states of the Host threads in the trace.
     children: []
     sources:
       - basicanalysis_gpu_assessment

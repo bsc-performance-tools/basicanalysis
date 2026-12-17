@@ -315,6 +315,68 @@ class HostCallsTest(unittest.TestCase):
             sum(factors[k]['t'] for k in gpuassessment.mod_host_calls_doc
                 if factors[k]['t'] != 'Non-Avail'), 100.0)
 
+    def offload_raw(self, **extra):
+        # 2 Hosts x 1000 us, 400 in MPI: base 1600 us.
+        values = {'runtime': 1000.0, 'host_calls_units': 2,
+                  'host_calls_launch': 160.0, 'host_calls_sync': 800.0,
+                  'host_calls_memory': 80.0, 'host_calls_graph': 0.0,
+                  'host_calls_other': 0.0, 'host_calls_mpi': 400.0}
+        values.update(extra)
+        return _raw({'t': values})
+
+    def test_offload_split(self):
+        host = {'dev_offload_eff': {'t': 30.0}}
+        create = gpuassessment.create_host_offload_factors
+        factors = create(self.offload_raw(), ['t'], host)
+        self.assertAlmostEqual(factors['offload_useful']['t'], 30.0)
+        self.assertAlmostEqual(factors['offload_launch']['t'], 10.0)
+        self.assertAlmostEqual(factors['offload_sync']['t'], 50.0)
+        self.assertAlmostEqual(factors['offload_not_useful']['t'], 5.0)
+        # Synchronization by the state of the Device, weighted by the Hosts.
+        raw = self.offload_raw()
+        raw['gpu_time'] = {'t': [
+            {'busy': {'sync': 300.0}, 'idle': {'sync': 100.0}, 'hosts': 1},
+            {'busy': {'sync': 300.0}, 'idle': {'sync': 100.0}, 'hosts': 1}]}
+        factors = create(raw, ['t'], host)
+        self.assertAlmostEqual(factors['offload_sync_busy']['t'], 37.5)
+        self.assertAlmostEqual(factors['offload_sync_idle']['t'], 12.5)
+        self.assertEqual(factors['offload_sync']['t'], 'Non-Avail')
+        self.assertAlmostEqual(sum(
+            values['t'] for values in factors.values()
+            if values['t'] != 'Non-Avail'), 100.0)
+        # Without the factor, or when the parts do not fit: no split.
+        for host in ({}, {'dev_offload_eff': {'t': 'Non-Avail'}},
+                     {'dev_offload_eff': {'t': 60.0}}):
+            factors = create(self.offload_raw(), ['t'], host)
+            self.assertFalse(has_metrics(factors, ['t']))
+
+    def test_offload_section(self):
+        import interactiveplots as ip
+        raw = self.offload_raw()
+        raw['host_calls_by_name'] = {'t': {
+            'cudaDeviceSynchronize': {'time_us': 800.0, 'count': 4},
+            'cudaLaunch': {'time_us': 160.0, 'count': 40},
+            'MPI_Waitall': {'time_us': 400.0, 'count': 4}}}
+        rows = gpuassessment.create_host_call_breakdown(raw, ['t'])
+        by_call = {row['call']: row['traces']['t'] for row in rows}
+        self.assertAlmostEqual(
+            by_call['cudaLaunch']['outside_mpi_pct'], 10.0)
+        self.assertAlmostEqual(by_call['cudaLaunch']['count_per_host'], 20.0)
+        self.assertIsNone(by_call['MPI_Waitall']['outside_mpi_pct'])
+        plot = ip._build_host_calls_plot_html(rows, ['t'], ['T'])
+        self.assertIn('cudaLaunch', plot)
+        self.assertNotIn('MPI_Waitall', plot)
+        self.assertEqual(ip._build_host_calls_plot_html([], ['t'], ['T']), '')
+        html = ip._build_device_hwc_section({
+            'host_calls_factors': create_host_calls_factors(raw, ['t']),
+            'host_offload_factors': gpuassessment.create_host_offload_factors(
+                raw, ['t'], {'dev_offload_eff': {'t': 30.0}}),
+            'host_call_breakdown': rows}, ['t'], ['T'], trace_header_note='')
+        self.assertIn('Where does the Host time outside MPI go?', html)
+        # The whole Host time with MPI, folded; no rows with 0.00%.
+        self.assertIn('All the calls of the Host (MPI included)', html)
+        self.assertNotIn("'offload_graph'", html)
+
     def test_traces_without_split(self):
         raw = _raw({'extrae': {'runtime': 1000.0}})
         factors = create_host_calls_factors(raw, ['extrae'])
@@ -404,7 +466,8 @@ class LabelsFollowDefinitionsTest(unittest.TestCase):
         docs = (gpuassessment.mod_device_work_doc,
                 gpuassessment.mod_work_ratio_doc,
                 gpuassessment.mod_kernel_pct_doc,
-                gpuassessment.mod_host_calls_doc)
+                gpuassessment.mod_host_calls_doc,
+                gpuassessment.mod_host_offload_doc)
         for doc in docs:
             for key, label in doc.items():
                 expected = metrics[key]['name']
