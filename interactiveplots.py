@@ -3953,7 +3953,8 @@ def _kernel_growth_sentence(kernels, shown, traces, labels):
         # The other kernels decrease as much: no increase to share.
         text += (", {0:+.3g} s compared with {1}, but the time of all the "
                  "kernels together does not grow".format(added, labels[0]))
-    elif added > increase:
+    elif added > 1.005 * increase:
+        # (Within 0.5 % it is the whole increase: rounding only.)
         text += (" and {0} {1:.3g} s, more than the whole increase "
                  "({2:.3g} s), because other kernels take less time".format(
                      "adds" if one else "add", added, increase))
@@ -4753,6 +4754,18 @@ GPU_BAR_COLOUR = "#7fb3e0"
 GPU_BAR_BUSIEST = "#0b3d78"
 
 
+def _gpu_name_axis(rows, shown):
+    """Axis of the GPU names of the plots with one bar per GPU. The names are
+    always shown (before, they were hidden in every view when one execution
+    had more than 16 GPUs); with many GPUs they are vertical and smaller, and
+    Plotly leaves out some of them when they do not fit (all are in the
+    tooltip)."""
+    gpus = max(len(rows[trace]) for trace, _label in shown)
+    many = gpus > 16
+    return dict(showticklabels=True, tickangle=-90 if many else -45,
+                tickfont=dict(size=10 if many else 12), automargin=True)
+
+
 def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
     """Bars of the kernel-active time and of the launches of each GPU, two
     panels sharing the GPUs, with a dashed line at the mean (Device Load
@@ -4829,7 +4842,6 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
             args=[{"visible": visible},
                   {"shapes": shapes_per_view[view],
                    "annotations": annotations_per_view[view]}]))
-    many = max(len(rows[trace]) for trace, _label in shown) > 16
     fig.update_layout(
         height=560, autosize=True, bargap=0.25,
         margin=dict(l=20, r=110, t=80 if len(shown) > 1 else 40, b=20),
@@ -4840,8 +4852,7 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
                           x=0.0, xanchor="left", y=1.08, yanchor="bottom",
                           showactive=True)] if len(shown) > 1 else [],
     )
-    fig.update_xaxes(showticklabels=not many, tickangle=-45,
-                     automargin=True, row=2, col=1)
+    fig.update_xaxes(**_gpu_name_axis(rows, shown), row=2, col=1)
     fig.update_yaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
                      rangemode="tozero")
     return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 0 0'>Each GPU: useful computation time "
@@ -5256,7 +5267,6 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
             label=label, method="update",
             args=[{"visible": visible},
                   {"annotations": annotations_per_view[view]}]))
-    many = max(len(rows[trace]) for trace, _label in shown) > 16
     fig.update_layout(
         height=380, autosize=True, barmode="stack", bargap=0.25,
         margin=dict(l=20, r=20, t=90 if len(shown) > 1 else 50, b=20),
@@ -5269,7 +5279,7 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
                           x=0.0, xanchor="left", y=1.14, yanchor="bottom",
                           showactive=True)] if len(shown) > 1 else [],
     )
-    fig.update_xaxes(showticklabels=not many, tickangle=-45, automargin=True)
+    fig.update_xaxes(**_gpu_name_axis(rows, shown))
     fig.update_yaxes(title_text="s", showgrid=True, gridcolor="#e3e8ee",
                      zeroline=False, rangemode="tozero", automargin=True)
     table = (

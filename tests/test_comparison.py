@@ -356,6 +356,36 @@ class PrintedComparisonTests(unittest.TestCase):
             self.assertEqual(
                 sum(table.count(label + "<br>") for table in tables), 1)
 
+    def test_model_report_is_loaded_when_its_tab_is_shown(self):
+        # A report drawn in a hidden frame has overlapping legends and
+        # titles: the frame gets it the first time its tab is shown.
+        import comparisonreport as cr
+        workspace = cr._build_workspace_html(
+            "<p>comparison</p>",
+            [{"model": "MPI+CUDA", "traces": ["a.prv"],
+              "html": "<html><body>report</body></html>"}],
+            title="Comparison")
+        self.assertIn("data-srcdoc=", workspace)
+        self.assertNotIn(" srcdoc=", workspace)
+        self.assertIn("frame.srcdoc = frame.getAttribute(\"data-srcdoc\")",
+                      cr.COMPARISON_SCRIPT)
+
+    def test_device_table_first_then_host(self):
+        # As in the report of one set of traces: Device table, Host table.
+        import comparisonreport as cr
+        rows = [("Host PE", {}, False), ("-- Offloading", {}, False),
+                ("DEVICE PE", {}, True), ("-- Device LB", {}, True)]
+        parts = cr._comparison_table_parts(rows)
+        self.assertEqual([label for label, _c, _d in parts[0][1]],
+                         ["DEVICE PE", "-- Device LB"])
+        self.assertIn("Heterogeneous Model: Device", parts[0][0])
+        self.assertIn("Heterogeneous Model: Host", parts[1][0])
+        self.assertEqual([label for label, _c, _d in parts[1][1]],
+                         ["Host PE", "-- Offloading"])
+        # Without GPUs: one table, no heading.
+        self.assertEqual(cr._comparison_table_parts(rows[:2]),
+                         [("", rows[:2])])
+
     def test_comparison_prints_in_landscape(self):
         import comparisonreport as cr
         self.assertIn("size: A4 landscape", cr.COMPARISON_STYLE)

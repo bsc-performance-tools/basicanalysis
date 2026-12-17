@@ -145,6 +145,24 @@ def _comparison_rows(metrics_result, trace_list, trace_mode):
     return rows
 
 
+def _comparison_table_parts(rows):
+    """Split the efficiency rows as in the report of one set of traces: the
+    Device table first, then the Host one, each with its heading. Without
+    Device rows (no trace with GPUs), one table without heading.
+
+    Returns a list of (heading_html, rows)."""
+    device = [row for row in rows if row[2]]
+    host = [row for row in rows if not row[2]]
+    if not device:
+        return [("", rows)]
+    parts = [("<h4 class='pmc-table-heading'>Heterogeneous Model: Device"
+              "</h4>", device)]
+    if host:
+        parts.append(("<h4 class='pmc-table-heading'>Heterogeneous Model: "
+                      "Host</h4>", host))
+    return parts
+
+
 # Traces per table in the printed comparison (landscape A4). With more traces,
 # the metric tables are split and each part repeats the Metric column.
 PRINT_TRACES_PER_TABLE = 8
@@ -431,13 +449,16 @@ def _build_comparison_view_html(metrics_result, report, report_model,
         # Same wrapper as the standard printable report, so the print
         # styles fit the table to the page width.
         table_html = "\n".join(
-            "<div class='print-metric-results metric-table-card "
-            "print-export-style'>{}</div>".format(
-                _build_comparison_table_html(
-                    rows, traces, labels, trace_mode, printable=True,
+            heading + "\n".join(
+                "<div class='print-metric-results metric-table-card "
+                "print-export-style'>{}</div>".format(
+                    _build_comparison_table_html(
+                        part, traces, labels, trace_mode, printable=True,
+                    )
                 )
+                for traces, labels in groups
             )
-            for traces, labels in groups
+            for heading, part in _comparison_table_parts(rows)
         )
         general_html = "\n".join(
             _build_general_metrics_html(
@@ -446,8 +467,11 @@ def _build_comparison_view_html(metrics_result, report, report_model,
             for traces, labels in groups
         )
     else:
-        table_html = _build_comparison_table_html(
-            rows, trace_list, trace_labels, trace_mode,
+        table_html = "\n".join(
+            heading + _build_comparison_table_html(
+                part, trace_list, trace_labels, trace_mode,
+            )
+            for heading, part in _comparison_table_parts(rows)
         )
         general_html = _build_general_metrics_html(
             other_metrics, trace_list, trace_labels, trace_mode,
@@ -650,6 +674,10 @@ COMPARISON_STYLE = """
         border-top: 2px solid var(--border);
     }
 
+    .pmc-table-heading {
+        margin: 18px 0 8px 0;
+    }
+
     .pmc-model-note {
         flex: 0 0 auto;
         color: var(--text-secondary);
@@ -748,6 +776,14 @@ COMPARISON_SCRIPT = """
 
             if (panel) {
                 panel.hidden = !selected;
+
+                // Load the report of the tab the first time it is shown, so
+                // that its plots are drawn in a visible frame.
+                const frame = panel.querySelector("iframe[data-srcdoc]");
+                if (selected && frame) {
+                    frame.srcdoc = frame.getAttribute("data-srcdoc");
+                    frame.removeAttribute("data-srcdoc");
+                }
             }
         }
 
@@ -837,8 +873,11 @@ def _build_workspace_html(comparison_html, model_reports,
             "<p class='pmc-model-note'>Complete analysis of the "
             "<strong>{model}</strong> traces, analyzed as an independent "
             "set: {trace_names}</p>"
+            # The report is loaded when the tab is shown (showComparisonTab):
+            # Plotly measures the text when it draws, and in a hidden frame
+            # every size is 0 (legends and titles overlap afterwards).
             "<iframe class='pmc-model-frame' title='{model} analysis' "
-            "loading='lazy' srcdoc=\"{srcdoc}\"></iframe>"
+            "data-srcdoc=\"{srcdoc}\"></iframe>"
             "</div>".format(
                 index=index,
                 model=html.escape(model),

@@ -549,6 +549,12 @@ class ExtraeGpuTest(unittest.TestCase):
         kernels[0]['traces']['b'] = entry(10.5, 40.0)
         self.assertIn('75% of its increase', sentence(
             kernels, kernels[1:], ['a', 'b'], ['A', 'B']))
+        # The kernels add the whole increase (only rounding apart): not
+        # "more than the whole increase".
+        kernels[0]['traces']['b'] = entry(10.0 - 1e-9, 40.0)
+        whole = sentence(kernels, kernels[1:], ['a', 'b'], ['A', 'B'])
+        self.assertIn('100% of its increase', whole)
+        self.assertNotIn('more than', whole)
         kernels[0]['traces']['b'] = entry(8.0, 40.0)
         self.assertIn('does not grow', sentence(
             kernels, kernels[1:], ['a', 'b'], ['A', 'B']))
@@ -775,6 +781,17 @@ class ExtraeGpuTest(unittest.TestCase):
         plot = interactiveplots._build_gpu_distribution_plot_html(
             rows, ['t'], ['T1'])
         self.assertIn('Useful computation time (s)', plot)
+        self.assertIn('"showticklabels":true', plot)
+        # More than 16 GPUs in one execution: the names are still shown, in
+        # every execution (vertical and smaller).
+        many = dict(rows, u=[dict(rows['t'][0], device='n%d:D1' % index)
+                             for index in range(20)])
+        plot = interactiveplots._build_gpu_distribution_plot_html(
+            many, ['t', 'u'], ['T1', 'T2'])
+        # (The upper panel shares the axis of the lower one.)
+        self.assertIn('"xaxis2":{"anchor":"y2","domain":[0.0,1.0],'
+                      '"tickfont":{"size":10},"showticklabels":true,'
+                      '"tickangle":-90', plot)
         self.assertEqual(interactiveplots._build_gpu_distribution_plot_html(
             {}, ['t'], ['T1']), '')
         self.assertEqual(interactiveplots._build_gpu_distribution_html(

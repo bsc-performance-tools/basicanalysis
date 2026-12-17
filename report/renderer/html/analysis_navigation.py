@@ -1054,10 +1054,39 @@ def _render_navigation_script() -> str:
 
                 plots.forEach(function (plot) {
                     try {
-                        window.Plotly.Plots.resize(plot);
+                        const resized = window.Plotly.Plots.resize(plot);
+                        redrawLegendOnce(plot, resized);
                     } catch (error) {
                         // Non-Plotly content remains usable.
                     }
+                });
+            }
+
+            /*
+            * A plot drawn while its view was hidden keeps the legend where
+            * it was put then, often on top of the bars, also after the
+            * resize. The first time the plot is visible, the legend is
+            * drawn again (relayout keeps the click handlers of the plot,
+            * newPlot would remove them).
+            */
+            function redrawLegendOnce(plot, resized) {
+                const legend = (plot._fullLayout || {}).legend;
+
+                if (
+                    !legend
+                    || !plot._fullLayout.showlegend
+                    || plot.offsetParent === null
+                    || plot.dataset.basicanalysisLegendDrawn
+                ) {
+                    return;
+                }
+                plot.dataset.basicanalysisLegendDrawn = "1";
+                Promise.resolve(resized).then(function () {
+                    return window.Plotly.relayout(plot, {
+                        "legend.y": legend.y
+                    });
+                }).catch(function () {
+                    // The plot stays as it is.
                 });
             }
 
