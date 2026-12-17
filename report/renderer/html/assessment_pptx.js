@@ -13,11 +13,16 @@
  *   - new slides are added after the title, on the template layouts:
  *       Background (Title and Content): programming model and traces;
  *       Scalability (Title Only): speedup and efficiency plots;
- *       Efficiency metrics (Section Header), then one slide per efficiency
- *       table of the report (Title Only), as the image of the PNG export,
- *       with what its columns are in the alt text and the speaker notes;
- *       Detailed analysis (Section Header) and Conclusions and suggestions
- *       (Title and Content), empty for the analyst.
+ *       Efficiency metrics (Section Header), then the efficiency tables
+ *       (Title Only), as the images of the PNG export, with what their
+ *       columns are in the alt text and the speaker notes. With GPUs, only
+ *       the Heterogeneous Model (the analyst adds the Runtime Model by
+ *       hand); without GPUs, every efficiency table of the report;
+ *       Detailed analysis (Section Header), with GPUs followed by the plots
+ *       of the Complementary Metrics: the kernels, then the factors that
+ *       are not green in some execution (FACTOR_SECTIONS), with the
+ *       thresholds of the Heterogeneous Model view;
+ *       Conclusions and suggestions (Title and Content), empty.
  *
  * window.BasicAnalysisAssessmentPptx = {deckBlob, exportPptx}.
  */
@@ -39,6 +44,24 @@
     var REL_NOTES = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide";
     var REL_NOTES_MASTER = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster";
     var CT_NOTES = "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml";
+
+    // Sections of the Complementary Metrics (COMPLEMENTARY_SECTIONS) and the
+    // factor of the Heterogeneous Model that each one explains.
+    var FACTOR_SECTIONS = [
+        ["gpu_distribution", "dev_load_balance"],
+        ["device_comm", "dev_comm_eff"],
+        ["orchestration", "dev_orches_eff"],
+        ["host_calls", "dev_offload_eff"],
+        ["computation", "dev_comp_scale"]
+    ];
+
+    // Size of the image of a Complementary Metrics plot (px): its text must
+    // be readable in the slide, so tall plots are made shorter.
+    var FIGURE_WIDTH = 960;
+    var FIGURE_MAX_HEIGHT = 400;
+
+    // Tables share a slide while they are at least at this scale.
+    var MIN_TABLE_SCALE = 0.75;
 
     // Content area of the POP template, below the title rule (inches).
     var AREA = {x: 0.92, y: 1.3, w: 11.5, h: 5.45};
@@ -92,6 +115,100 @@
             var ia = order.indexOf(a.dataset.guidedViewId);
             var ib = order.indexOf(b.dataset.guidedViewId);
             return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+        });
+    }
+
+    function reportView(id) {
+        return document.querySelector(
+            'article[data-guided-view-id="' + id + '"]');
+    }
+
+    // Tables of the Heterogeneous Model; [] without GPUs.
+    function heterogeneousCards() {
+        var view = reportView("execution-domains");
+        return view ? Array.prototype.filter.call(
+            view.querySelectorAll("[data-efficiency-export]"),
+            function (card) { return card.querySelector(".efficiency-table"); }
+        ) : [];
+    }
+
+    function notGreen(element) {
+        return !!element.querySelector(
+            ".metric-value.metric-critical, .metric-value.metric-warning");
+    }
+
+    // Rows of a factor in the Heterogeneous Model tables: with --workload,
+    // Device Computation Scalability has two (traditional and adjusted).
+    function factorRows(factor) {
+        var rows = [];
+        heterogeneousCards().forEach(function (card) {
+            card.querySelectorAll("tr").forEach(function (row) {
+                var cell = row.querySelector(".metric-value[onclick]");
+                if (cell && cell.getAttribute("onclick")
+                        .indexOf("'" + factor + "'") >= 0) {
+                    rows.push(row);
+                }
+            });
+        });
+        return rows;
+    }
+
+    // "4 x 1 GPU: 67.83%   8 x 1 GPU: 52.73%", one line per row; only one
+    // when the traditional and the adjusted values are the same.
+    function factorLines(rows) {
+        var values = rows.map(function (row) {
+            return Array.prototype.map.call(
+                row.querySelectorAll(".metric-value"), text).join();
+        });
+        rows = rows.filter(function (_row, i) {
+            return values.indexOf(values[i]) === i;
+        });
+        return rows.map(function (row) {
+            var head = Array.prototype.map.call(
+                row.closest("table").querySelectorAll("thead th"), text);
+            var kind = /\(([^)]*)\)/.exec(head[0] || "");
+            var values = Array.prototype.map.call(
+                row.querySelectorAll(".metric-value"), function (cell) {
+                    var column = cell.closest("td").cellIndex;
+                    return (head[column] || "") + ": " + text(cell);
+                });
+            return (rows.length > 1 && kind
+                ? kind[1].charAt(0).toUpperCase() + kind[1].slice(1) + ":  "
+                : "") + values.join("    ");
+        });
+    }
+
+    // Plots of a section that go in the slides (_slide_figure).
+    function sectionFigures(section) {
+        var view = reportView("device-hwc");
+        var holder = view && view.querySelector(
+            '[data-cm-section="' + section + '"]');
+        if (!holder) {
+            return [];
+        }
+        var question = holder.querySelector(".cm-question");
+        return Array.prototype.map.call(
+            holder.querySelectorAll("[data-slide-figure]"),
+            function (figure) {
+                var part = figure.previousElementSibling;
+                var title = figure.querySelector(".cm-plot-title")
+                    || (part && part.matches(".cm-part-heading")
+                        ? part : null);
+                var notes = question ? [text(question)] : [];
+                figure.querySelectorAll("p").forEach(function (p) {
+                    if (p !== title && !p.closest(".js-plotly-plot, table")) {
+                        notes.push(text(p));
+                    }
+                });
+                return {
+                    section: text(holder.querySelector("h3")),
+                    title: title ? text(title) : "",
+                    plot: figure.querySelector(".js-plotly-plot"),
+                    notes: notes
+                };
+            }
+        ).filter(function (item) {
+            return item.plot && item.plot.data && item.plot.data.length;
         });
     }
 
@@ -224,19 +341,67 @@
         return blobImage(blob);
     }
 
+    // Image of a Complementary Metrics plot, without its buttons: shown is
+    // the name of what the buttons show ("16 x 1 GPU"), or "".
+    async function figureImage(plot) {
+        var layout = JSON.parse(JSON.stringify(plot.layout || {}));
+        if (window.BasicAnalysisWrapPanelTitles) {
+            var wrapped = {};
+            window.BasicAnalysisWrapPanelTitles(layout, wrapped, 34);
+            Object.assign(layout, wrapped);
+        }
+        var menu = (layout.updatemenus || [])[0];
+        var button = menu && (menu.buttons || [])[menu.active || 0];
+        var margin = layout.margin || {};
+        var height = layout.height || 450;
+        var used = Math.min(height, FIGURE_MAX_HEIGHT);
+        var edges = (margin.t === undefined ? 100 : margin.t)
+            + (margin.b === undefined ? 80 : margin.b);
+        if (used < height && used > edges) {
+            // What is above the axes keeps its distance to them.
+            var k = (height - edges) / (used - edges);
+            var move = function (item) {
+                if (item && item.yref !== "y" && item.y > 1) {
+                    item.y = 1 + (item.y - 1) * k;
+                }
+            };
+            move(layout.legend);
+            (layout.annotations || []).forEach(function (note) {
+                if (note.yref === "paper") { move(note); }
+            });
+        }
+        delete layout.updatemenus;
+        layout.width = FIGURE_WIDTH;
+        layout.height = used;
+        layout.autosize = false;
+        var url = await window.Plotly.toImage(
+            {data: plot.data, layout: layout},
+            {format: "png", width: FIGURE_WIDTH, height: used, scale: 2});
+        var image = await blobImage(await (await fetch(url)).blob());
+        image.shown = button && button.label ? button.label : "";
+        return image;
+    }
+
+    function besideScale(images) {
+        return Math.min.apply(null, placeImages(images).map(function (p) {
+            return p.w / (p.image.width / p.image.scale / 96);
+        }));
+    }
+
     // Place images side by side in the content area, at most at 1.4 times
     // their size on screen (96 px per inch), top left.
-    function placeImages(images) {
+    function placeImages(images, top) {
+        var offset = top || 0;
         var gap = 0.3;
         var boxW = (AREA.w - gap * (images.length - 1)) / images.length;
         return images.map(function (image, i) {
             var naturalW = image.width / image.scale / 96;
             var naturalH = image.height / image.scale / 96;
-            var k = Math.min(boxW / naturalW, AREA.h / naturalH, 1.4);
+            var k = Math.min(boxW / naturalW, (AREA.h - offset) / naturalH, 1.4);
             return {
                 image: image,
                 x: AREA.x + i * (boxW + gap),
-                y: AREA.y,
+                y: AREA.y + offset,
                 w: naturalW * k,
                 h: naturalH * k
             };
@@ -295,6 +460,113 @@
             + '"/><a:ext cx="' + emu(place.w) + '" cy="' + emu(place.h)
             + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
             + '</p:spPr></p:pic>';
+    }
+
+    // Text above the plot of a slide: the values of the factor and the title
+    // of the plot (bold).
+    function textBox(id, name, lines, height) {
+        return '<p:sp><p:nvSpPr><p:cNvPr id="' + id + '" name="' + esc(name)
+            + '"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm>'
+            + '<a:off x="' + emu(AREA.x) + '" y="' + emu(AREA.y) + '"/><a:ext cx="'
+            + emu(AREA.w) + '" cy="' + emu(height) + '"/></a:xfrm>'
+            + '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>'
+            + '<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" '
+            + 'bIns="0"><a:normAutofit/></a:bodyPr><a:lstStyle/>'
+            + lines.map(function (line) {
+                return '<a:p><a:r><a:rPr lang="en-US" sz="1600"'
+                    + (line.bold ? ' b="1"' : '') + ' dirty="0"/><a:t>'
+                    + esc(line.text) + '</a:t></a:r></a:p>';
+            }).join("") + '</p:txBody></p:sp>';
+    }
+
+    // Slide of a plot of the Complementary Metrics.
+    async function figureSpec(item, lines) {
+        var image = await figureImage(item.plot);
+        var title = item.title + (image.shown && !/%/.test(image.shown)
+            ? " (" + image.shown + ")" : "");
+        return {
+            layout: "Title Only", title: item.section, images: [image],
+            lines: lines.map(function (line) { return {text: line}; })
+                .concat(title ? [{text: title, bold: true}] : []),
+            names: [item.title || item.section],
+            descrs: [item.section + ". " + title],
+            notes: item.notes.join("\n")
+        };
+    }
+
+    // Slides of the Complementary Metrics; skipped gets the names of the
+    // factors without a slide.
+    async function complementarySpecs(skipped) {
+        var specs = [];
+        var kernels = sectionFigures("characterization");
+        for (var k = 0; k < kernels.length; k += 1) {
+            specs.push(await figureSpec(kernels[k], []));
+        }
+        for (var f = 0; f < FACTOR_SECTIONS.length; f += 1) {
+            var rows = factorRows(FACTOR_SECTIONS[f][1]);
+            if (!rows.length) {
+                continue;
+            }
+            if (!rows.some(notGreen)) {
+                skipped.push(text(rows[0].querySelector("td"))
+                    .replace(/^\u21b3\s*/, ""));
+                continue;
+            }
+            var figures = sectionFigures(FACTOR_SECTIONS[f][0]);
+            for (var i = 0; i < figures.length; i += 1) {
+                specs.push(await figureSpec(figures[i], factorLines(rows)));
+            }
+        }
+        // SM Utilization (GPU counters): an efficiency table with colours.
+        var view = reportView("device-hwc");
+        var sm = view && view.querySelector("[data-efficiency-export]");
+        if (sm && sm.querySelector(".efficiency-table") && notGreen(sm)) {
+            specs = specs.concat(await tableSpecs(
+                [{card: sm, title: "SM Utilization"}], "SM Utilization"));
+        }
+        return specs;
+    }
+
+    // Slides of efficiency tables: with a title, side by side in one slide
+    // while they are readable; otherwise one slide each.
+    async function tableSpecs(cards, title) {
+        var tables = [];
+        for (var c = 0; c < cards.length; c += 1) {
+            var blob = await window.BasicAnalysisEfficiencyCardPng(cards[c].card, 2);
+            if (blob) {
+                // The image is the table as shown in the report; what its
+                // columns are goes in the alt text and the speaker notes.
+                var columns = window.BasicAnalysisEfficiencyCardColumns
+                    ? window.BasicAnalysisEfficiencyCardColumns(cards[c].card)
+                    : "";
+                tables.push({image: await blobImage(blob), columns: columns,
+                             title: cards[c].title});
+            }
+        }
+        var groups = [];
+        tables.forEach(function (table) {
+            var last = groups[groups.length - 1];
+            if (title && last && besideScale(
+                    last.concat([table]).map(function (t) { return t.image; })
+                    ) >= MIN_TABLE_SCALE) {
+                last.push(table);
+            } else {
+                groups.push([table]);
+            }
+        });
+        return groups.map(function (group) {
+            return {
+                layout: "Title Only",
+                title: group.length > 1 ? title : group[0].title,
+                images: group.map(function (t) { return t.image; }),
+                names: group.map(function (t) { return t.title; }),
+                descrs: group.map(function (t) {
+                    return t.title + " table."
+                        + (t.columns ? " " + t.columns : "");
+                }),
+                notes: group[0].columns
+            };
+        });
     }
 
     // Speaker notes of a slide, on the notes master of the template.
@@ -453,25 +725,28 @@
         }
         specs.push({layout: "Section Header", title: "Efficiency metrics",
                     bullets: []});
-        var cards = efficiencyCards();
-        for (var c = 0; c < cards.length; c += 1) {
-            var blob = await window.BasicAnalysisEfficiencyCardPng(cards[c].card, 2);
-            if (blob) {
-                // The image is the table as shown in the report; what its
-                // columns are goes in the alt text and the speaker notes.
-                var columns = window.BasicAnalysisEfficiencyCardColumns
-                    ? window.BasicAnalysisEfficiencyCardColumns(cards[c].card)
-                    : "";
-                specs.push({layout: "Title Only", title: cards[c].title,
-                            images: [await blobImage(blob)],
-                            names: [cards[c].title],
-                            descrs: [cards[c].title + " table."
-                                     + (columns ? " " + columns : "")],
-                            notes: columns});
+        var model = "Heterogeneous Model";
+        var heterogeneous = heterogeneousCards().map(function (card) {
+            return {card: card, title: model + ": "
+                + text(card.querySelector("th"))};
+        });
+        var skipped = [];
+        var details = [];
+        if (heterogeneous.length) {
+            var tables = await tableSpecs(heterogeneous, model);
+            details = await complementarySpecs(skipped);
+            if (skipped.length && tables.length) {
+                tables[0].notes = [tables[0].notes,
+                    "Factors without a slide, green in every execution: "
+                    + skipped.join(", ") + "."].filter(Boolean).join("\n");
             }
+            specs = specs.concat(tables);
+        } else {
+            specs = specs.concat(await tableSpecs(efficiencyCards(), ""));
         }
         specs.push({layout: "Section Header",
                     title: "Detailed analysis based on eff. metrics", bullets: []});
+        specs = specs.concat(details);
         specs.push({layout: "Title and Content",
                     title: "Conclusions and suggestions", bullets: []});
 
@@ -520,7 +795,12 @@
                 shapes.push(placeholder(3, "Content", '<p:ph idx="1"/>',
                                         spec.bullets || []));
             }
-            placeImages(spec.images || []).forEach(function (place, i) {
+            var top = 0;
+            if ((spec.lines || []).length) {
+                top = 0.3 * spec.lines.length + 0.15;
+                shapes.push(textBox(5, "Values and plot title", spec.lines, top));
+            }
+            placeImages(spec.images || [], top).forEach(function (place, i) {
                 image += 1;
                 var media = "ppt/media/basicanalysis-" + image + ".png";
                 zip.file(media, place.image.bytes);

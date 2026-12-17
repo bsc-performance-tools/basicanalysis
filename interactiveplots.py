@@ -5946,6 +5946,15 @@ def _is_extrae_complementary(metrics_result):
             and not metrics_result.get("nsys2prv"))
 
 
+def _slide_figure(section, body):
+    """Mark the first plot of body as the one of the assessment slides for a
+    section of COMPLEMENTARY_SECTIONS (assessment_pptx.js); its title and
+    notes are read from body too. Without a plot, body is returned as is."""
+    if "plotly-graph-div" not in (body or ""):
+        return body or ""
+    return "<div data-slide-figure='{}'>{}</div>".format(section, body)
+
+
 def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                                section_id, printable=False,
                                paraver_views=None):
@@ -6021,9 +6030,10 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             metrics_result.get("kernel_launch_config") or [],
             trace_list, trace_labels, printable=printable)
         if cards["kernel_config"]:
-            cards["kernel_config"] = _build_kernel_config_plot_html(
-                metrics_result.get("kernel_launch_config") or [],
-                trace_list, trace_labels) + cards["kernel_config"]
+            cards["kernel_config"] = _slide_figure(
+                "characterization", _build_kernel_config_plot_html(
+                    metrics_result.get("kernel_launch_config") or [],
+                    trace_list, trace_labels)) + cards["kernel_config"]
     multi = len(trace_list) > 1
     gpu_usage = metrics_result.get("gpu_usage_factors") or {}
 
@@ -6049,9 +6059,10 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             kernels, trace_list, trace_labels, printable=printable)
         # Device Computation Scalability: only what changes.
         kernel_scaling = (
-            _build_kernel_added_bar_html(kernels, trace_list, trace_labels)
-            + _build_kernel_scaling_plot_html(kernels, trace_list,
-                                              trace_labels)
+            _slide_figure("computation", _build_kernel_added_bar_html(
+                kernels, trace_list, trace_labels))
+            + _slide_figure("computation", _build_kernel_scaling_plot_html(
+                kernels, trace_list, trace_labels))
             + _build_kernel_scaling_html(
                 metrics_result.get("kernel_scaling") or [], kernels,
                 trace_list, trace_labels, printable=printable))
@@ -6063,6 +6074,8 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     cards["device_comm"] = _build_device_comm_html(
         metrics_result.get("device_comm_breakdown") or [],
         trace_list, trace_labels, printable=printable)
+    for name in ("gpu_time", "device_comm"):
+        cards[name] = _slide_figure("device_comm", cards[name])
     spec = COMPLEMENTARY_CARDS["device_comm"]
     groups = list(spec["groups"])
     if extrae:
@@ -6085,9 +6098,10 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
               if label is None or not row[0].startswith("dev_idle_")]),
         spec["table_label"])
     if cards["idle"]:
-        cards["idle"] = _build_gpu_idle_bar_html(
-            metrics_result.get("gpu_time") or {}, trace_list,
-            trace_labels) + cards["idle"]
+        cards["idle"] = _slide_figure(
+            "orchestration", _build_gpu_idle_bar_html(
+                metrics_result.get("gpu_time") or {}, trace_list,
+                trace_labels)) + cards["idle"]
         cards["idle"] += _build_gpu_idle_table_html(
             metrics_result.get("gpu_time") or {}, trace_list, trace_labels,
             printable=printable)
@@ -6119,10 +6133,11 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     cards["sm_context"] = "" if extrae else card(
         "sm-context", groups, "Context, not efficiencies")
 
-    cards["counters"] = "" if extrae else _build_counters_plot_html(
-        metrics_result.get("kernel_pct_factors") or {},
-        metrics_result.get("device_hwc_factors") or {},
-        trace_list, trace_labels)
+    cards["counters"] = "" if extrae else _slide_figure(
+        "computation", _build_counters_plot_html(
+            metrics_result.get("kernel_pct_factors") or {},
+            metrics_result.get("device_hwc_factors") or {},
+            trace_list, trace_labels))
     if cards["kernel_scaling"] and profile and not cards["counters"]:
         cards["counters"] = COUNTERS_MISSING_NOTE
 
@@ -6137,9 +6152,10 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             for label, rows in spec["extrae_groups"]], spec["table_label"])
         if distribution:
             distribution = (
-                _build_gpu_distribution_plot_html(
-                    metrics_result.get("gpu_distribution") or {}, trace_list,
-                    trace_labels)
+                _slide_figure(
+                    "gpu_distribution", _build_gpu_distribution_plot_html(
+                        metrics_result.get("gpu_distribution") or {},
+                        trace_list, trace_labels))
                 + distribution
                 + _build_gpu_imbalance_plot_html(
                     metrics_result.get("gpu_imbalance") or {}, trace_list,
@@ -6165,7 +6181,8 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         spec["table_label"])
     if cards["host_offload"]:
         cards["host_offload"] = (
-            _build_host_offload_bar_html(offload, trace_list, trace_labels)
+            _slide_figure("host_calls", _build_host_offload_bar_html(
+                offload, trace_list, trace_labels))
             + cards["host_offload"]
             + _build_host_calls_plot_html(
                 metrics_result.get("host_call_breakdown") or [], trace_list,

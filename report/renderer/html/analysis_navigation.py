@@ -1477,7 +1477,7 @@ def _render_navigation_script() -> str:
             const PRINT_SUBTITLE_CHARS = 22;
             const PRINT_SUBTITLE_LINE = 10;
 
-            function wrapPanelTitles(layout, update) {
+            function wrapPanelTitles(layout, update, chars) {
                 const pattern = /^(<b>.*<\/b>)<br><sup>(.*)<\/sup>$/;
                 const notes = layout.annotations || [];
                 let extra = 0;
@@ -1496,7 +1496,7 @@ def _render_navigation_script() -> str:
                     match[2].split(" ").forEach(function (word) {
                         const last = lines[lines.length - 1];
                         if (last && last.length + word.length
-                                >= PRINT_SUBTITLE_CHARS) {
+                                >= (chars || PRINT_SUBTITLE_CHARS)) {
                             lines.push(word);
                         } else {
                             lines[lines.length - 1] =
@@ -1529,6 +1529,9 @@ def _render_navigation_script() -> str:
                     });
                 }
             }
+
+            // The assessment slides use it too (assessment_pptx.js).
+            window.BasicAnalysisWrapPanelTitles = wrapPanelTitles;
 
             /*
             * Plotly gives a legend above the plot at most half of the
@@ -1859,6 +1862,14 @@ def _render_navigation_script() -> str:
                 headerCells.forEach(function (cell) {
                     cell.textContent =
                         cell.textContent.trim();
+                });
+
+                // html2canvas drops the space of "Not separated".
+                table.querySelectorAll(
+                    ".metric-unavailable"
+                ).forEach(function (value) {
+                    value.textContent = value.textContent
+                        .trim().replace(/ /g, "\u00a0");
                 });
             }
 

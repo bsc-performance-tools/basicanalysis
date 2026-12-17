@@ -123,6 +123,25 @@ class AssessmentSlidesTests(unittest.TestCase):
         self.assertIn("BasicAnalysisEfficiencyCardPng", js)
         self.assertIn("createFolders: false", js)
 
+    def test_slides_of_the_complementary_metrics(self):
+        with open(ip._ASSESSMENT_PPTX_JS) as handle:
+            js = handle.read()
+        # Each section with a factor has its slides, when it is not green.
+        for name, spec in ip.COMPLEMENTARY_SECTIONS.items():
+            if spec.get("factor"):
+                self.assertIn('["{}", "{}"]'.format(name, spec["factor"]), js)
+        self.assertIn("notGreen", js)
+        self.assertIn("[data-slide-figure]", js)
+
+    def test_slide_figure_marks_only_plots(self):
+        self.assertEqual(ip._slide_figure("computation", ""), "")
+        self.assertEqual(ip._slide_figure("computation", "<p>a</p>"),
+                         "<p>a</p>")
+        plot = "<p>a</p><div class='plotly-graph-div'></div>"
+        self.assertEqual(
+            ip._slide_figure("computation", plot),
+            "<div data-slide-figure='computation'>" + plot + "</div>")
+
     def test_menu_has_assessment_slides_option(self):
         html_text = ExportMenuCsvTests()._navigation()
         self.assertIn("data-guided-export-pptx", html_text)
