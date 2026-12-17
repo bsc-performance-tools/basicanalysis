@@ -340,6 +340,35 @@ def kernel_duration_bins(stats):
     return raw
 
 
+def _sum_stream_rows(path):
+    """Sum of all the cells of the GPU stream rows of a 2D table; None
+    without the table.
+
+    The table is read line by line and never kept in memory: the transfer
+    tables have one column per partner, so their size grows with the square
+    of the number of streams (7,792 x 7,792 cells, 304 MB of text, in a
+    trace of 32 GPUs)."""
+    if not path or not os.path.exists(path):
+        return None
+    total = 0.0
+    with open(path, errors='replace') as stats_file:
+        header = stats_file.readline().rstrip('\n').split('\t')
+        if len(header) < 2:
+            return None
+        for raw_line in stats_file:
+            label, _tab, cells = raw_line.rstrip('\n').partition('\t')
+            label = label.strip()
+            if not label:
+                break
+            if is_host_row(label):
+                continue
+            # Almost all the cells are empty or zero: they are skipped
+            # before the conversion.
+            total += sum(_number(text) or 0.0 for text in cells.split('\t')
+                         if text and text != '0.00')
+    return total
+
+
 def transfers(stats):
     """Host-to-Device and Device-to-Host transfers, added over the GPU
     streams: raw data {'transfer_h2d_count', 'transfer_h2d_bytes',
@@ -350,14 +379,12 @@ def transfers(stats):
     more."""
     raw = {}
     for name in TRANSFER_CFGS + LARGE_TRANSFER_CFGS:
-        header, rows = _read_table(stats.get(name))
-        if not header:
+        total = _sum_stream_rows(stats.get(name))
+        if total is None:
             if name in TRANSFER_CFGS:
                 return {}
             continue
-        raw[name] = sum(
-            sum(_number(text) or 0.0 for text in fields)
-            for label, fields in rows if not is_host_row(label))
+        raw[name] = total
     return raw
 
 

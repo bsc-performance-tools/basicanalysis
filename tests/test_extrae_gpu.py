@@ -5,6 +5,7 @@ and the kernel launch configuration of the report."""
 import os
 import tempfile
 import json
+import tracemalloc
 import unittest
 
 import extraegpu
@@ -338,6 +339,27 @@ class ExtraeGpuTest(unittest.TestCase):
         factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])
         self.assertEqual(factors['dev_kernel_time_lt10us']['t'], 'Non-Avail')
 
+
+    def test_transfer_tables_are_not_kept_in_memory(self):
+        # One column per partner: streams x streams cells. With 7,792
+        # threads, keeping the table needed about 7 GB.
+        size = 800
+        path = os.path.join(self.dir.name, 'wide.csv')
+        with open(path, 'w') as out:
+            out.write('\t' + '\t'.join(
+                'GPU-D1.S%d' % k for k in range(size)) + '\t\n')
+            for k in range(size):
+                cells = ['0.00'] * size
+                cells[k] = '2.00'
+                label = 'THREAD 1.1.1' if k == 0 else 'GPU-D1.S%d' % k
+                out.write(label + '\t' + '\t'.join(cells) + '\t\n')
+            out.write('\n')
+        tracemalloc.start()
+        total = extraegpu._sum_stream_rows(path)
+        _now, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        self.assertEqual(total, 2.0 * (size - 1))  # without the Host row
+        self.assertLess(peak, 2e6)
 
     def test_transfers(self):
         # Columns are states (added); the Host rows (MPI messages) are left
