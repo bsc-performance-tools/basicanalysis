@@ -466,6 +466,7 @@ class LabelsFollowDefinitionsTest(unittest.TestCase):
         docs = (gpuassessment.mod_device_work_doc,
                 gpuassessment.mod_work_ratio_doc,
                 gpuassessment.mod_kernel_pct_doc,
+                gpuassessment.mod_sm_groups_doc,
                 gpuassessment.mod_host_calls_doc,
                 gpuassessment.mod_host_offload_doc)
         for doc in docs:

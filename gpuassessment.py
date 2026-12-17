@@ -271,6 +271,33 @@ mod_kernel_pct_doc = OrderedDict([
     ('dev_compute_only_coverage', 'Compute Kernel Time in Samples without Communication Kernels'),
 ])
 
+# SM Utilization by type of kernel: each counter sample has computation
+# kernels only, communication kernels only (NCCL, --comm-kernels), both at
+# the same time, or none.
+SM_GROUPS = OrderedDict([
+    ('compute', 'Only Computation Kernels'),
+    ('comm', 'Only Communication Kernels'),
+    ('both', 'Computation and Communication Kernels'),
+])
+mod_sm_groups_doc = OrderedDict(
+    [('dev_sm_share_' + group, 'Counter Samples with ' + label)
+     for group, label in SM_GROUPS.items()]
+    + [('dev_sm_share_none', 'Counter Samples without Kernels')]
+    + [('dev_sm_{}_{}'.format(group, metric), '{}, {}'.format(name, label))
+       for group, label in SM_GROUPS.items()
+       for metric, name in (('utilization', 'SM Utilization'),
+                            ('coverage', 'SM Coverage'),
+                            ('issue_eff', 'SM Issue Efficiency'))]
+    + [('dev_sm_whole_use', 'SM Use over the Whole Execution')])
+# A group with fewer samples than this has no values.
+SM_GROUP_MIN_SAMPLES = 20
+# The communication kernels do not use the Tensor Cores. When their samples
+# have more than this part of the Tensor Core activity of the samples with
+# computation only, and this one is at least SM_GROUP_MIN_TENSOR (%), the
+# counters and the kernels are out of step.
+SM_GROUP_MAX_COMM_TENSOR = 0.25
+SM_GROUP_MIN_TENSOR = 2.0
+
 KERNEL_PCT_INTEGRALS = OrderedDict([
     ('dev_tensor_kernel_pct', 'hwc_tensor_active_int'),
     ('dev_dram_read_kernel_pct', 'hwc_dram_read_unweighted_int'),
@@ -597,6 +624,86 @@ def _compute_only_factors(factors, raw_data, trace):
         integral = _number(_raw(raw_data, integral_key, trace))
         if integral is not None:
             factors[key][trace] = 100.0 * integral / gr
+
+
+def sm_group_state(raw_data, trace):
+    """Whether the GPU counters of a trace can be separated by type of
+    kernel: 'compute' (no communication kernels: nothing to separate),
+    'separated', or 'unaligned' (the counters and the kernels are out of
+    step, so the groups are not reliable)."""
+    groups = (raw_data.get('sm_groups') or {}).get(trace) or {}
+    comm = groups.get('comm') or {}
+    both = groups.get('both') or {}
+    if not comm.get('time') and not both.get('time'):
+        return 'compute'
+    gap = _number(_raw(raw_data, 'hwc_busy_gr_gap', trace))
+    if gap is None or gap > COMPUTE_PCT_MAX_GR_GAP:
+        return 'unaligned'
+
+    def tensor(group):
+        return (group.get('tensor_active', 0.0) / group['gr_active']
+                if group.get('gr_active') else None)
+
+    in_comm, in_compute = tensor(comm), tensor(groups.get('compute') or {})
+    if (in_comm is not None and in_compute is not None
+            and 100.0 * in_compute >= SM_GROUP_MIN_TENSOR
+            and in_comm > SM_GROUP_MAX_COMM_TENSOR * in_compute):
+        return 'unaligned'
+    return 'separated'
+
+
+def create_sm_group_factors(raw_data, trace_list, device_hwc_factors):
+    """SM Utilization, SM Coverage and SM Issue Efficiency by type of the
+    kernels that run in each counter sample (mod_sm_groups_doc): {metric
+    key: {trace: %}}.
+
+    Without communication kernels the values with computation kernels are
+    the ones of the whole GPU (device_hwc_factors). When the counters cannot
+    be separated (sm_group_state), only the use over the whole execution,
+    GPU Active x SM Utilization, has a value."""
+    factors = OrderedDict(
+        (key, {trace: 'Non-Avail' for trace in trace_list})
+        for key in mod_sm_groups_doc)
+
+    def whole(metric, trace):
+        return _number((device_hwc_factors.get('dev_hwc_' + metric)
+                        or {}).get(trace))
+
+    for trace in trace_list:
+        active = whole('gpu_active', trace)
+        utilization = whole('sm_utilization', trace)
+        if active is None or utilization is None:
+            continue
+        factors['dev_sm_whole_use'][trace] = active * utilization / 100.0
+        state = sm_group_state(raw_data, trace)
+        if state == 'compute':
+            for metric in ('utilization', 'coverage', 'issue_eff'):
+                value = whole('sm_' + metric, trace)
+                if value is not None:
+                    factors['dev_sm_compute_' + metric][trace] = value
+        groups = (raw_data.get('sm_groups') or {}).get(trace) or {}
+        total = sum(group.get('time', 0.0) for group in groups.values())
+        if state == 'unaligned' or not total:
+            continue
+        for name, group in groups.items():
+            factors['dev_sm_share_' + name][trace] = (
+                100.0 * group.get('time', 0.0) / total)
+            if (name == 'none' or state == 'compute'
+                    or group.get('samples', 0) < SM_GROUP_MIN_SAMPLES):
+                continue
+            gr_active = group.get('gr_active')
+            sms_active = group.get('sms_active')
+            issue = group.get('sm_issue', 0.0)
+            prefix = 'dev_sm_' + name
+            if gr_active:
+                factors[prefix + '_utilization'][trace] = (
+                    100.0 * issue / gr_active)
+                factors[prefix + '_coverage'][trace] = (
+                    100.0 * (sms_active or 0.0) / gr_active)
+            if sms_active:
+                factors[prefix + '_issue_eff'][trace] = (
+                    100.0 * issue / sms_active)
+    return factors
 
 
 def create_host_calls_factors(raw_data, trace_list):
@@ -1658,6 +1765,14 @@ TABLES = {
                   'time, in % as the counter):'),
         'csv': 'device_kernel_time_metrics.csv',
         'csv_title': 'Percentages over Kernel Time',
+    },
+    'sm_groups': {
+        'doc': mod_sm_groups_doc,
+        'title': (' SM Utilization by type of kernel: GPU counter samples '
+                  'with computation kernels,\n communication kernels (NCCL) '
+                  'or both (shares in % of the samples):'),
+        'csv': 'sm_utilization_by_kernel_type.csv',
+        'csv_title': 'SM Utilization by Type of Kernel',
     },
     'host_calls': {
         'doc': mod_host_calls_doc,

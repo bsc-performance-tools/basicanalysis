@@ -494,26 +494,70 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(interactiveplots._build_mpi_gpu_states_bar_html(
             {}, ['a'], ['A']), '')
 
-    def test_kernel_scaling_plot(self):
-        rows = [{'kernel': 'k1', 'display': 'k1', 'ref_pct': 2.0,
-                 'traces': {'b': {'added_share': 70.0}}},
-                {'kernel': 'k2', 'display': 'k2', 'ref_pct': 98.0,
-                 'traces': {'b': {'added_share': -5.0}}}]
-        plot = interactiveplots._build_kernel_scaling_plot_html(
-            rows, ['a', 'b'], ['A', 'B'])
-        self.assertIn('added kernel time', plot)
-        self.assertIn('vs A', plot)
-        # One execution: no scaling.
-        self.assertEqual(interactiveplots._build_kernel_scaling_plot_html(
-            rows, ['a'], ['A']), '')
-        # The table is folded in the interactive view.
-        table = interactiveplots._build_kernel_scaling_html(
-            [dict(row, traces={'b': dict(row['traces']['b'],
-                                         time_ratio=1.0, launches_ratio=1.0,
-                                         mean_ratio=1.0, status='')})
-             for row in rows], ['a', 'b'], ['A', 'B'])
-        self.assertIn("<details class='cm-kernel-scaling'>", table)
+    def test_counters_plot(self):
+        pct = {'dev_sm_issue_kernel_pct': {'a': 2.5, 'b': 10.0},
+               'dev_dram_read_kernel_pct': {'a': 75.0, 'b': 77.0}}
+        plot = interactiveplots._build_counters_plot_html(
+            pct, {'dev_hwc_gpc_clock': {'a': 1930.0, 'b': 1760.0}},
+            ['a', 'b', 'c'], ['A', 'B', 'C'])
+        self.assertIn('75.0%', plot)
+        self.assertNotIn('Tensor Core"', plot)
+        self.assertIn('1,930', plot)
+        self.assertIn('Without counter values: C.', plot)
+        # The counters include the NCCL kernels: a note (0% is a value too).
+        self.assertNotIn('NCCL', plot)
+        for coverage, noted in ((0.0, True), (41.0, True), (100.0, False)):
+            note = interactiveplots._build_counters_plot_html(
+                dict(pct, dev_compute_only_coverage={'a': coverage}), {},
+                ['a', 'b', 'c'], ['A', 'B', 'C'])
+            self.assertEqual('(NCCL)</strong>: A.' in note, noted)
+        self.assertEqual(interactiveplots._build_counters_plot_html(
+            {}, {}, ['a'], ['A']), '')
 
+    def test_kernels_that_add_time(self):
+        def entry(time, launches):
+            return {'time_us': time * 1e6, 'launches': launches,
+                    'mean_us': time * 1e6 / launches}
+        kernels = [
+            {'kernel': 'big', 'display': 'big', 'traces': {
+                'a': entry(10.0, 10.0), 'b': entry(9.5, 40.0)}},
+            {'kernel': 'pack', 'display': 'pack', 'traces': {
+                'a': entry(0.2, 100.0), 'b': entry(1.2, 600.0)}},
+            {'kernel': 'new', 'display': 'new', 'traces': {
+                'b': entry(0.5, 5.0)}}]
+        self.assertEqual(
+            [row['kernel'] for row in
+             interactiveplots._kernels_that_add_time(kernels, ['a', 'b'])],
+            ['pack', 'new'])
+        bar = interactiveplots._build_kernel_added_bar_html(
+            kernels, ['a', 'b'], ['A', 'B'])
+        self.assertIn('Which kernels make the kernel time grow?', bar)
+        self.assertIn('All the other kernels (1)', bar)
+        self.assertIn('(+1 s)', bar)
+        # 1.7 of 11.2 s; they add 1.5 s and the total grows 1.0 s.
+        self.assertIn('these 2 kernels take <strong>15.2% of the kernel time',
+                      bar)
+        self.assertIn('more than the whole increase (1 s)', bar)
+        sentence = interactiveplots._kernel_growth_sentence
+        kernels[0]['traces']['b'] = entry(10.5, 40.0)
+        self.assertIn('75% of its increase', sentence(
+            kernels, kernels[1:], ['a', 'b'], ['A', 'B']))
+        kernels[0]['traces']['b'] = entry(8.0, 40.0)
+        self.assertIn('does not grow', sentence(
+            kernels, kernels[1:], ['a', 'b'], ['A', 'B']))
+        plot = interactiveplots._build_kernel_scaling_plot_html(
+            kernels, ['a', 'b'], ['A', 'B'])
+        self.assertIn('Why does the time of these kernels grow?', plot)
+        self.assertNotIn('"big"', plot)
+        # One execution, or no kernel that grows.
+        for build in (interactiveplots._build_kernel_added_bar_html,
+                      interactiveplots._build_kernel_scaling_plot_html):
+            self.assertEqual(build(kernels, ['a'], ['A']), '')
+        self.assertIn('No kernel takes more time',
+                      interactiveplots._build_kernel_added_bar_html(
+                          kernels[:1], ['a', 'b'], ['A', 'B']))
+        self.assertEqual(interactiveplots._build_kernel_scaling_plot_html(
+            kernels[:1], ['a', 'b'], ['A', 'B']), '')
 
     def test_transfers_plot(self):
         factors = {'dev_h2d_transfers': {'a': 40.0},
@@ -750,10 +794,12 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertAlmostEqual(rows[0]['ref_pct'], 40.0)
         # Report table, and nothing with a single execution.
         html_table = interactiveplots._build_kernel_scaling_html(
-            rows, ['a', 'b'], ['A', 'B'])
-        self.assertIn('2.50\u00d7', html_table)
+            rows, config, ['a', 'b'], ['A', 'B'])
+        self.assertIn("<details class='cm-kernel-scaling'>", html_table)
+        self.assertIn('0.0001', html_table)
         self.assertIn('+75.0%', html_table)
-        self.assertIn('new', html_table)
+        self.assertIn('not launched', html_table)
+        self.assertNotIn('\u00d7', html_table)
         self.assertEqual(gpuassessment.create_kernel_scaling(config, ['a']),
                          [])
         # A change below 1% of the reference: no shares.

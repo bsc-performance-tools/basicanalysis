@@ -1143,6 +1143,21 @@ def metric_thread_devices(threads):
     return result
 
 
+def sample_group(in_compute, in_comm, in_both):
+    """Group of a counter sample by the kernels that run in it: 'compute',
+    'comm' (communication kernels), 'both' or 'none'. A sample has one type
+    only when that type alone takes at least COMPUTE_ONLY_SHARE of the time
+    with kernels."""
+    busy = in_compute + in_comm - in_both
+    if busy <= 0:
+        return 'none'
+    if in_compute - in_both >= COMPUTE_ONLY_SHARE * busy:
+        return 'compute'
+    if in_comm - in_both >= COMPUTE_ONLY_SHARE * busy:
+        return 'comm'
+    return 'both'
+
+
 def compute_only_counters(samples, metric_devices, compute_rows, comm_rows):
     """Estimate of the GPU counters during the compute kernels only.
 
@@ -1158,7 +1173,9 @@ def compute_only_counters(samples, metric_devices, compute_rows, comm_rows):
     communication kernels of the GPU streams.
 
     Returns the raw data of compute_only_raw_data_doc (integrals in
-    value x ns), or {} without samples."""
+    value x ns), or {} without samples, and 'sm_groups': {group of
+    sample_group: {'time': us, 'samples', counter key: integral in value x
+    us}}, for gpuassessment.create_sm_group_factors."""
     compute = defaultdict(list)
     comm = defaultdict(list)
     for device, start, end in compute_rows:
@@ -1168,6 +1185,8 @@ def compute_only_counters(samples, metric_devices, compute_rows, comm_rows):
 
     raw = {'hwc_compute_only_time': 0.0, 'hwc_compute_kernel_time': 0.0}
     integrals = defaultdict(float)
+    groups = {name: defaultdict(float)
+              for name in ('compute', 'comm', 'both', 'none')}
     gap_total = 0.0
     gap_count = 0
     for thread_obj, rows in samples.items():
@@ -1188,10 +1207,16 @@ def compute_only_counters(samples, metric_devices, compute_rows, comm_rows):
             in_both = cover_both.length(start, end)
             busy = in_compute + in_comm - in_both
             raw['hwc_compute_kernel_time'] += in_compute
+            name = sample_group(in_compute, in_comm, in_both)
+            group = groups[name]
+            group['time'] += length
+            group['samples'] += 1
+            for key, value in values.items():
+                group[key] += value * length
             if 'gr_active' in values:
                 gap_total += abs(values['gr_active'] - 100.0 * busy / length)
                 gap_count += 1
-            if busy <= 0 or in_compute - in_both < COMPUTE_ONLY_SHARE * busy:
+            if name != 'compute':
                 continue
             raw['hwc_compute_only_time'] += in_compute - in_both
             for key, value in values.items():
@@ -1199,6 +1224,7 @@ def compute_only_counters(samples, metric_devices, compute_rows, comm_rows):
     if not gap_count:
         return {}
     raw['hwc_busy_gr_gap'] = gap_total / gap_count
+    raw['sm_groups'] = {name: dict(group) for name, group in groups.items()}
     for key, _name in COMPUTE_ONLY_COUNTERS:
         raw['hwc_compute_only_' + key + '_int'] = integrals.get(key, 0.0)
     return raw

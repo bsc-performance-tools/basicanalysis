@@ -323,9 +323,9 @@ class HwcOutputTests(unittest.TestCase):
 
     def test_complementary_metrics_layout(self):
         """Numbered sections in the order of the analysis: GPU Execution
-        Characterization, SM Utilization, GPU Resource Activity (with a
-        normalization selector), Device Workload and Scalability (Ratios /
-        Scalability, two or more traces) and Host Time Decomposition."""
+        Characterization, ..., Device Computation Scalability (the counters:
+        one plot, then their values relative to kernel time and to GPU
+        Active)."""
         from interactiveplots import (_build_device_hwc_section,
                                       _build_execution_domains_section)
         factors = {key: dict(values, b2=values['b1'])
@@ -351,13 +351,14 @@ class HwcOutputTests(unittest.TestCase):
         # the blocks after it.
         body = html[html.index('</details>'):]
         # The GPU counters are evidence of the Device Computation
-        # Scalability, the last section: work, computational resources,
-        # device memory.
+        # Scalability, the last section: plot, computational resources,
+        # device memory, SM utilization.
         headings = ["<h3 class='gpu-assessment-heading'>Device Offload Efficiency<",
                     "<h3 class='gpu-assessment-heading'>Device Computation Scalability<",
-                    "<h4 class='cm-part-heading'>Work measured by the GPU counters<",
-                    "<h4 class='cm-part-heading'>Computational resource utilization<",
-                    "<h4 class='cm-part-heading'>Device memory activity<"]
+                    "<h4 class='cm-part-heading'>Computational resources or device memory?<",
+                    "<h4 class='cm-part-heading'>Computational resources: values",
+                    "<h4 class='cm-part-heading'>Device memory activity: values",
+                    "<h4 class='cm-part-heading'>Computational resource utilization<"]
         positions = [body.index(text) for text in headings]
         self.assertEqual(positions, sorted(positions))
         # Each section has its question, without numbers.
@@ -366,61 +367,36 @@ class HwcOutputTests(unittest.TestCase):
         self.assertNotIn(H + "1. ", body)
         # No Read: lines: the Metric Details explain each value.
         self.assertNotIn('<strong>Read:</strong>', body)
-        self.assertIn('2.00\u00d7', html)
+        # The main evidence of the counters is open: one plot.
+        self.assertIn('Computational resources or device memory?<', body)
+        self.assertIn('<b>Device memory</b>: DRAM Read',
+                      body.replace('\\u003c', '<').replace('\\u003e', '>')
+                      .replace('\\u002f', '/'))
+        self.assertNotIn('2.00\u00d7', html)
         self.assertIn('75.20%', html)
         self.assertNotIn('>GPU Hardware Counters<', html)
 
-        # Compute and memory intensity: both normalizations of each unit, compute before
-        # memory, rows tagged for the selector (Kernel time | GPU
-        # activity, Kernel time first).
-        use = body[body.index("<h4 class='cm-part-heading'>Computational resource utilization<"):]
+        # Two tables each, relative to kernel time and to GPU Active,
+        # without the estimate during the compute kernels only.
+        use = body[body.index(headings[3]):body.index(headings[5])]
         rows = [use.index(key) for key in (
             "'dev_tensor_kernel_pct'", "'dev_hwc_tensor_activity'",
             "'dev_dram_read_kernel_pct'", "'dev_hwc_dram_read'")]
         self.assertEqual(rows, sorted(rows))
-        self.assertLess(use.index('Device memory activity<'), rows[2])
-        self.assertIn("data-cm-mode='kernel'", use)
-        self.assertIn("<tr class='cm-norm-kernel'>", use)
-        self.assertIn("<tr class='cm-norm-gpu'>", use)
-        self.assertNotIn(">Both<", use)
-        self.assertLess(use.index(">Kernel time<"),
-                        use.index(">GPU activity<"))
-
-        # Work growth: ratios shown first, scalability as the other view,
-        # with the Device Computation Scalability of the model.
-        work = body[body.index("<h4 class='cm-part-heading'>Work measured by the GPU counters<"):body.index("<h4 class='cm-part-heading'>Computational resource utilization<")]
-        # A group with rows of one normalization only: its heading is hidden
-        # with them (no heading without rows in the other view).
-        import interactiveplots
-        card = interactiveplots._build_grouped_indicator_card_html(
-            [('Mixed', [('a', 'A', 'kernel'), ('b', 'B', 'gpu')]),
-             ('Basis', [('c', 'C', 'compute')])],
-            {key: {key: {'t': 1.0}} for key in 'abc'}, ['t'], ['T'],
-            section_id='device-hwc', header=None, intro=None,
-            export_name='x', table_label='X')
-        self.assertIn("<tr class='gpu-assessment-group'>", card)
-        self.assertIn("<tr class='gpu-assessment-group cm-norm-compute'>",
-                      card)
+        self.assertEqual(use.count('>Relative to kernel time<'), 2)
+        self.assertEqual(use.count('>Relative to GPU Active<'), 2)
+        self.assertNotIn('estimate', use)
+        self.assertNotIn('cm-switch', html)
+        # The work of the counters is only in the CSV files.
+        self.assertNotIn('Work measured by the GPU counters', body)
+        self.assertNotIn("'dev_dram_read_ratio'", body)
+        self.assertNotIn("'dev_dram_read_scale'", body)
         # No trends plot: the SM Utilization Efficiency table has the values.
         self.assertNotIn('SM Utilization Trends', body)
-        self.assertIn("data-cm-mode='ratios'", work)
-        self.assertLess(work.index('cm-view-ratios'),
-                        work.index('cm-view-scalability'))
-        ratios = work[work.index('cm-view-ratios'):
-                      work.index('cm-view-scalability')]
-        self.assertIn("'dev_dram_read_ratio'", ratios)
-        self.assertNotIn('%', ratios.split('</thead>')[1])
-        scalability = work[work.index('cm-view-scalability'):]
-        # Device Computation Scalability is a factor of the Heterogeneous
-        # Model: shown there, not in this table (only its unscaled value).
-        self.assertNotIn("'dev_comp_scale'", scalability)
-        self.assertNotIn('125.00%', scalability)
-        self.assertIn("'dev_dram_read_scale'", scalability)
 
         # The values open the Metric Details of this view.
         self.assertIn("selectMetricCell(this, 'device-hwc', "
                       "'dev_dram_read_kernel_pct'", html)
-        self.assertIn('"dev_dram_read_ratio"', html)
 
         # Evidence for the Metric Details of the factors (no box in the
         # view), with the anchors of the sections.
@@ -437,13 +413,11 @@ class HwcOutputTests(unittest.TestCase):
         self.assertEqual(evidence['host_parallel_eff'][0]['title'],
                          'Device Offload Efficiency')
 
-        # One trace: no workload section.
+        # One trace: the same counters.
         single = _build_device_hwc_section(
             metrics_result, ['b1'], ['T1'], trace_header_note='')
         single_body = single[single.index('</details>'):]
-        self.assertNotIn('Work measured by the GPU counters<', single_body)
         self.assertIn("<h3 class='gpu-assessment-heading'>Device Offload Efficiency<", single_body)
-        # Without the workload section, its links are left out.
         single_evidence = json.loads(single_body.split(
             'window.complementaryEvidence = ')[1].split(';</script>')[0])
         self.assertEqual(
@@ -453,12 +427,10 @@ class HwcOutputTests(unittest.TestCase):
         # They are not in the Heterogeneous Model view.
         execution_html = _build_execution_domains_section(
             [], [], {}, {}, ['b1'], ['T1'], '', metrics_result=metrics_result)
-        self.assertNotIn('Work measured by the GPU counters', execution_html)
         self.assertNotIn('cm-section', execution_html)
 
     def test_printable_complementary_metrics(self):
-        """The printable report has the same sections without selectors:
-        both normalizations and the ratios."""
+        """The printable report has the same sections with the SM table."""
         from interactiveplots import _build_printable_device_hwc_section
         factors = {key: dict(values, b2=values['b1'])
                    for key, values in self.factors.items()}
@@ -473,13 +445,12 @@ class HwcOutputTests(unittest.TestCase):
         }
         html = _build_printable_device_hwc_section(
             metrics_result, ['b1', 'b2'], ['T1', 'T2'], '', 5)
-        self.assertLess(html.index("<h4 class='cm-part-heading'>Computational resource utilization<"),
-                        html.index("<h4 class='cm-part-heading'>Device memory activity<"))
-        self.assertIn("<h4 class='cm-part-heading'>Work measured by the GPU counters<", html)
+        self.assertLess(html.index("Device memory activity: values"),
+                        html.index("<h4 class='cm-part-heading'>Computational resource utilization<"))
         self.assertNotIn('cm-switch', html)
         self.assertIn("'dev_dram_read_kernel_pct'", html)
         self.assertIn("'dev_hwc_dram_read'", html)
-        self.assertIn("'dev_workload_ratio'", html)
+        self.assertNotIn("'dev_workload_ratio'", html)
         self.assertNotIn("'dev_dram_read_scale'", html)
         self.assertNotIn('From the Heterogeneous Model', html)
         self.assertNotIn('window.complementaryEvidence', html)

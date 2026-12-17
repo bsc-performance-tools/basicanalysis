@@ -37,8 +37,13 @@ class SectionOrderTests(unittest.TestCase):
         self.assertIn("id='device-hwc-cm-device_comm'", html)
         last = html[html.index(H + "Device Computation"):]
         self.assertLess(
-            last.index("Computational resource utilization</h4><p>S</p>"),
-            last.index("Device memory activity</h4><p>A</p>"))
+            last.index("Device memory activity: values of the counters"
+                       "</h4><p>A</p>"),
+            last.index("Computational resource utilization</h4><p>S</p>"))
+        with_plot = ip._complementary_sections_html(
+            dict(bodies, counters="<p>P</p>"))
+        self.assertLess(with_plot.index("<p>P</p>"),
+                        with_plot.index("<p>S</p>"))
         printed = ip._complementary_sections_html(
             bodies, id_prefix="print-device-hwc")
         self.assertIn("<details class='cm-part' open ", printed)
@@ -103,21 +108,29 @@ class ExtraeCardsTests(unittest.TestCase):
         self.assertNotIn("dev_gpu_busy", cards["characterization"])
         self.assertIn("'dev_h2d_transfers'", cards["transfers"])
         self.assertIn("'dev_transfer_time_ratio'", cards["transfers"])
-        self.assertIn("'dev_kernel_time_ratio'", cards["kernel_scaling"])
         self.assertNotIn("dev_transfer_time_ratio", cards["kernel_scaling"])
 
-    def test_unscaled_scalability_only_without_traditional_table(self):
+    def test_kernel_time_change_without_ratios(self):
+        """Device Computation Scalability: what changes, with real values;
+        the time of all the kernels is in Kernel Time Distribution."""
         result, traces = _extrae_result()
+        kernel = result["kernel_launch_config"][0]["traces"]
+        kernel["a"].update(time_us=1.0e6, mean_us=1.0e6)
+        kernel["b"].update(time_us=3.0e6, launches=3, mean_us=1.0e6)
         cards, _keys = ip._build_complementary_cards(
             result, traces, ["A", "B"], "device-hwc")
-        self.assertIn("'dev_comp_scale_unscaled'", cards["kernel_scaling"])
-        # With a user-defined workload it is the Device (traditional)
-        # table of the Heterogeneous Model.
-        result, traces = _extrae_result(traditional=True)
+        body = cards["kernel_scaling"]
+        self.assertIn("Which kernels make the kernel time grow?", body)
+        self.assertIn("Why does the time of these kernels grow?", body)
+        self.assertNotIn("_ratio'", body)
+        self.assertNotIn("\u00d7", body.replace("\\u00d7", "\u00d7"))
+        self.assertIn("cm-kernel-profile", cards["kernel_profile"])
+        self.assertEqual(ip.COMPLEMENTARY_PART_SECTION["kernel_profile"],
+                         "characterization")
+        # One execution: nothing changes.
         cards, _keys = ip._build_complementary_cards(
-            result, traces, ["A", "B"], "device-hwc")
-        self.assertNotIn("dev_comp_scale_unscaled", cards["kernel_scaling"])
-        self.assertIn("'dev_kernel_time_ratio'", cards["kernel_scaling"])
+            result, traces[:1], ["A"], "device-hwc")
+        self.assertEqual(cards["kernel_scaling"], "")
 
 
 class Nsys2prvKernelProfileTests(unittest.TestCase):
@@ -218,6 +231,115 @@ class ComputeOnlyCountersTests(unittest.TestCase):
         self.assertEqual(raw["hwc_compute_only_sm_issue_int"], 20.0 * 100e3)
         self.assertEqual(raw["hwc_compute_only_gr_active_int"], 100.0 * 100e3)
         self.assertAlmostEqual(raw["hwc_busy_gr_gap"], 0.0)
+
+    def test_groups_of_samples(self):
+        from nsys2prvmetrics import sample_group
+        self.assertEqual(sample_group(0.0, 0.0, 0.0), "none")
+        self.assertEqual(sample_group(100.0, 0.0, 0.0), "compute")
+        self.assertEqual(sample_group(96.0, 4.0, 0.0), "compute")
+        self.assertEqual(sample_group(0.0, 30.0, 0.0), "comm")
+        self.assertEqual(sample_group(50.0, 50.0, 0.0), "both")
+        # All the computation with communication at the same time.
+        self.assertEqual(sample_group(100.0, 100.0, 100.0), "both")
+
+    def _sm_raw(self, comm_tensor=1.0, samples=50):
+        def group(time, coverage, issue, tensor, count=samples):
+            return {"time": time, "samples": count,
+                    "gr_active": 100.0 * time, "sms_active": coverage * time,
+                    "sm_issue": issue * time, "tensor_active": tensor * time}
+        return {"hwc_busy_gr_gap": {"t": 0.5}, "sm_groups": {"t": {
+            "compute": group(400.0, 95.0, 19.0, 60.0),
+            "comm": group(300.0, 6.0, 1.2, comm_tensor),
+            "both": group(200.0, 60.0, 9.0, 30.0),
+            "none": {"time": 100.0, "samples": samples}}}}
+
+    def test_sm_utilization_by_type_of_kernel(self):
+        import gpuassessment as ga
+        hwc = {"dev_hwc_gpu_active": {"t": 90.0},
+               "dev_hwc_sm_utilization": {"t": 10.0},
+               "dev_hwc_sm_coverage": {"t": 50.0},
+               "dev_hwc_sm_issue_eff": {"t": 20.0}}
+        raw = self._sm_raw()
+        self.assertEqual(ga.sm_group_state(raw, "t"), "separated")
+        factors = ga.create_sm_group_factors(raw, ["t"], hwc)
+        self.assertEqual(list(factors), list(ga.mod_sm_groups_doc))
+        for key, value in (("dev_sm_share_compute", 40.0),
+                           ("dev_sm_share_none", 10.0),
+                           ("dev_sm_compute_coverage", 95.0),
+                           ("dev_sm_compute_issue_eff", 20.0),
+                           ("dev_sm_compute_utilization", 19.0),
+                           ("dev_sm_comm_coverage", 6.0),
+                           ("dev_sm_both_utilization", 9.0),
+                           ("dev_sm_whole_use", 9.0)):
+            self.assertAlmostEqual(factors[key]["t"], value, msg=key)
+        # Tensor Core activity with communication only: out of step.
+        raw = self._sm_raw(comm_tensor=50.0)
+        self.assertEqual(ga.sm_group_state(raw, "t"), "unaligned")
+        factors = ga.create_sm_group_factors(raw, ["t"], hwc)
+        self.assertEqual(factors["dev_sm_compute_coverage"]["t"], "Non-Avail")
+        self.assertEqual(factors["dev_sm_share_comm"]["t"], "Non-Avail")
+        self.assertAlmostEqual(factors["dev_sm_whole_use"]["t"], 9.0)
+        # GR Active does not agree with the kernels.
+        raw = self._sm_raw()
+        raw["hwc_busy_gr_gap"]["t"] = 25.0
+        self.assertEqual(ga.sm_group_state(raw, "t"), "unaligned")
+        # Few samples: no values of the group.
+        factors = ga.create_sm_group_factors(
+            self._sm_raw(samples=5), ["t"], hwc)
+        self.assertEqual(factors["dev_sm_comm_coverage"]["t"], "Non-Avail")
+        # Without communication kernels: the values of the whole GPU.
+        raw = self._sm_raw()
+        raw["sm_groups"]["t"].update(comm={}, both={})
+        self.assertEqual(ga.sm_group_state(raw, "t"), "compute")
+        factors = ga.create_sm_group_factors(raw, ["t"], hwc)
+        self.assertEqual(factors["dev_sm_compute_coverage"]["t"], 50.0)
+        self.assertEqual(factors["dev_sm_comm_coverage"]["t"], "Non-Avail")
+
+    def test_sm_table_of_the_report(self):
+        import gpuassessment as ga
+        hwc = {"dev_hwc_gpu_active": {"t": 90.0},
+               "dev_hwc_sm_utilization": {"t": 10.0},
+               "dev_hwc_sm_coverage": {"t": 50.0},
+               "dev_hwc_sm_issue_eff": {"t": 20.0}}
+        def page(tensors):
+            raw = {"hwc_busy_gr_gap": {}, "sm_groups": {}}
+            for trace, tensor in tensors.items():
+                one = self._sm_raw(comm_tensor=tensor)
+                raw["hwc_busy_gr_gap"][trace] = 0.5
+                raw["sm_groups"][trace] = one["sm_groups"]["t"]
+            traces = list(tensors)
+            values = {key: {trace: value["t"] for trace in traces}
+                      for key, value in hwc.items()}
+            result = {
+                "device_hwc_factors": values,
+                "sm_groups_factors": ga.create_sm_group_factors(
+                    raw, traces, values),
+                "sm_group_states": {trace: ga.sm_group_state(raw, trace)
+                                    for trace in traces}}
+            return (ip._build_device_hwc_section(
+                        result, traces, traces, trace_header_note=""),
+                    ip._build_printable_device_hwc_section(
+                        result, traces, traces, "", 5))
+
+        coloured = "SM Utilization Efficiency, only computation kernels"
+        # Separated: colours for the computation, the rest as context.
+        for html in page({"t": 1.0}):
+            self.assertIn(coloured, html)
+            self.assertIn("'dev_sm_comm_coverage'", html)
+            self.assertNotIn("Not separated", html)
+        # Some execution not separated: it says so in the coloured table.
+        for html in page({"t": 1.0, "u": 50.0}):
+            self.assertIn(coloured, html)
+            self.assertGreaterEqual(html.count("Not separated"), 4)
+        # None separated: only the values of the whole GPU, no colours.
+        for html in page({"t": 50.0}):
+            self.assertNotIn(coloured, html)
+            self.assertNotIn("<table class='efficiency-table'>", html)
+            self.assertNotIn("'dev_sm_comm_coverage'", html)
+            self.assertIn("<strong>Not separated</strong>: t.", html)
+            for key in ("'dev_hwc_sm_utilization'", "'dev_hwc_sm_coverage'",
+                        "'dev_hwc_sm_issue_eff'", "'dev_sm_whole_use'"):
+                self.assertIn(key, html)
 
     def test_factors_and_guards(self):
         from collections import OrderedDict

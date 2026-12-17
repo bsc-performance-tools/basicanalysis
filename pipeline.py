@@ -177,6 +177,12 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
                 raw_data, trace_list, scaling_info),
             "kernel_pct_factors": gpuassessment.create_kernel_pct_factors(
                 raw_data, trace_list),
+            "sm_groups_factors": gpuassessment.create_sm_group_factors(
+                raw_data, trace_list,
+                create_device_hwc_factors(raw_data, trace_list)),
+            "sm_group_states": {
+                trace: gpuassessment.sm_group_state(raw_data, trace)
+                for trace in trace_list},
             "host_calls_factors": gpuassessment.create_host_calls_factors(
                 raw_data, trace_list),
             "host_offload_factors":
@@ -405,7 +411,7 @@ def generate_reports(metrics_result, analysis_result, trace_list, trace_processe
             # GPU assessment metrics: Scaling work, percentages over kernel
             # time and Host time split (Complementary Metrics view).
             for name in ('gpu_usage', 'device_work', 'kernel_pct',
-                         'host_calls', 'host_offload'):
+                         'sm_groups', 'host_calls', 'host_offload'):
                 factors = metrics_result.get(name + "_factors")
                 if gpuassessment.has_metrics(factors, trace_list):
                     for printer in (gpuassessment.print_table,

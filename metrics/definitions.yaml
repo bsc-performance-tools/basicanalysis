@@ -4108,6 +4108,363 @@ metrics:
       - Use Nsight Compute for eligible warps, instruction mix, stalls and execution
         resources.
     children: []
+  dev_sm_share_compute:
+    name: Counter Samples with Only Computation Kernels
+    short_name: Samples, only computation
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Part of the sampled time of the GPUs whose counter samples have computation kernels only.
+    formula:
+      text: share = time of the samples of the group / time of all the samples
+      latex: s_g = \frac{t_g}{\sum_g t_g}
+      variables:
+        t_g: >-
+          Time of the counter samples of the group, summed across devices.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. It is a share of the samples and not of the kernel time: a sample with one short kernel counts completely. Non-Avail when the counters and the kernels are out of step in time.
+      low: >-
+        The SM values of the group come from a small part of the samples.
+      high: >-
+        The SM values of the group come from most of the samples.
+    next_steps:
+      - Read the SM values of the group together with this share.
+    children: []
+  dev_sm_share_comm:
+    name: Counter Samples with Only Communication Kernels
+    short_name: Samples, only communication
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Part of the sampled time of the GPUs whose counter samples have communication kernels only (NCCL, kernels given with --comm-kernels).
+    formula:
+      text: share = time of the samples of the group / time of all the samples
+      latex: s_g = \frac{t_g}{\sum_g t_g}
+      variables:
+        t_g: >-
+          Time of the counter samples of the group, summed across devices.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. It is a share of the samples and not of the kernel time: a sample with one short kernel counts completely. Non-Avail when the counters and the kernels are out of step in time.
+      low: >-
+        The SM values of the group come from a small part of the samples.
+      high: >-
+        The SM values of the group come from most of the samples.
+    next_steps:
+      - Read the SM values of the group together with this share.
+    children: []
+  dev_sm_share_both:
+    name: Counter Samples with Computation and Communication Kernels
+    short_name: Samples, both
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Part of the sampled time of the GPUs whose counter samples have computation and communication kernels.
+    formula:
+      text: share = time of the samples of the group / time of all the samples
+      latex: s_g = \frac{t_g}{\sum_g t_g}
+      variables:
+        t_g: >-
+          Time of the counter samples of the group, summed across devices.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. It is a share of the samples and not of the kernel time: a sample with one short kernel counts completely. Non-Avail when the counters and the kernels are out of step in time.
+      low: >-
+        The SM values of the group come from a small part of the samples.
+      high: >-
+        The SM values of the group come from most of the samples.
+    next_steps:
+      - Read the SM values of the group together with this share.
+    children: []
+  dev_sm_share_none:
+    name: Counter Samples without Kernels
+    short_name: Samples, no kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Part of the sampled time of the GPUs whose counter samples have no kernels.
+    formula:
+      text: share = time of the samples of the group / time of all the samples
+      latex: s_g = \frac{t_g}{\sum_g t_g}
+      variables:
+        t_g: >-
+          Time of the counter samples of the group, summed across devices.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. It is a share of the samples and not of the kernel time: a sample with one short kernel counts completely. Non-Avail when the counters and the kernels are out of step in time.
+      low: >-
+        The SM values of the group come from a small part of the samples.
+      high: >-
+        The SM values of the group come from most of the samples.
+    next_steps:
+      - Read the SM values of the group together with this share.
+    children: []
+  dev_sm_compute_utilization:
+    name: SM Utilization, Only Computation Kernels
+    short_name: SM Utilization, only computation
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Utilization in the counter samples with computation kernels only: instruction-issue activity of the SMs while the GPU is active.
+    formula:
+      text: SM_Utilization = integral(SM_Issue) / integral(GR_Active) over the samples of the group
+      latex: \frac{\int_g SM\_Issue\,dt}{\int_g GR\_Active\,dt}
+      variables:
+        SM_Issue: >-
+          Counter sampled by Nsight Systems, in %.
+        GR_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. These values describe how the computation kernels use the SMs. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        The SMs issue few instructions while the GPU is active.
+      high: >-
+        The SMs issue instructions in most of the cycles.
+    next_steps:
+      - Look in Kernel Time Distribution for the kernels that take the most time.
+    children: []
+  dev_sm_compute_coverage:
+    name: SM Coverage, Only Computation Kernels
+    short_name: SM Coverage, only computation
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Coverage in the counter samples with computation kernels only: fraction of the SMs that are active while the GPU is active.
+    formula:
+      text: SM_Coverage = integral(SMs_Active) / integral(GR_Active) over the samples of the group
+      latex: \frac{\int_g SMs\_Active\,dt}{\int_g GR\_Active\,dt}
+      variables:
+        SMs_Active: >-
+          Counter sampled by Nsight Systems, in %.
+        GR_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. These values describe how the computation kernels use the SMs. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        Few SMs are active while the GPU is active.
+      high: >-
+        Most of the SMs are active while the GPU is active.
+    next_steps:
+      - Look in Kernel Time Distribution for the kernels that take the most time.
+    children: []
+  dev_sm_compute_issue_eff:
+    name: SM Issue Efficiency, Only Computation Kernels
+    short_name: SM Issue Efficiency, only computation
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Issue Efficiency in the counter samples with computation kernels only: instruction-issue activity of the active SMs.
+    formula:
+      text: SM_Issue_Efficiency = integral(SM_Issue) / integral(SMs_Active) over the samples of the group
+      latex: \frac{\int_g SM\_Issue\,dt}{\int_g SMs\_Active\,dt}
+      variables:
+        SM_Issue: >-
+          Counter sampled by Nsight Systems, in %.
+        SMs_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. These values describe how the computation kernels use the SMs. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        The active SMs issue few instructions.
+      high: >-
+        The active SMs issue instructions in most of the cycles.
+    next_steps:
+      - Look in Kernel Time Distribution for the kernels that take the most time.
+    children: []
+  dev_sm_comm_utilization:
+    name: SM Utilization, Only Communication Kernels
+    short_name: SM Utilization, only communication
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Utilization in the counter samples with communication kernels only (NCCL, kernels given with --comm-kernels): instruction-issue activity of the SMs while the GPU is active.
+    formula:
+      text: SM_Utilization = integral(SM_Issue) / integral(GR_Active) over the samples of the group
+      latex: \frac{\int_g SM\_Issue\,dt}{\int_g GR\_Active\,dt}
+      variables:
+        SM_Issue: >-
+          Counter sampled by Nsight Systems, in %.
+        GR_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. Communication kernels copy data and use few SMs, so low values are expected and are not a loss of the computation. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        The SMs issue few instructions while the GPU is active.
+      high: >-
+        The SMs issue instructions in most of the cycles.
+    next_steps:
+      - See Device Communication Efficiency for the time that communication adds.
+    children: []
+  dev_sm_comm_coverage:
+    name: SM Coverage, Only Communication Kernels
+    short_name: SM Coverage, only communication
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Coverage in the counter samples with communication kernels only (NCCL, kernels given with --comm-kernels): fraction of the SMs that are active while the GPU is active.
+    formula:
+      text: SM_Coverage = integral(SMs_Active) / integral(GR_Active) over the samples of the group
+      latex: \frac{\int_g SMs\_Active\,dt}{\int_g GR\_Active\,dt}
+      variables:
+        SMs_Active: >-
+          Counter sampled by Nsight Systems, in %.
+        GR_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. Communication kernels copy data and use few SMs, so low values are expected and are not a loss of the computation. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        Few SMs are active while the GPU is active.
+      high: >-
+        Most of the SMs are active while the GPU is active.
+    next_steps:
+      - See Device Communication Efficiency for the time that communication adds.
+    children: []
+  dev_sm_comm_issue_eff:
+    name: SM Issue Efficiency, Only Communication Kernels
+    short_name: SM Issue Efficiency, only communication
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Issue Efficiency in the counter samples with communication kernels only (NCCL, kernels given with --comm-kernels): instruction-issue activity of the active SMs.
+    formula:
+      text: SM_Issue_Efficiency = integral(SM_Issue) / integral(SMs_Active) over the samples of the group
+      latex: \frac{\int_g SM\_Issue\,dt}{\int_g SMs\_Active\,dt}
+      variables:
+        SM_Issue: >-
+          Counter sampled by Nsight Systems, in %.
+        SMs_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. Communication kernels copy data and use few SMs, so low values are expected and are not a loss of the computation. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        The active SMs issue few instructions.
+      high: >-
+        The active SMs issue instructions in most of the cycles.
+    next_steps:
+      - See Device Communication Efficiency for the time that communication adds.
+    children: []
+  dev_sm_both_utilization:
+    name: SM Utilization, Computation and Communication Kernels
+    short_name: SM Utilization, both
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Utilization in the counter samples with computation and communication kernels: instruction-issue activity of the SMs while the GPU is active.
+    formula:
+      text: SM_Utilization = integral(SM_Issue) / integral(GR_Active) over the samples of the group
+      latex: \frac{\int_g SM\_Issue\,dt}{\int_g GR\_Active\,dt}
+      variables:
+        SM_Issue: >-
+          Counter sampled by Nsight Systems, in %.
+        GR_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. The counters are sampled for the whole GPU and cannot be divided between the two types of kernels. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        The SMs issue few instructions while the GPU is active.
+      high: >-
+        The SMs issue instructions in most of the cycles.
+    next_steps:
+      - Compare with the samples that have computation kernels only.
+    children: []
+  dev_sm_both_coverage:
+    name: SM Coverage, Computation and Communication Kernels
+    short_name: SM Coverage, both
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Coverage in the counter samples with computation and communication kernels: fraction of the SMs that are active while the GPU is active.
+    formula:
+      text: SM_Coverage = integral(SMs_Active) / integral(GR_Active) over the samples of the group
+      latex: \frac{\int_g SMs\_Active\,dt}{\int_g GR\_Active\,dt}
+      variables:
+        SMs_Active: >-
+          Counter sampled by Nsight Systems, in %.
+        GR_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. The counters are sampled for the whole GPU and cannot be divided between the two types of kernels. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        Few SMs are active while the GPU is active.
+      high: >-
+        Most of the SMs are active while the GPU is active.
+    next_steps:
+      - Compare with the samples that have computation kernels only.
+    children: []
+  dev_sm_both_issue_eff:
+    name: SM Issue Efficiency, Computation and Communication Kernels
+    short_name: SM Issue Efficiency, both
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Issue Efficiency in the counter samples with computation and communication kernels: instruction-issue activity of the active SMs.
+    formula:
+      text: SM_Issue_Efficiency = integral(SM_Issue) / integral(SMs_Active) over the samples of the group
+      latex: \frac{\int_g SM\_Issue\,dt}{\int_g SMs\_Active\,dt}
+      variables:
+        SM_Issue: >-
+          Counter sampled by Nsight Systems, in %.
+        SMs_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. The counters are sampled for the whole GPU and cannot be divided between the two types of kernels. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        The active SMs issue few instructions.
+      high: >-
+        The active SMs issue instructions in most of the cycles.
+    next_steps:
+      - Compare with the samples that have computation kernels only.
+    children: []
+  dev_sm_whole_use:
+    name: SM Use over the Whole Execution
+    short_name: SM use, whole execution
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Instruction-issue activity of the SMs over the whole execution, with the idle time of the GPU.
+    formula:
+      text: SM_Use = GPU_Active * SM_Utilization
+      latex: SM\_Use = GPU^{Active} \times SM\_Utilization
+      variables:
+        GPU_Active: >-
+          GPU Active from the hardware counters.
+        SM_Utilization: >-
+          SM Utilization of the whole GPU, with all the kernels.
+    interpretation:
+      reading: >-
+        Product of the part of the time the GPU is active and the use of the SMs in that time. It is the average of SM Issue over the execution. It is not an efficiency of the kernels, because it includes the idle time of the GPU and the communication kernels.
+      low: >-
+        Compare the two factors. With a low GPU Active, the GPU is idle; with a low SM Utilization, the kernels do not fill it.
+      high: >-
+        The GPU is active and its SMs issue instructions during most of the execution.
+    next_steps:
+      - With a low GPU Active, continue in Device Orchestration Efficiency.
+      - With a low SM Utilization, compare SM Coverage and SM Issue Efficiency.
+    children: []
   dev_sm_issue_compute_pct:
     name: SM Issue Activity during Compute Kernels Only (estimate)
     short_name: SM issue during compute kernels

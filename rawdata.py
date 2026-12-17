@@ -4443,6 +4443,10 @@ def merge_trace_results(results, trace_list):
             trace_raw_data.get('device_comm_by_name', {})
         # Kernels and launch configuration (Extrae GPU traces), for the
         # report and kernel_launch_config.csv; not written to rawdata.csv.
+        # GPU counters by type of the kernels of each sample (nsys2prv), for
+        # the report; not written to rawdata.csv.
+        raw_data.setdefault('sm_groups', {})[trace] = \
+            trace_raw_data.get('sm_groups', {})
         raw_data.setdefault('extrae_kernels', {})[trace] = \
             trace_raw_data.get('extrae_kernels', [])
         # Work of each GPU (Extrae GPU traces), for the report and
