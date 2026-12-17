@@ -417,7 +417,7 @@ class ExtraeGpuTest(unittest.TestCase):
 
     def test_evidence_links(self):
         # The Metric Details of the factors link to the sections of the
-        # Extrae view that are shown, in the order of the view.
+        # Extrae view that are shown, the section of the factor first.
         import json
         bodies = {'characterization': 'x', 'kernel_config': 'x',
                   'transfers': 'x', 'host_calls': 'x', 'host_mpi': 'x'}
@@ -427,15 +427,12 @@ class ExtraeGpuTest(unittest.TestCase):
             'window.complementaryEvidence = ')[1].split(';</script>')[0])
         self.assertEqual(
             [item['section'] for item in evidence['dev_orches_eff']],
-            ['characterization', 'device_comm', 'host_mpi', 'host_calls'])
-        self.assertIn('not the Device Communication Efficiency',
-                      evidence['dev_orches_eff'][2]['text'])
-        # The Kernel Launch Configuration is part of the first section.
-        self.assertIn('Kernel Launch Configuration',
+            ['orchestration', 'characterization', 'host_calls'])
+        self.assertIn('what the Host does during it',
                       evidence['dev_orches_eff'][0]['text'])
         self.assertEqual(
             [item['section'] for item in evidence['dev_comm_eff']],
-            ['device_comm', 'host_calls'])
+            ['device_comm'])
         # Without the Work per GPU section: no link for the Device Load
         # Balance; with it, the link.
         self.assertNotIn('dev_load_balance', evidence)
@@ -445,26 +442,25 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual([item['section'] for item in
                           with_gpus['dev_load_balance']],
                          ['gpu_distribution'])
-        # One execution: no Kernel Scalability section, only the launch
+        # One execution: no Computation section, only the launch
         # configuration for the Device Computation Scalability.
         self.assertEqual(
             [item['section'] for item in evidence['dev_comp_scale']],
             ['characterization'])
-        # Without MPI there is no GPU Activity During Host MPI section.
+        # Without the idle time, the streams and Host MPI: no section.
         del bodies['host_mpi']
         evidence = interactiveplots._complementary_evidence(
             interactiveplots._complementary_section_numbers(bodies),
             extrae=True)
-        self.assertNotIn('host_mpi', [item['section'] for item in
+        self.assertNotIn('orchestration', [item['section'] for item in
                                       evidence['dev_orches_eff']])
         # The nsys2prv view keeps its own links.
         evidence = interactiveplots._complementary_evidence(
             interactiveplots._complementary_section_numbers(
-                dict(bodies, hwc_average='x')))
+                dict(bodies, idle='x')))
         self.assertEqual(
             [item['section'] for item in evidence['dev_orches_eff']],
-            ['characterization', 'host_calls', 'hwc_average'])
-        self.assertIn('GPU Active', evidence['dev_orches_eff'][2]['text'])
+            ['orchestration', 'characterization', 'host_calls'])
 
 
     def test_kernel_duration_bar(self):
@@ -612,9 +608,9 @@ class ExtraeGpuTest(unittest.TestCase):
                   'min_us': None, 'max_us': None}}}]
         plot = interactiveplots._build_kernel_config_plot_html(
             kernels, ['a'], ['A'])
-        self.assertIn('largest share of the kernel time', plot)
-        self.assertIn('kernel time = launches', plot)
-        self.assertIn('line = minimum to maximum', plot)
+        self.assertIn('Kernels with the most kernel time', plot)
+        self.assertIn('launched many times (Launches)', plot)
+        self.assertIn('mean, line: min. to max.', plot)
         self.assertIn('arrayminus', plot)
         # Bars and points in the same groups (else the bars are not drawn).
         self.assertEqual(plot.count('"offsetgroup":"0"'), 3)
@@ -675,6 +671,38 @@ class ExtraeGpuTest(unittest.TestCase):
         # Mean kernel duration 0.75 us (D1) and 1 us (D2).
         self.assertAlmostEqual(
             factors['dev_gpu_kernel_mean_spread']['t'], 1.0 / 0.75)
+        # Busiest GPU D1: 8 launches (mean 5) of 0.75 us (all: 8 us / 10);
+        # kernel time ratio 6/4 = launches ratio x mean duration ratio.
+        launches = factors['dev_busiest_launches_diff']['t']
+        duration = factors['dev_busiest_duration_diff']['t']
+        self.assertAlmostEqual(launches, 60.0)
+        self.assertAlmostEqual(duration, -6.25)
+        self.assertAlmostEqual(
+            (1 + launches / 100) * (1 + duration / 100), 1.5)
+        self.assertEqual(gpuassessment.format_value(
+            'dev_busiest_launches_diff', 60.0), '+60.0%')
+        self.assertEqual(gpuassessment.format_value(
+            'dev_busiest_launches_diff', -0.01), '+0.0%')
+        # Kernels behind the busiest GPU: k1 5 us (mean 3), k2 1 us (mean 1).
+        imbalance = gpuassessment.create_gpu_imbalance(raw, ['t'], [
+            {'kernel': 'k1', 'display': 'K1'}])
+        self.assertEqual(imbalance['busiest'], {'t': 'n1:D1'})
+        self.assertEqual([row['display'] for row in imbalance['kernels']],
+                         ['K1', 'k2'])
+        self.assertAlmostEqual(
+            imbalance['kernels'][0]['traces']['t']['diff_us'], 2.0)
+        self.assertAlmostEqual(
+            imbalance['kernels'][1]['traces']['t']['diff_us'], 0.0)
+        bars = interactiveplots._build_gpu_imbalance_plot_html(
+            imbalance, ['t'], ['T1'])
+        self.assertIn('busiest GPU: n1:D1', bars)
+        self.assertIn('All the kernels', bars)
+        # One GPU: nothing to compare.
+        one = {'extrae_gpus': {'t': gpus[:1]}}
+        self.assertEqual(gpuassessment.create_gpu_imbalance(
+            one, ['t'], []), {})
+        self.assertEqual(interactiveplots._build_gpu_imbalance_plot_html(
+            {}, ['t'], ['T1']), '')
         rows = gpuassessment.create_gpu_distribution(raw, ['t'])
         self.assertAlmostEqual(rows['t'][1]['active_pct_max'], 40.0)
         self.assertAlmostEqual(rows['t'][0]['mean_us'], 0.75)
@@ -687,7 +715,7 @@ class ExtraeGpuTest(unittest.TestCase):
             rows, ['t'], ['T1'], printable=True))
         plot = interactiveplots._build_gpu_distribution_plot_html(
             rows, ['t'], ['T1'])
-        self.assertIn('Kernel-active time (s)', plot)
+        self.assertIn('Useful computation time (s)', plot)
         self.assertEqual(interactiveplots._build_gpu_distribution_plot_html(
             {}, ['t'], ['T1']), '')
         self.assertEqual(interactiveplots._build_gpu_distribution_html(

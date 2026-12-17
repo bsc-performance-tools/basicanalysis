@@ -2417,6 +2417,292 @@ metrics:
     sources:
       - basicanalysis_gpu_assessment
 
+  dev_compute_gpu_pct:
+    name: Compute Kernels (% of GPU Time)
+    short_name: Compute in GPU time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time (devices x elapsed time) with at least one compute kernel running.
+    formula:
+      text: Compute in GPU time = G / (N x T)
+      latex: \frac{G}{N \cdot T}
+      variables:
+        G: >-
+          Useful computation time of the devices, added over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The part of the GPU time used by the computation. It is the Device Parallel Efficiency, without the colours of the model.
+      low: >-
+        Most of the GPU time goes to communication or is idle.
+      high: >-
+        The GPUs compute during most of the execution.
+    next_steps:
+      - Compare with the communication and the idle time, which complete the GPU time.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_pct:
+    name: GPU Idle (% of GPU Time)
+    short_name: GPU idle
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which no kernel and no communication operation is recorded on the GPU streams.
+    formula:
+      text: GPU idle = (N x T - G - D) / (N x T)
+      latex: \frac{N \cdot T - G - D}{N \cdot T}
+      variables:
+        G: >-
+          Useful computation time of the devices, added over them.
+        D: >-
+          Communication Time Outside Compute Kernels.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The time the GPUs wait for work. Device Orchestration Efficiency uses the GPU with the most busy time; this is the mean over the GPUs.
+      low: >-
+        The GPUs have work during most of the execution.
+      high: >-
+        The GPUs wait for work during an important part of the execution.
+    next_steps:
+      - Look at what the Host does during the idle time, in the rows below.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_outside:
+    name: GPU Idle, Host Outside MPI and GPU Calls
+    short_name: Host outside calls
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which the GPU is idle and the Host thread of its process is outside all MPI and CUDA/HIP calls.
+    formula:
+      text: time with the GPU idle and the Host outside all MPI and CUDA/HIP calls / (N x T)
+      latex: \frac{\sum_d I_d^{outside}}{N \cdot T}
+      variables:
+        I_d^{outside}: >-
+          Idle time of device d with the Host thread of its process outside all MPI and CUDA/HIP calls; with several processes on the device, the mean over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The Host does other work and does not feed the GPU (application or interpreter code, I/O, waiting for other threads). It says what happens at the same time, not what causes the idle time.
+      low: >-
+        The idle time is spent inside MPI or GPU calls.
+      high: >-
+        The GPU waits while the Host does other work.
+    next_steps:
+      - Find in the trace what the Host does between the kernels.
+      - Move Host work to the GPU, overlap it with the kernels or launch more work at once.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_mpi:
+    name: GPU Idle, Host in MPI Calls
+    short_name: Host in MPI
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which the GPU is idle and the Host thread of its process is in an MPI call.
+    formula:
+      text: time with the GPU idle and the Host in an MPI call / (N x T)
+      latex: \frac{\sum_d I_d^{mpi}}{N \cdot T}
+      variables:
+        I_d^{mpi}: >-
+          Idle time of device d with the Host thread of its process in an MPI call; with several processes on the device, the mean over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The Host communicates or waits for other processes while the GPU has no work. It says what happens at the same time, not what causes the idle time.
+      low: >-
+        MPI does not coincide with the idle time of the GPU.
+      high: >-
+        The GPU waits while the Host is in MPI.
+    next_steps:
+      - Look at the MPI calls with the most time in the call breakdown.
+      - Overlap the communication with kernels.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_launch:
+    name: GPU Idle, Host in Kernel Launch Calls
+    short_name: Host launching
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which the GPU is idle and the Host thread of its process is in a kernel launch call.
+    formula:
+      text: time with the GPU idle and the Host in a kernel launch call / (N x T)
+      latex: \frac{\sum_d I_d^{launch}}{N \cdot T}
+      variables:
+        I_d^{launch}: >-
+          Idle time of device d with the Host thread of its process in a kernel launch call; with several processes on the device, the mean over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The GPU finished its work before the Host launched the next kernel: the cost of the launch is visible. It says what happens at the same time, not what causes the idle time.
+      low: >-
+        The launches do not coincide with the idle time of the GPU.
+      high: >-
+        The kernels are short compared with the cost of launching them.
+    next_steps:
+      - Look at the number of launches and the mean kernel duration.
+      - Merge short kernels.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_sync:
+    name: GPU Idle, Host in Synchronization Calls
+    short_name: Host synchronizing
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which the GPU is idle and the Host thread of its process is in a synchronization call.
+    formula:
+      text: time with the GPU idle and the Host in a synchronization call / (N x T)
+      latex: \frac{\sum_d I_d^{sync}}{N \cdot T}
+      variables:
+        I_d^{sync}: >-
+          Idle time of device d with the Host thread of its process in a synchronization call; with several processes on the device, the mean over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The Host waits in a synchronization call although the GPU is already idle: the end of the wait, or a wait for another GPU or stream. It says what happens at the same time, not what causes the idle time.
+      low: >-
+        The synchronization ends as soon as the GPU work ends.
+      high: >-
+        The GPU has no work while the Host is still in synchronization calls.
+    next_steps:
+      - Look at the synchronization calls in the call breakdown.
+      - Launch more work before each synchronization.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_memory:
+    name: GPU Idle, Host in Memory Calls
+    short_name: Host in memory calls
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which the GPU is idle and the Host thread of its process is in a memory call (copies, allocation, release).
+    formula:
+      text: time with the GPU idle and the Host in a memory call (copies, allocation, release) / (N x T)
+      latex: \frac{\sum_d I_d^{memory}}{N \cdot T}
+      variables:
+        I_d^{memory}: >-
+          Idle time of device d with the Host thread of its process in a memory call (copies, allocation, release); with several processes on the device, the mean over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The Host prepares or waits for copies, or allocates memory, while nothing runs on the GPU. It says what happens at the same time, not what causes the idle time.
+      low: >-
+        The memory calls do not coincide with the idle time of the GPU.
+      high: >-
+        Memory management or copies delay the next kernels.
+    next_steps:
+      - Look at the memory calls in the call breakdown.
+      - Reuse the allocations and group the copies.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_graph:
+    name: GPU Idle, Host in Graph Management Calls
+    short_name: Host in graph calls
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which the GPU is idle and the Host thread of its process is in a CUDA graph management call.
+    formula:
+      text: time with the GPU idle and the Host in a CUDA graph management call / (N x T)
+      latex: \frac{\sum_d I_d^{graph}}{N \cdot T}
+      variables:
+        I_d^{graph}: >-
+          Idle time of device d with the Host thread of its process in a CUDA graph management call; with several processes on the device, the mean over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The Host builds or updates a CUDA graph while nothing runs on the GPU. It says what happens at the same time, not what causes the idle time.
+      low: >-
+        The graph management does not coincide with the idle time of the GPU.
+      high: >-
+        Building the graphs delays the kernels.
+    next_steps:
+      - Check whether the graphs are reused.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_other:
+    name: GPU Idle, Host in Other GPU Calls
+    short_name: Host in other GPU calls
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which the GPU is idle and the Host thread of its process is in any other CUDA/HIP call.
+    formula:
+      text: time with the GPU idle and the Host in any other CUDA/HIP call / (N x T)
+      latex: \frac{\sum_d I_d^{other}}{N \cdot T}
+      variables:
+        I_d^{other}: >-
+          Idle time of device d with the Host thread of its process in any other CUDA/HIP call; with several processes on the device, the mean over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The Host is in calls that do not launch, synchronize or manage memory, for example queries or initialization. It says what happens at the same time, not what causes the idle time.
+      low: >-
+        These calls do not coincide with the idle time of the GPU.
+      high: >-
+        Queries or initialization take time while the GPU waits.
+    next_steps:
+      - Look at these calls in the call breakdown.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
   dev_transfer_gpu_pct:
     name: Communication Outside Compute Kernels (% of GPU Time)
     short_name: Communication in GPU time
@@ -2782,6 +3068,52 @@ metrics:
         The GPUs receive about the same number of kernels.
     next_steps:
       - Read it with the Mean Kernel Duration spread.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_busiest_launches_diff:
+    name: Kernel Launches of the Busiest GPU vs the Mean
+    short_name: Busiest GPU launches
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Kernel launches of the busiest GPU (the one with the most useful computation time) compared with the mean of the GPUs, as a difference in %.
+    formula:
+      text: Difference = (launches of the busiest GPU / mean launches per GPU - 1) x 100
+    interpretation:
+      reading: >-
+        Read it with the mean kernel duration of the busiest GPU: together they say if this GPU has more time because it runs more kernels or longer kernels.
+      low: >-
+        Near 0 the busiest GPU runs as many kernels as the others; its kernels are longer. Negative, it runs fewer.
+      high: >-
+        The busiest GPU runs more kernels than the others.
+    next_steps:
+      - Look at the kernels that make the busiest GPU different, and at how the work is divided among the GPUs.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_busiest_duration_diff:
+    name: Mean Kernel Duration of the Busiest GPU vs All the GPUs
+    short_name: Busiest GPU kernel duration
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean kernel duration of the busiest GPU (the one with the most useful computation time) compared with the mean duration of the kernels of all the GPUs, as a difference in %.
+    formula:
+      text: Difference = ((kernel time / launches) of the busiest GPU / (kernel time / launches) of all the GPUs - 1) x 100
+    interpretation:
+      reading: >-
+        The mean depends on which kernels run - a GPU with many additional short kernels has a shorter mean duration, although each kernel takes the same time.
+      low: >-
+        Negative, the kernels of the busiest GPU are shorter on average; its additional time comes from more launches.
+      high: >-
+        The kernels of the busiest GPU are longer, because of more work per launch or a slower GPU.
+    next_steps:
+      - Look at the kernels that make the busiest GPU different.
     children: []
     sources:
       - basicanalysis_gpu_assessment

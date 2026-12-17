@@ -14,37 +14,55 @@ class SectionOrderTests(unittest.TestCase):
     def test_order_and_titles(self):
         self.assertEqual(
             [spec["title"] for spec in ip.COMPLEMENTARY_SECTIONS.values()],
-            ["Kernel Time and Profiling", "Kernel Scalability",
-             "Kernel Distribution Across Devices",
-             "Device Communication and Transfers", "GPU Orchestration",
-             "Host Runtime Activity",
-             "Average Microarchitectural Resource Utilization",
-             "Algorithmic Operation Counts (Normalized)",
-             "Microarchitectural Resource Utilization During Active "
-             "Periods"])
+            ["Kernel Time Distribution", "Device Load Balance",
+             "Device Communication Efficiency",
+             "Device Orchestration Efficiency", "Device Offload Efficiency",
+             "Device Computation Scalability"])
+        for spec in ip.COMPLEMENTARY_SECTIONS.values():
+            self.assertTrue(spec["question"].endswith("?"))
 
     def test_parts_go_in_one_section(self):
         bodies = {"characterization": "<p>K</p>", "kernel_config": "<p>C</p>",
-                  "transfers": "<p>T</p>", "activity": "<p>A</p>",
-                  "sm": "<p>S</p>"}
+                  "transfers": "<p>T</p>", "gpu_time": "<p>G</p>",
+                  "hwc_memory": "<p>A</p>", "sm": "<p>S</p>"}
         html = ip._complementary_sections_html(bodies)
         self.assertEqual(html.count(H), 3)
         first = html[html.index(H + "Kernel Time"):
                      html.index(H + "Device Communication")]
-        self.assertLess(first.index("<p>K</p>"),
-                        first.index("Kernel Launch Configuration</h4>"))
-        self.assertIn("<p>C</p>", first)
+        # The kernels first; what completes them is folded.
+        self.assertLess(first.index("<p>C</p>"),
+                        first.index("<details class='cm-part' "))
+        self.assertLess(first.index("<details class='cm-part' "),
+                        first.index("<p>K</p>"))
         self.assertIn("id='device-hwc-cm-device_comm'", html)
-        last = html[html.index(H + "Microarchitectural"):]
-        self.assertLess(last.index("<p>A</p>"),
-                        last.index("SM Utilization Efficiency</h4>"))
+        last = html[html.index(H + "Device Computation"):]
+        self.assertLess(
+            last.index("Computational resource utilization</h4><p>S</p>"),
+            last.index("Device memory activity</h4><p>A</p>"))
+        printed = ip._complementary_sections_html(
+            bodies, id_prefix="print-device-hwc")
+        self.assertIn("<details class='cm-part' open ", printed)
         self.assertEqual(
             list(ip._complementary_section_numbers(bodies)),
-            ["characterization", "device_comm", "activity"])
+            ["characterization", "device_comm", "computation"])
 
     def test_part_without_content_has_no_subtitle(self):
         html = ip._complementary_sections_html({"characterization": "x"})
-        self.assertNotIn("Kernel Launch Configuration", html)
+        self.assertNotIn("Device memory activity", html)
+        # The only part of a section is not folded.
+        self.assertNotIn("<details", html)
+
+    def test_values_of_the_factor(self):
+        result = {"device_factors": {"dev_load_balance": {"a": 98.5}},
+                  "host_factors": {"dev_offload_eff": {"a": 40.0}}}
+        intros = ip._complementary_section_intros(result, ["a"], ["A"])
+        self.assertEqual(list(intros), ["gpu_distribution", "host_calls"])
+        self.assertIn("A: <strong>98.50%</strong>",
+                      intros["gpu_distribution"])
+        html = ip._complementary_sections_html({"host_calls": "x"},
+                                               intros=intros)
+        self.assertIn("40.00%", html)
+        self.assertNotIn("98.50%", html)
 
 
 def _extrae_result(traditional=False):

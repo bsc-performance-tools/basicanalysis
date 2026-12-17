@@ -48,8 +48,9 @@ from tracemetadata import (
     NSYS2PRV_METRICS_LABEL_RE,
 )
 from utils import run_command, move_files
+import gpuidle
 import nsys2prvevents
-from gpuassessment import (host_calls_raw_data_doc, parse_cuda_calls_by_name,
+from gpuassessment import (classify_cuda_call, host_calls_raw_data_doc, parse_cuda_calls_by_name,
                            host_calls_by_name, device_comm_by_name,
                            host_call_group_times)
 
@@ -785,6 +786,8 @@ def aggregate_nsys2prv_device_metrics(kernel_rows, memcpy_rows, nccl_rows,
             'memtransfer_only_total': comm_only_total,
             'useful_memtransf_total': useful_comm_total,
             'comm_kernel_total': comm_kernel_total,
+            'useful_intervals': useful_flat,
+            'comm_only_intervals': comm_only,
         }
 
         result['useful_device_total'] += useful_total
@@ -982,6 +985,17 @@ def _stream_task(thread_obj):
     return '.'.join(parts[:2])
 
 
+def _trace_units_per_us(prv_file):
+    """Time units of the trace in one us: ns, unless the header says us."""
+    try:
+        match = _HEADER_END_RE.match(_read_header_line(prv_file))
+        if match and match.group(2) == 'us':
+            return 1.0
+    except (OSError, ValueError):
+        pass
+    return NS_PER_US
+
+
 def scan_kernel_rows(prv_file, kernel_code, threads):
     """Kernel executions of the GPU stream threads, read from the .prv:
     list of (thread_obj, start, end, value) in us, one row per execution.
@@ -998,14 +1012,7 @@ def scan_kernel_rows(prv_file, kernel_code, threads):
 
     code = str(int(kernel_code))
     marker = ':' + code + ':'
-    # Times in ns, unless the header says us.
-    scale = NS_PER_US
-    try:
-        match = _HEADER_END_RE.match(_read_header_line(prv_file))
-        if match and match.group(2) == 'us':
-            scale = 1.0
-    except (OSError, ValueError):
-        pass
+    scale = _trace_units_per_us(prv_file)
     wanted = set(threads)
     pending = defaultdict(deque)
     rows = []
@@ -1214,7 +1221,7 @@ def kernel_profile(kernel_rows, kernel_names, stream_to_device,
       kernels;
     - extrae_gpus: per GPU, processes, kernel-active time (useful_by_device:
       the useful time of the device, as the Device Load Balance), kernel
-      time and launches.
+      time (total and of each kernel) and launches.
 
     kernel_rows: (thread_obj, start, end, value) in us, one row per kernel
     execution (scan_kernel_rows); kernel_names:
@@ -1255,8 +1262,9 @@ def kernel_profile(kernel_rows, kernel_names, stream_to_device,
         by_stream[thread_obj].append((start, end))
         gpu = gpus.setdefault(device, {
             'device': device, 'processes': set(), 'active_us': 0.0,
-            'kernel_time_us': 0.0, 'launches': 0.0})
+            'kernel_time_us': 0.0, 'launches': 0.0, 'kernels': {}})
         gpu['kernel_time_us'] += duration
+        gpu['kernels'][name] = gpu['kernels'].get(name, 0.0) + duration
         gpu['launches'] += 1.0
         gpu['processes'].add(_stream_task(thread_obj))
     if not kernels:
@@ -1628,6 +1636,8 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         comm_kernel_rows=comm_kernel_rows,
         comm_kernel_names={int(value): name
                            for value, name in comm_kernels.items()},
+        useful_by_device={device: values['useful_intervals'] for device, values
+                          in gpu_agg['per_device'].items()},
     )
     # Kernel profile (Complementary Metrics): per kernel, per GPU and per
     # stream, as in Extrae traces. Not written to rawdata.csv except the
@@ -1642,6 +1652,25 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         stream_to_device, comm_values=comm_kernels,
         useful_by_device={device: values['useful_total'] for device, values
                           in gpu_agg['per_device'].items()}))
+    # Time of each GPU (computation, communication, idle) and what the Host
+    # does during the idle time (Complementary Metrics; not in rawdata.csv).
+    calls_code = events['resolution']['cuda_calls'].code
+    if trace_raw_data['runtime'] != 'NaN' and gpu_agg['useful_device_total']:
+        call_names = (_pcf_values(trace_name_control + '.pcf', calls_code)
+                      if calls_code is not None else {})
+        groups = {int(value): classify_cuda_call(name)
+                  for value, name in call_names.items()}
+        trace_raw_data['gpu_time'] = gpuidle.gpu_time_split(
+            OrderedDict((device, (values['useful_intervals'],
+                                  values['comm_only_intervals']))
+                        for device, values in sorted(
+                            gpu_agg['per_device'].items(),
+                            key=lambda item: _natural_key(item[0]))),
+            stream_to_device,
+            gpuidle.scan_host_calls(trace, [calls_code], host_threads,
+                                    scale=_trace_units_per_us(trace)),
+            host_threads, float(trace_raw_data['runtime']),
+            lambda _code, value: groups.get(value, 'other'))
     if comm_kernels:
         trace_raw_data['comm_kernel_time'] = gpu_agg['comm_kernel_total']
         trace_raw_data['kernel_time_all'] = gpu_agg['kernel_total']

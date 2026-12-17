@@ -191,6 +191,9 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
                 raw_data, trace_list),
             "gpu_distribution": gpuassessment.create_gpu_distribution(
                 raw_data, trace_list),
+            "gpu_imbalance": gpuassessment.create_gpu_imbalance(
+                raw_data, trace_list, kernel_launch_config),
+            "gpu_time": gpuassessment.create_gpu_time(raw_data, trace_list),
             "mpi_gpu_states": gpuassessment.create_mpi_gpu_states(
                 raw_data, trace_list),
             # Complementary Metrics: nsys2prv or Extrae view.
@@ -438,6 +441,12 @@ def generate_reports(metrics_result, analysis_result, trace_list, trace_processe
             if metrics_result.get("gpu_distribution"):
                 gpuassessment.print_gpu_distribution_csv(
                     metrics_result["gpu_distribution"], trace_list,
+                    hybridmetrics._build_hybrid_configuration_labels(
+                        trace_list, trace_processes, trace_tasks,
+                        trace_threads, trace_mode, raw_data))
+            if metrics_result.get("gpu_imbalance"):
+                gpuassessment.print_gpu_imbalance_csv(
+                    metrics_result["gpu_imbalance"], trace_list,
                     hybridmetrics._build_hybrid_configuration_labels(
                         trace_list, trace_processes, trace_tasks,
                         trace_threads, trace_mode, raw_data))

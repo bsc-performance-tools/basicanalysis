@@ -75,6 +75,34 @@ class DeviceCommByNameTests(unittest.TestCase):
         self.assertAlmostEqual(
             result['vectorized_elementwise_kernel']['time_us'], 60.0)
 
+    def test_split_outside_and_overlap(self):
+        # SendRecv 0-100 and 200-300 us, compute 50-250: 50 + 50 us outside.
+        # memset on two streams at once: 10 us of the GPU, 20 us added.
+        two = {'THREAD 1.1.2': 'd', 'THREAD 1.1.3': 'd'}
+        result = device_comm_by_name(
+            two, nccl_rows=[('THREAD 1.1.2', 0.0, 100.0, 46.0),
+                            ('THREAD 1.1.2', 200.0, 300.0, 46.0)],
+            nccl_names=NCCL,
+            memcpy_rows=[('THREAD 1.1.2', 400.0, 410.0, 42.0),
+                         ('THREAD 1.1.3', 400.0, 410.0, 42.0)],
+            memory_names=MEMORY, useful_by_device={'d': [(50.0, 250.0)]})
+        sendrecv = result['ncclDevKernel_SendRecv']
+        self.assertAlmostEqual(sendrecv['time_us'], 200.0)
+        self.assertAlmostEqual(sendrecv['outside_us'], 100.0)
+        self.assertAlmostEqual(sendrecv['overlap_us'], 100.0)
+        self.assertAlmostEqual(result['CUDA memset']['time_us'], 20.0)
+        self.assertAlmostEqual(result['CUDA memset']['outside_us'], 10.0)
+
+    def test_extrae_transfers_take_the_name_of_their_event(self):
+        import extraegpu
+        rows = [('THREAD 1.1.2', 10.0, 20.0, 17.0),
+                ('THREAD 1.1.2', 30.0, 40.0, 17.0),
+                ('THREAD 1.2.2', 10.0, 20.0, 17.0)]
+        events = [('THREAD 1.1.2', 10.004, 20.0, 3.0),
+                  ('THREAD 1.1.2', 30.0, 40.0, 7.0)]
+        self.assertEqual([row[3] for row in extraegpu._named_transfers(
+            rows, events)], [3.0, 7.0, 0.5])
+
     def test_nothing_without_rows(self):
         self.assertEqual(device_comm_by_name(streams(2)), {})
 
@@ -101,6 +129,10 @@ class DeviceCommBreakdownTests(unittest.TestCase):
         self.assertAlmostEqual(sendrecv['traces']['16.prv']['calls_per_gpu'], 150.0)
         self.assertAlmostEqual(sendrecv['traces']['4.prv']['mean_us'], 400.0)
         self.assertAlmostEqual(sendrecv['traces']['16.prv']['mean_us'], 2000.0)
+        # Ratios to the first execution: 5x the calls, 5x the duration.
+        self.assertIsNone(sendrecv['traces']['4.prv']['calls_ratio'])
+        self.assertAlmostEqual(sendrecv['traces']['16.prv']['calls_ratio'], 5.0)
+        self.assertAlmostEqual(sendrecv['traces']['16.prv']['mean_ratio'], 5.0)
         # 30 x 400 us of 20000 us per GPU = 60 %.
         self.assertAlmostEqual(sendrecv['traces']['4.prv']['pct'], 60.0)
 
@@ -128,7 +160,8 @@ class DeviceCommBreakdownTests(unittest.TestCase):
         self.assertEqual(table[1][:5], ['ncclDevKernel_SendRecv', 'NCCL',
                                         '60.000000', '30.00', '400.000'])
         # Memory row: no operation in the second trace.
-        self.assertEqual(table[2][5:], ['0.000000', '0', ''])
+        self.assertEqual(table[2][7:], ['0.000000', '0', '', '0.000000',
+                                        '0.000000'])
 
 
 class DeviceCommReportTests(unittest.TestCase):
@@ -142,6 +175,10 @@ class DeviceCommReportTests(unittest.TestCase):
         self.assertIn('ncclDevKernel_SendRecv', html)
         self.assertIn('Calls per GPU', html)
         self.assertIn('2,000.0', html)
+        # memset (below 1 % of the GPU time) goes to the folded table.
+        self.assertIn('1 operation below 1% of the GPU time', html)
+        self.assertIn("cm-device-comm-small' open", _build_device_comm_html(
+            rows, ['4.prv', '16.prv'], ['4 GPUs', '16 GPUs'], printable=True))
         self.assertEqual(_build_device_comm_html([], ['a'], ['A']), '')
 
     def test_bar_one_segment_per_operation(self):
@@ -161,7 +198,8 @@ class DeviceCommReportTests(unittest.TestCase):
         from interactiveplots import (DEVICE_COMM_BAR_COLOURS,
                                       _build_device_comm_bar_html)
         rows = [{'operation': 'op{}'.format(i), 'type': 'nccl',
-                 'traces': {'a': {'pct': 20.0 - i, 'calls_per_gpu': 1.0,
+                 'traces': {'a': {'pct': 20.0 - i, 'outside_pct': 20.0 - i,
+                                  'overlap_pct': 0.0, 'calls_per_gpu': 1.0,
                                   'mean_us': 1.0}}}
                 for i in range(len(DEVICE_COMM_BAR_COLOURS) + 2)]
         bar = _build_device_comm_bar_html(rows, ['a'], ['A'])
@@ -171,7 +209,8 @@ class DeviceCommReportTests(unittest.TestCase):
     def test_bar_small_operations_go_to_other(self):
         from interactiveplots import _build_device_comm_bar_html
         rows = [{'operation': name, 'type': kind,
-                 'traces': {'a': {'pct': pct, 'calls_per_gpu': 1.0,
+                 'traces': {'a': {'pct': pct, 'outside_pct': pct,
+                                  'overlap_pct': 0.0, 'calls_per_gpu': 1.0,
                                   'mean_us': 1.0}}}
                 for name, kind, pct in (('big_memset', 'memory', 0.5),
                                         ('SendRecv', 'nccl', 60.0),

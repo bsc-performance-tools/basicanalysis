@@ -135,6 +135,17 @@ mod_host_calls_doc = OrderedDict([
 mod_gpu_usage_doc = OrderedDict([
     ('dev_transfer_time', 'Device Communication Outside Compute Kernels (s)'),
     ('dev_gpu_busy', 'GPU Busy'),
+    # Time of the GPUs (N x T): computation, communication (dev_transfer_
+    # gpu_pct) and idle, with the idle time by Host activity (gpuidle).
+    ('dev_compute_gpu_pct', 'Compute Kernels (% of GPU Time)'),
+    ('dev_idle_pct', 'GPU Idle (% of GPU Time)'),
+    ('dev_idle_outside', 'GPU Idle, Host Outside MPI and GPU Calls'),
+    ('dev_idle_mpi', 'GPU Idle, Host in MPI Calls'),
+    ('dev_idle_launch', 'GPU Idle, Host in Kernel Launch Calls'),
+    ('dev_idle_sync', 'GPU Idle, Host in Synchronization Calls'),
+    ('dev_idle_memory', 'GPU Idle, Host in Memory Calls'),
+    ('dev_idle_graph', 'GPU Idle, Host in Graph Management Calls'),
+    ('dev_idle_other', 'GPU Idle, Host in Other GPU Calls'),
     ('dev_kernel_launches', 'Kernel Launches'),
     ('dev_kernel_mean', 'Mean Kernel Duration (us)'),
     ('dev_kernel_concurrency', 'Kernel Concurrency'),
@@ -176,6 +187,10 @@ mod_gpu_usage_doc = OrderedDict([
      '(%)'),
     ('dev_gpu_kernel_mean_spread', 'Mean Kernel Duration, Longest / '
      'Shortest over the GPUs'),
+    ('dev_busiest_launches_diff', 'Kernel Launches of the Busiest GPU vs '
+     'the Mean (%)'),
+    ('dev_busiest_duration_diff', 'Mean Kernel Duration of the Busiest GPU '
+     'vs All the GPUs (%)'),
     # GPU activity during the Host MPI calls (Extrae MPI + GPU traces).
     ('dev_no_kernel_in_mpi', 'No Kernel Running During Host MPI'),
     ('dev_mpi_in_no_kernel', 'Host in MPI While No Kernel Runs'),
@@ -670,6 +685,7 @@ def create_gpu_usage_factors(raw_data, trace_list):
         busy = _number(_raw(raw_data, 'useful_memtransf_device', trace))
         _device_comm_bases(factors, trace, devices, runtime, busy_kernel,
                            busy)
+        _gpu_idle_factors(factors, raw_data, trace, runtime)
         kernels = (raw_data.get('extrae_kernels') or {}).get(trace) or []
         if not kernels:
             continue
@@ -721,6 +737,47 @@ def create_gpu_usage_factors(raw_data, trace_list):
     return factors
 
 
+def _gpu_idle_factors(factors, raw_data, trace, runtime):
+    """Computation, idle time and idle time by Host activity, in % of the
+    time of the GPUs (raw data gpu_time, gpuidle.gpu_time_split). With the
+    communication outside compute kernels they add up to 100%. The MPI part
+    only when the Host makes MPI calls."""
+    gpus = _raw(raw_data, 'gpu_time', trace) or []
+    if not isinstance(gpus, list) or not gpus or not runtime:
+        return
+    total = len(gpus) * runtime
+    factors['dev_compute_gpu_pct'][trace] = (
+        100.0 * sum(gpu['compute_us'] for gpu in gpus) / total)
+    factors['dev_idle_pct'][trace] = (
+        100.0 * sum(gpu['idle_us'] for gpu in gpus) / total)
+    if any(gpu['idle'] is None for gpu in gpus):
+        return
+    with_mpi = _number(_raw(raw_data, 'host_calls_mpi', trace)) is not None
+    for group in gpus[0]['idle']:
+        if group == 'mpi' and not with_mpi:
+            continue
+        factors['dev_idle_' + group][trace] = (
+            100.0 * sum(gpu['idle'][group] for gpu in gpus) / total)
+
+
+def create_gpu_time(raw_data, trace_list):
+    """Computation and communication outside compute kernels of each GPU,
+    for the Device Communication Efficiency section: {trace: [{'device',
+    'compute_s', 'comm_s', 'idle_s'}]}."""
+    result = OrderedDict()
+    for trace in trace_list:
+        gpus = _raw(raw_data, 'gpu_time', trace) or []
+        if not isinstance(gpus, list) or not gpus:
+            continue
+        result[trace] = [{
+            'device': gpu['device'],
+            'compute_s': gpu['compute_us'] / 1.0e6,
+            'comm_s': gpu['comm_us'] / 1.0e6,
+            'idle_s': gpu['idle_us'] / 1.0e6,
+        } for gpu in gpus]
+    return result
+
+
 def _gpu_distribution_factors(factors, raw_data, trace):
     """Summary of the work of each GPU (raw data extrae_gpus): processes
     per GPU, kernel-active time per GPU (mean, maximum, mean / maximum =
@@ -748,6 +805,85 @@ def _gpu_distribution_factors(factors, raw_data, trace):
         if means and min(means) > 0:
             factors['dev_gpu_kernel_mean_spread'][trace] = (
                 max(means) / min(means))
+        # Busiest GPU (largest kernel-active time) against the GPUs: kernel
+        # time ratio = launches ratio x mean duration ratio.
+        busiest = max(gpus, key=lambda gpu: gpu['active_us'])
+        total_time = sum(gpu['kernel_time_us'] for gpu in gpus)
+        if count > 1 and busiest['launches'] and total_time > 0:
+            mean_launches = sum(launches) / count
+            mean_duration = total_time / sum(launches)
+            factors['dev_busiest_launches_diff'][trace] = (
+                100.0 * (busiest['launches'] / mean_launches - 1.0))
+            factors['dev_busiest_duration_diff'][trace] = (
+                100.0 * (busiest['kernel_time_us'] / busiest['launches']
+                         / mean_duration - 1.0))
+
+
+# Kernels of the Device Load Balance plot; the others are added in one row.
+GPU_IMBALANCE_ROWS = 10
+
+
+def create_gpu_imbalance(raw_data, trace_list, kernel_config):
+    """Kernels that make the busiest GPU (largest kernel-active time, the
+    maximum of the Device Load Balance) different from the mean of the GPUs,
+    for the report and gpu_imbalance_kernels.csv.
+
+    Returns {'busiest': {trace: device}, 'kernels': [{'kernel', 'display',
+    'traces': {trace: {'busiest_us', 'mean_us', 'diff_us'}}}]}, the largest
+    difference (in absolute value, over the executions) first; diff_us > 0:
+    the busiest GPU spends more time in the kernel. Kernel times are added
+    over the streams of the GPU. Only executions with two or more GPUs; {}
+    without them. kernel_config: create_kernel_launch_config (names)."""
+    display = {row['kernel']: row['display'] for row in kernel_config or []}
+    busiest_gpus = OrderedDict()
+    kernels = OrderedDict()
+    for trace in trace_list:
+        gpus = [gpu for gpu in (_raw(raw_data, 'extrae_gpus', trace) or [])
+                if isinstance(gpu, dict)]
+        if len(gpus) < 2 or not any(gpu.get('kernels') for gpu in gpus):
+            continue
+        busiest = max(gpus, key=lambda gpu: gpu['active_us'])
+        busiest_gpus[trace] = busiest['device']
+        names = OrderedDict((name, None) for gpu in gpus
+                            for name in gpu.get('kernels') or {})
+        for name in names:
+            most = (busiest.get('kernels') or {}).get(name, 0.0)
+            mean = sum((gpu.get('kernels') or {}).get(name, 0.0)
+                       for gpu in gpus) / float(len(gpus))
+            row = kernels.setdefault(name, {
+                'kernel': name, 'display': display.get(name, name),
+                'traces': {}})
+            row['traces'][trace] = {'busiest_us': most, 'mean_us': mean,
+                                    'diff_us': most - mean}
+    if not busiest_gpus:
+        return {}
+    return {'busiest': busiest_gpus, 'kernels': sorted(
+        kernels.values(), key=lambda row: -max(
+            abs(entry['diff_us']) for entry in row['traces'].values()))}
+
+
+def print_gpu_imbalance_csv(imbalance, trace_list, trace_labels):
+    """Write gpu_imbalance_kernels.csv: per execution and kernel, the kernel
+    time of the busiest GPU, the mean of the GPUs and the difference."""
+    if not imbalance:
+        return
+    file_path = os.path.join(os.getcwd(), 'gpu_imbalance_kernels.csv')
+    with open(file_path, 'w') as output:
+        output.write('Execution,Busiest GPU,Kernel,'
+                     'Kernel Time on the Busiest GPU (ms),'
+                     'Mean Kernel Time per GPU (ms),Difference (ms)\n')
+        for trace, label in zip(trace_list, trace_labels):
+            for row in imbalance['kernels']:
+                entry = row['traces'].get(trace)
+                if entry is None:
+                    continue
+                output.write('"{}","{}","{}",{:.6f},{:.6f},{:.6f}\n'.format(
+                    label, imbalance['busiest'][trace],
+                    row['kernel'].replace('"', '""'),
+                    entry['busiest_us'] / 1.0e3, entry['mean_us'] / 1.0e3,
+                    entry['diff_us'] / 1.0e3))
+    print('======== Output File: GPU Imbalance by Kernel ========')
+    print('GPU imbalance by kernel written to {}'.format(file_path))
 
 
 def create_gpu_distribution(raw_data, trace_list):
@@ -763,6 +899,9 @@ def create_gpu_distribution(raw_data, trace_list):
         if not gpus:
             continue
         most = max(gpu['active_us'] for gpu in gpus)
+        times = _raw(raw_data, 'gpu_time', trace)
+        times = ({entry['device']: entry for entry in times}
+                 if isinstance(times, list) else {})
         result[trace] = [{
             'device': gpu['device'],
             'processes': gpu['processes'],
@@ -773,6 +912,10 @@ def create_gpu_distribution(raw_data, trace_list):
             'launches': gpu['launches'],
             'mean_us': (gpu['kernel_time_us'] / gpu['launches']
                         if gpu['launches'] else None),
+            'comm_s': (times[gpu['device']]['comm_us'] / 1.0e6
+                       if gpu['device'] in times else None),
+            'idle_s': (times[gpu['device']]['idle_us'] / 1.0e6
+                       if gpu['device'] in times else None),
         } for gpu in gpus]
     return result
 
@@ -786,10 +929,12 @@ def print_gpu_distribution_csv(rows, trace_list, trace_labels):
         output.write('Execution,GPU,Processes,Kernel-Active Time (s),'
                      'Kernel-Active Time (% of the busiest GPU),'
                      'Kernel Time added over the streams (s),'
-                     'Kernel Launches,Mean Kernel Duration (us)\n')
+                     'Kernel Launches,Mean Kernel Duration (us),'
+                     'Communication Outside Compute Kernels (s),'
+                     'Idle Time (s)\n')
         for trace, label in zip(trace_list, trace_labels):
             for gpu in rows.get(trace, []):
-                output.write('"{}","{}",{},{:.6f},{},{:.6f},{},{}\n'.format(
+                output.write('"{}","{}",{},{:.6f},{},{:.6f},{},{},{},{}\n'.format(
                     label, gpu['device'], gpu['processes'], gpu['active_s'],
                     '' if gpu['active_pct_max'] is None
                     else '{:.2f}'.format(gpu['active_pct_max']),
@@ -797,7 +942,9 @@ def print_gpu_distribution_csv(rows, trace_list, trace_labels):
                     '' if gpu['launches'] is None
                     else '{:.0f}'.format(gpu['launches']),
                     '' if gpu['mean_us'] is None
-                    else '{:.3f}'.format(gpu['mean_us'])))
+                    else '{:.3f}'.format(gpu['mean_us']),
+                    *('' if gpu.get(key) is None else '{:.6f}'.format(gpu[key])
+                      for key in ('comm_s', 'idle_s'))))
     print('======== Output File: GPU Distribution ========')
     print('GPU distribution written to {}'.format(file_path))
 
@@ -1106,9 +1253,11 @@ DEVICE_COMM_TYPES = OrderedDict([
 
 def device_comm_by_name(stream_to_device, nccl_rows=(), nccl_names=None,
                         memcpy_rows=(), memory_names=None,
-                        comm_kernel_rows=(), comm_kernel_names=None):
+                        comm_kernel_rows=(), comm_kernel_names=None,
+                        useful_by_device=None):
     """Device communication operations of one trace, by name: {name:
-    {'type', 'time_us', 'count'}}, added over the GPU streams.
+    {'type', 'time_us', 'count', 'outside_us', 'overlap_us'}}, added over
+    the GPU streams.
 
     *_rows: (thread_obj, start, end, value) in us, one row per operation
     (timelines of nccl_values_streams.cfg, memcpy_streams.cfg and
@@ -1116,11 +1265,19 @@ def device_comm_by_name(stream_to_device, nccl_rows=(), nccl_names=None,
     the values in memory_names / comm_kernel_names are taken (the memory
     operations and the --comm-kernels kernels). An NCCL value without a
     label is named 'NCCL kernel <value>'. Rows of threads that are not GPU
-    streams are left out. The time of each operation is its duration: it
-    can overlap with kernels of other streams (it is not the time that
-    Device Communication Efficiency loses).
+    streams are left out. time_us is the duration of the operations.
+
+    useful_by_device: {device: [(start, end)]} in us, the useful computation
+    of each GPU. With it, the time of each operation on each GPU (streams
+    merged) is split into outside_us, the part outside compute kernels that
+    Device Communication Efficiency loses, and overlap_us, the part at the
+    same time as compute kernels. Operations that overlap each other count
+    in each of them.
     """
+    from rawdata import merge_intervals, subtract_intervals, sum_intervals
+
     result = OrderedDict()
+    intervals = {}
 
     def add(rows, kind, names, only_named):
         for thread_obj, start, end, value in rows:
@@ -1135,21 +1292,45 @@ def device_comm_by_name(stream_to_device, nccl_rows=(), nccl_names=None,
                 name, {'type': kind, 'time_us': 0.0, 'count': 0})
             entry['time_us'] += max(end - start, 0.0)
             entry['count'] += 1
+            if end > start:
+                intervals.setdefault(name, {}).setdefault(
+                    stream_to_device[thread_obj], []).append((start, end))
 
     add(nccl_rows, 'nccl', nccl_names, only_named=False)
     add(memcpy_rows, 'memory', memory_names, only_named=True)
     add(comm_kernel_rows, 'comm_kernel', comm_kernel_names, only_named=True)
+    for name, entry in result.items():
+        entry['outside_us'] = entry['overlap_us'] = 0.0
+        for device, rows in intervals.get(name, {}).items():
+            merged = merge_intervals(rows)
+            outside = sum_intervals(subtract_intervals(
+                merged, (useful_by_device or {}).get(device, [])))
+            entry['outside_us'] += outside
+            entry['overlap_us'] += sum_intervals(merged) - outside
     return result
+
+
+def _ratio_to_first(entry, first, key):
+    """entry[key] / first[key]; None without both values."""
+    if not entry or not first or not first.get(key) \
+            or entry.get(key) is None:
+        return None
+    return entry[key] / first[key]
 
 
 def create_device_comm_breakdown(raw_data, trace_list):
     """Device communication breakdown, for the report and
     device_communication_breakdown.csv: a list of {'operation', 'type',
     'traces': {trace: {'time_us', 'count', 'calls_per_gpu', 'mean_us',
-    'pct'}}}, grouped by type (NCCL, memory, --comm-kernels), the
+    'pct', 'outside_pct', 'overlap_pct', 'calls_ratio', 'mean_ratio'}}},
+    grouped by type (NCCL, memory, --comm-kernels), the
     operations with the largest share first. pct is the time of the
     operation in % of the GPU time (GPUs x elapsed time); calls_per_gpu is
-    the number of operations divided by the GPUs."""
+    the number of operations divided by the GPUs. outside_pct and
+    overlap_pct split the time of the operation, in % of the GPU time, into
+    outside compute kernels (what Device Communication Efficiency loses)
+    and at the same time as them. The ratios are to the first execution
+    (None for it or when it does not have the operation)."""
     rows = OrderedDict()
     for trace in trace_list:
         by_name = (raw_data.get('device_comm_by_name') or {}).get(trace) or {}
@@ -1168,7 +1349,16 @@ def create_device_comm_breakdown(raw_data, trace_list):
                 'calls_per_gpu': count / devices,
                 'mean_us': entry['time_us'] / count if count else None,
                 'pct': 100.0 * entry['time_us'] / gpu_time,
+                'outside_pct': 100.0 * entry['outside_us'] / gpu_time,
+                'overlap_pct': 100.0 * entry['overlap_us'] / gpu_time,
             }
+    for row in rows.values():
+        first = row['traces'].get(trace_list[0])
+        for trace, entry in row['traces'].items():
+            for key, value in (('calls_ratio', 'calls_per_gpu'),
+                               ('mean_ratio', 'mean_us')):
+                entry[key] = (None if trace == trace_list[0]
+                              else _ratio_to_first(entry, first, value))
     order = list(DEVICE_COMM_TYPES)
     return sorted(
         rows.values(),
@@ -1178,14 +1368,15 @@ def create_device_comm_breakdown(raw_data, trace_list):
 
 
 def _device_comm_cell(entry):
-    """Text of one operation in one trace: calls per GPU x mean = % GPU time."""
+    """Text of one operation in one trace: calls per GPU x mean = % GPU time
+    (% outside compute kernels)."""
     if entry is None:
         return '-'
     mean = entry['mean_us']
-    return '{0:,.1f} x {1} = {2:.2f}%'.format(
+    return '{0:,.1f} x {1} = {2:.2f}% ({3:.2f}%)'.format(
         entry['calls_per_gpu'],
         '{0:,.1f} us'.format(mean) if mean is not None else '-',
-        entry['pct'])
+        entry['pct'], entry['outside_pct'])
 
 
 def print_device_comm_breakdown_table(breakdown, trace_list, trace_labels):
@@ -1205,8 +1396,8 @@ def print_device_comm_breakdown_table(breakdown, trace_list, trace_labels):
     line = head.ljust(longest) + ''.join(
         ' | ' + label.rjust(width) for label in trace_labels)
     print('\n Device communication breakdown: operations per GPU x mean duration'
-          ' = % of the GPU time\n (GPUs x elapsed time); the operations can '
-          'overlap with kernels of other streams:')
+          ' = % of the GPU time\n (GPUs x elapsed time); in brackets, the '
+          'part outside compute kernels:')
     print(''.ljust(len(line), '='))
     print(line)
     print(''.ljust(len(line), '='))
@@ -1227,7 +1418,10 @@ def print_device_comm_breakdown_csv(breakdown, trace_list, trace_labels):
     for label in trace_labels:
         header += ['"{} % GPU time"'.format(label),
                    '"{} Calls per GPU"'.format(label),
-                   '"{} Mean duration (us)"'.format(label)]
+                   '"{} Mean duration (us)"'.format(label),
+                   '"{} Outside compute kernels (% GPU time)"'.format(label),
+                   '"{} Overlap with compute kernels (% GPU time)"'.format(
+                       label)]
     with open(file_path, 'w') as output:
         output.write(','.join(header) + '\n')
         for row in breakdown:
@@ -1236,12 +1430,14 @@ def print_device_comm_breakdown_csv(breakdown, trace_list, trace_labels):
             for trace in trace_list:
                 entry = row['traces'].get(trace)
                 if entry is None:
-                    line += ['0.000000', '0', '']
+                    line += ['0.000000', '0', '', '0.000000', '0.000000']
                     continue
                 line.append('{0:.6f}'.format(entry['pct']))
                 line.append('{0:.2f}'.format(entry['calls_per_gpu']))
                 line.append('{0:.3f}'.format(entry['mean_us'])
                             if entry['mean_us'] is not None else '')
+                line.append('{0:.6f}'.format(entry['outside_pct']))
+                line.append('{0:.6f}'.format(entry['overlap_pct']))
             output.write(','.join(line) + '\n')
     print('======== Output File: Device Communication Breakdown ========')
     print('Device Communication Breakdown written to {}'.format(file_path))
@@ -1286,6 +1482,9 @@ def format_value(key, value):
         return '{0:.1f}'.format(number)
     if key in ('dev_gpu_active_mean', 'dev_gpu_active_max'):
         return '{0:.3f}'.format(number)
+    if key in ('dev_busiest_launches_diff', 'dev_busiest_duration_diff'):
+        # Without the sign of a difference that rounds to zero.
+        return '{0:+.1f}%'.format(round(number, 1) or 0.0)
     if key == 'dev_gpu_kernel_mean_spread':
         return '{0:.2f}'.format(number)
     if key == 'dev_stream_max_concurrent':

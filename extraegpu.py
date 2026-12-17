@@ -38,15 +38,19 @@ With them, rawdata.py writes for the trace:
   time with several of them running kernels at once.
 """
 
+import bisect
 import os
 import re
 from collections import OrderedDict
 
+import gpuidle
 from nsys2prvevents import parse_pcf_event_types, rewrite_cfg
-from gpuassessment import (host_call_group_times, host_calls_by_name,
+from gpuassessment import (classify_cuda_call, device_comm_by_name,
+                           host_call_group_times, host_calls_by_name,
                            parse_cuda_calls_by_name, NS_PER_US)
-from nsys2prvmetrics import (kernel_profile, parse_nsys2prv_timeline,
-                             short_kernel_name)
+from nsys2prvmetrics import (_pcf_values, _trace_units_per_us,
+                             kernel_profile, parse_nsys2prv_timeline,
+                             scan_kernel_rows, short_kernel_name)
 
 CFG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        'cfgs', 'extrae-gpu')
@@ -110,6 +114,9 @@ for _key, _low, _high in KERNEL_DURATION_BINS:
     CFGS['kernel_duration_bin_' + _key] = ('kernel',)
 BIN_TEMPLATE = 'kernel_duration_bin'
 MPI_CFGS = ('mpi_calls_time', 'mpi_calls_count', 'mpi_gpu_state')
+
+# MPI calls (the codes of mpi_calls_time.cfg).
+MPI_CALL_CODES = (50000001, 50000002, 50000003)
 
 # Columns of mpi_gpu_state (value = MPI + 2 x kernel): raw data key.
 MPI_GPU_STATES = OrderedDict([
@@ -412,7 +419,8 @@ def compute_kernel_usage(kernel_values_path, stream_to_device, comm_values):
 
 def per_gpu(stats, thread_devices, active_by_device, comm_names=()):
     """Work of each GPU: list of {'device', 'processes', 'active_us',
-    'kernel_time_us', 'launches'}, in the order of the devices.
+    'kernel_time_us', 'launches', 'kernels'}, in the order of the devices.
+    kernels: {kernel name: kernel time in us, added over the streams}.
 
     thread_devices: [(thread object 'THREAD a.t.s', device key or None)] in
     the order of the .row (the order of the rows of the tables);
@@ -427,7 +435,7 @@ def per_gpu(stats, thread_devices, active_by_device, comm_names=()):
     gpus = OrderedDict(
         (device, {'device': device, 'processes': set(),
                   'active_us': float(active_by_device[device]),
-                  'kernel_time_us': 0.0, 'launches': None})
+                  'kernel_time_us': 0.0, 'launches': None, 'kernels': {}})
         for device in sorted(active_by_device, key=_natural_key))
     for name, key, scale in (('kernel_time', 'kernel_time_us', NS_PER_US),
                              ('kernel_count', 'launches', 1.0)):
@@ -438,10 +446,16 @@ def per_gpu(stats, thread_devices, active_by_device, comm_names=()):
                                                          thread_devices):
             if device not in gpus or is_host_row(label):
                 continue
-            value = sum(_number(text) or 0.0
-                        for kernel, text in zip(header, fields)
-                        if kernel not in comm_names) / scale
+            values = {kernel: (_number(text) or 0.0) / scale
+                      for kernel, text in zip(header, fields)
+                      if kernel and kernel not in comm_names}
+            value = sum(values.values())
             gpu = gpus[device]
+            if name == 'kernel_time':
+                for kernel, time_us in values.items():
+                    if time_us > 0:
+                        gpu['kernels'][kernel] = (
+                            gpu['kernels'].get(kernel, 0.0) + time_us)
             gpu[key] = (gpu[key] or 0.0) + value
             if value > 0:
                 gpu['processes'].add(_task_of(thread_obj))
@@ -449,6 +463,140 @@ def per_gpu(stats, thread_devices, active_by_device, comm_names=()):
     for gpu in gpus.values():
         gpu['processes'] = len(gpu['processes'])
         result.append(gpu)
+    return result
+
+
+def gpu_time(prv_file, pcf_path, codes, per_device, thread_to_device, runtime,
+             with_mpi):
+    """Time of each GPU (computation, communication, idle) and the calls of
+    the Host during the idle time (gpuidle.gpu_time_split), from the MPI and
+    CUDA/HIP calls of the Host thread (a.t.1) of each process with GPU
+    streams. per_device: from rawdata.aggregate_gpu_metrics_from_stream_stats;
+    runtime in us."""
+    hosts = sorted({gpuidle.task_of(thread) + '.1'
+                    for thread in thread_to_device}, key=_natural_key)
+    calls_code = codes.get('calls')
+    groups = {int(value): classify_cuda_call(name) for value, name
+              in _pcf_values(pcf_path, calls_code).items()}
+    mpi_codes = MPI_CALL_CODES if with_mpi else ()
+
+    def group_of(code, value):
+        return 'mpi' if code in mpi_codes else groups.get(value, 'other')
+
+    return gpuidle.gpu_time_split(
+        OrderedDict((device, (per_device[device]['useful_intervals_merged'],
+                              per_device[device]['memtransfer_only_intervals']))
+                    for device in sorted(per_device, key=_natural_key)),
+        thread_to_device,
+        gpuidle.scan_host_calls(prv_file, (calls_code,) + tuple(mpi_codes),
+                                hosts, scale=_trace_units_per_us(prv_file)),
+        hosts, runtime, group_of)
+
+
+# Memory transfers of the GPU streams: the event with the name of the call
+# (cudaMemcpy, cudaMemcpyAsync, hipMemcpy...). Its code changes with the
+# version of Extrae, so it is found by its label.
+TRANSFER_LABEL = re.compile(r'^(CUDA|HIP) memory transfer$', re.IGNORECASE)
+UNNAMED_TRANSFER = 'Memory transfer'
+
+
+def _timeline(path):
+    """Rows of a paramedir timeline (thread, start, duration, value) with a
+    positive value: [(thread_obj, start, end, value)]; [] without file."""
+    from rawdata import normalize_thread_object
+    rows = []
+    if not path or not os.path.exists(path):
+        return rows
+    with open(path) as timeline:
+        for line in timeline:
+            parts = line.rstrip('\n').split('\t')
+            if line.startswith('#') or len(parts) < 4:
+                continue
+            start, duration, value = (_number(text) for text in parts[1:4])
+            if start is None or not duration or not value or value < 0:
+                continue
+            rows.append((normalize_thread_object(parts[0].strip()), start,
+                         start + duration, value))
+    return rows
+
+
+def _named_transfers(rows, events):
+    """Transfers (rows of the state Memory transfer) with the value of the
+    memory transfer event that is open when each one starts; 0.5 (no event,
+    UNNAMED_TRANSFER) when there is none. events: the same kind of rows."""
+    by_thread = {}
+    for thread_obj, start, end, value in events:
+        by_thread.setdefault(thread_obj, []).append((start, end, value))
+    starts = {}
+    for thread_obj, items in by_thread.items():
+        items.sort()
+        starts[thread_obj] = [item[0] for item in items]
+    result = []
+    for thread_obj, start, end, _state in rows:
+        name_value = 0.5
+        # The timelines have two decimals of a us.
+        index = bisect.bisect_right(starts.get(thread_obj, ()),
+                                    start + 0.02) - 1
+        if index >= 0 and by_thread[thread_obj][index][1] >= start:
+            name_value = by_thread[thread_obj][index][2]
+        result.append((thread_obj, start, end, name_value))
+    return result
+
+
+def device_comm(prv_file, pcf_path, per_device, thread_to_device,
+                transfer_stats=None, kernel_stats=None, nccl_stats=None,
+                nccl_code=None, nccl_kernels=None, comm_kernels=None):
+    """Device communication operations by name (gpuassessment.
+    device_comm_by_name), as in nsys2prv traces: the memory transfers of the
+    streams, the NCCL kernels and the --comm-kernels kernels.
+
+    per_device: from rawdata.aggregate_gpu_metrics_from_stream_stats. *_stats:
+    the timelines that it reads (state Memory transfer; kernel of each burst;
+    NCCL kernel event). nccl_kernels, comm_kernels: {value of the kernel
+    event: name}."""
+    transfers_rows = [row for row in _timeline(transfer_stats)
+                      if row[0] in thread_to_device]
+    names = {0: UNNAMED_TRANSFER}
+    if transfers_rows:
+        code = next((code for code, label in parse_pcf_event_types(pcf_path)
+                     if TRANSFER_LABEL.search(label.strip())), None)
+        events = []
+        if code is not None:
+            names.update((int(value), name) for value, name
+                         in _pcf_values(pcf_path, code).items() if int(value))
+            events = scan_kernel_rows(prv_file, code, thread_to_device)
+        transfers_rows = _named_transfers(transfers_rows, events)
+
+    kernel_rows = _timeline(kernel_stats)
+    nccl_kernels = {int(value): name
+                    for value, name in (nccl_kernels or {}).items()}
+    comm_kernels = {int(value): name
+                    for value, name in (comm_kernels or {}).items()}
+
+    def by_name(rows, values):
+        return [row for row in rows if int(row[3]) in values]
+
+    def short(values):
+        return {int(value): short_kernel_name(name)
+                for value, name in values.items()}
+
+    useful = {device: values['useful_intervals_merged']
+              for device, values in per_device.items()}
+    parts = [device_comm_by_name(
+        thread_to_device, useful_by_device=useful, **arguments)
+        for arguments in (
+            {'nccl_rows': _timeline(nccl_stats),
+             'nccl_names': (short(_pcf_values(pcf_path, nccl_code))
+                            if nccl_code is not None else {})},
+            {'nccl_rows': by_name(kernel_rows, nccl_kernels),
+             'nccl_names': short(nccl_kernels)},
+            {'memcpy_rows': transfers_rows, 'memory_names': names},
+            {'comm_kernel_rows': by_name(kernel_rows, comm_kernels),
+             'comm_kernel_names': short(comm_kernels)})]
+    result = OrderedDict()
+    for part in parts:
+        for name, entry in part.items():
+            result.setdefault(name, entry)
     return result
 
 
