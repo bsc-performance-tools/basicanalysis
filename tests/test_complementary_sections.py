@@ -16,15 +16,15 @@ class SectionOrderTests(unittest.TestCase):
             [spec["title"] for spec in ip.COMPLEMENTARY_SECTIONS.values()],
             ["Kernel Time Distribution", "Device Load Balance",
              "Device Communication Efficiency",
-             "Device Orchestration Efficiency", "Device Offload Efficiency",
+             "Device Orchestration Efficiency", "Offloading Efficiency",
              "Device Computation Scalability"])
         for spec in ip.COMPLEMENTARY_SECTIONS.values():
             self.assertTrue(spec["question"].endswith("?"))
 
     def test_parts_go_in_one_section(self):
-        bodies = {"characterization": "<p>K</p>", "kernel_config": "<p>C</p>",
+        bodies = {"kernel_profile": "<p>K</p>", "kernel_config": "<p>C</p>",
                   "transfers": "<p>T</p>", "gpu_time": "<p>G</p>",
-                  "hwc_memory": "<p>A</p>", "sm": "<p>S</p>"}
+                  "hwc_active": "<p>A</p>", "sm": "<p>S</p>"}
         html = ip._complementary_sections_html(bodies)
         self.assertEqual(html.count(H), 3)
         first = html[html.index(H + "Kernel Time"):
@@ -37,8 +37,7 @@ class SectionOrderTests(unittest.TestCase):
         self.assertIn("id='device-hwc-cm-device_comm'", html)
         last = html[html.index(H + "Device Computation"):]
         self.assertLess(
-            last.index("Device memory activity: values of the counters"
-                       "</h4><p>A</p>"),
+            last.index("Counters while the GPU is active</h4><p>A</p>"),
             last.index("Computational resource utilization</h4><p>S</p>"))
         with_plot = ip._complementary_sections_html(
             dict(bodies, counters="<p>P</p>"))
@@ -53,7 +52,7 @@ class SectionOrderTests(unittest.TestCase):
 
     def test_part_without_content_has_no_subtitle(self):
         html = ip._complementary_sections_html({"characterization": "x"})
-        self.assertNotIn("Device memory activity", html)
+        self.assertNotIn("Counters while the GPU is active", html)
         # The only part of a section is not folded.
         self.assertNotIn("<details", html)
 
@@ -68,6 +67,39 @@ class SectionOrderTests(unittest.TestCase):
                                                intros=intros)
         self.assertIn("40.00%", html)
         self.assertNotIn("98.50%", html)
+
+
+class Nsys2prvTransfersTest(unittest.TestCase):
+
+    PRV = ("#Paraver (01/01/2026 at 00:00):100_ns:0:1:1(3:0)\n"
+           # The end of a copy has the value 0; memset (6) is not a copy.
+           "2:0:1:1:2:10:63000001:5:63000002:4096\n"
+           "2:0:1:1:2:20:63000001:0:63000002:0\n"
+           "2:0:1:1:2:30:63000001:5:63000002:100\n"
+           "2:0:1:1:2:40:63000001:6:63000002:8\n"
+           "2:0:1:1:3:50:63000001:3:63000002:2048\n"
+           # Not a GPU stream.
+           "2:0:1:1:1:60:63000001:5:63000002:7\n"
+           # Without size.
+           "2:0:1:1:2:70:63000001:4\n")
+
+    def test_scan_transfers(self):
+        import tempfile
+        from nsys2prvmetrics import scan_transfers
+        kinds = {"d2d": 3, "d2h": 4, "h2d": 5, "memset": 6}
+        with tempfile.NamedTemporaryFile("w", suffix=".prv") as prv:
+            prv.write(self.PRV)
+            prv.flush()
+            raw = scan_transfers(prv.name, 63000001, 63000002, kinds,
+                                 ["THREAD 1.1.2", "THREAD 1.1.3"])
+            self.assertEqual(scan_transfers(
+                prv.name, None, None, kinds, []), {})
+        self.assertEqual(raw, {
+            "transfer_h2d_count": 2.0, "transfer_h2d_bytes": 4196.0,
+            "transfer_h2d_large_count": 1.0,
+            "transfer_d2d_count": 1.0, "transfer_d2d_bytes": 2048.0,
+            "transfer_d2d_large_count": 1.0,
+            "transfer_d2h_count": 1.0})
 
 
 def _extrae_result(traditional=False):
@@ -107,7 +139,8 @@ class ExtraeCardsTests(unittest.TestCase):
         self.assertNotIn("dev_h2d_transfers", cards["characterization"])
         self.assertNotIn("dev_gpu_busy", cards["characterization"])
         self.assertIn("'dev_h2d_transfers'", cards["transfers"])
-        self.assertIn("'dev_transfer_time_ratio'", cards["transfers"])
+        self.assertNotIn("dev_d2d_transfers", cards["transfers"])
+        self.assertIn("'dev_transfer_time_ratio'", cards["comm_weight"])
         self.assertNotIn("dev_transfer_time_ratio", cards["kernel_scaling"])
 
     def test_kernel_time_change_without_ratios(self):

@@ -1000,7 +1000,7 @@ def _build_talp_metric_info():
             "short_label": "   -- MPI Trans",
         },
         "dev_offload_eff": {
-            "label": "   == Device Offload efficiency",
+            "label": "   == Offloading efficiency",
             "short_label": "   == Offload",
         },
         "host_comp_scale": {
@@ -1194,9 +1194,9 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
                     "how long does each launch run?",
         "parts": [("kernel_config", None),
                   ("kernel_profile", "Explore the time of each kernel"),
-                  ("characterization", "All the kernels: time by duration, "
-                                       "launches and concurrency")],
-        "folded": ("kernel_profile", "characterization"),
+                  # Only without the table of the kernels.
+                  ("characterization", None)],
+        "folded": ("kernel_profile",),
     }),
     ("gpu_distribution", {
         "title": "Device Load Balance",
@@ -1210,9 +1210,9 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
                     "computing, and in which operations?",
         "parts": [("gpu_time", None),
                   ("device_comm", "Communication operations"),
-                  ("transfers", "Weight of the communication and "
-                                "transfers")],
-        "folded": ("transfers",),
+                  ("transfers", "Transfers between the Host and the GPUs"),
+                  ("comm_weight", "Weight of the communication")],
+        "folded": ("comm_weight",),
     }),
     ("orchestration", {
         "title": "Device Orchestration Efficiency",
@@ -1225,7 +1225,7 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "folded": ("streams", "host_mpi"),
     }),
     ("host_calls", {
-        "title": "Device Offload Efficiency",
+        "title": "Offloading Efficiency",
         "factor": "dev_offload_eff",
         "question": "Which GPU calls take the time of the Host: waiting for "
                     "the Device, or launching and managing its work?",
@@ -1241,31 +1241,21 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
                     "across the executions: more work, or kernels that use "
                     "the GPU differently?",
         "parts": [("kernel_scaling", None),
+                  ("hwc_work", "How much work do the kernels do?"),
                   ("counters", "Computational resources or device memory?"),
-                  ("hwc_compute", "Computational resources: values of the "
-                                  "counters"),
-                  ("hwc_memory", "Device memory activity: values of the "
-                                 "counters"),
+                  ("hwc_active", "Counters while the GPU is active"),
                   ("sm", "Computational resource utilization")],
     }),
 ])
 
 # Indicator tables of the sections: groups = [(group label or None, [(metric
-# key, row label)])]. The counters have two tables each ("tables").
+# key, row label)])].
 COMPLEMENTARY_CARDS = OrderedDict([
     # ---- Times ----
     ("characterization", {
         "table_label": "Kernel execution",
         "groups": [(None, [
             ("dev_kernel_time", "Kernel Time"),
-        ])],
-        # Extrae GPU traces: from the states of the GPU streams and the
-        # kernel table.
-        "extrae_groups": [(None, [
-            ("dev_kernel_time", "Kernel Time"),
-            ("dev_kernel_launches", "Kernel Launches"),
-            ("dev_kernel_mean", "Mean Kernel Duration"),
-            ("dev_kernel_concurrency", "Kernel Concurrency (per GPU)"),
         ])],
     }),
     ("streams", {
@@ -1292,7 +1282,27 @@ COMPLEMENTARY_CARDS = OrderedDict([
              "Busiest GPU: Mean Kernel Duration vs All the GPUs"),
         ])],
     }),
-    # Extrae: transfers between the Host and the GPUs; nsys2prv: the
+    # Memory copies of each direction (GPU to GPU only in nsys2prv traces).
+    ("transfers", {
+        "table_label": "Transfers",
+        "groups": [("Host to Device", [
+            ("dev_h2d_transfers", "Number of transfers"),
+            ("dev_h2d_volume", "Volume"),
+            ("dev_h2d_mean_size", "Mean size"),
+            ("dev_h2d_small_pct", "Transfers below 2 KB"),
+        ]), ("Device to Host", [
+            ("dev_d2h_transfers", "Number of transfers"),
+            ("dev_d2h_volume", "Volume"),
+            ("dev_d2h_mean_size", "Mean size"),
+            ("dev_d2h_small_pct", "Transfers below 2 KB"),
+        ]), ("Device to Device", [
+            ("dev_d2d_transfers", "Number of transfers"),
+            ("dev_d2d_volume", "Volume"),
+            ("dev_d2d_mean_size", "Mean size"),
+            ("dev_d2d_small_pct", "Transfers below 2 KB"),
+        ])],
+    }),
+    # The time of the communication. Its operations (memcpy, memset, NCCL) are
     # Device communication operations (memcpy, memset, NCCL kernels).
     ("device_comm", {
         "table_label": "Device communication outside compute kernels",
@@ -1306,18 +1316,6 @@ COMPLEMENTARY_CARDS = OrderedDict([
             ("dev_transfer_gpu_pct", "GPU time (GPUs \u00d7 elapsed time)"),
             ("dev_transfer_busy_pct", "GPU busy time"),
             ("dev_transfer_kernel_pct", "Compute kernel time"),
-        ])],
-        # Extrae: the transfers between the Host and the GPUs.
-        "extrae_groups": [("Host to Device", [
-            ("dev_h2d_transfers", "Host-to-Device Transfers"),
-            ("dev_h2d_volume", "Host-to-Device Volume"),
-            ("dev_h2d_mean_size", "Mean Host-to-Device Transfer Size"),
-            ("dev_h2d_small_pct", "Host-to-Device Transfers below 2 KB (%)"),
-        ]), ("Device to Host", [
-            ("dev_d2h_transfers", "Device-to-Host Transfers"),
-            ("dev_d2h_volume", "Device-to-Host Volume"),
-            ("dev_d2h_mean_size", "Mean Device-to-Host Transfer Size"),
-            ("dev_d2h_small_pct", "Device-to-Host Transfers below 2 KB (%)"),
         ])],
         # Two or more executions.
         "extrae_ratio_rows": [
@@ -1364,7 +1362,7 @@ COMPLEMENTARY_CARDS = OrderedDict([
         "table_label": "Host time outside MPI (%)",
         "groups": [(None, [
             ("offload_useful",
-             "Useful Host computation = Device Offload Efficiency"),
+             "Useful Host computation = Offloading Efficiency"),
         ]), ("Host in GPU calls", [
             ("offload_sync_busy", "Synchronization, while the Device works"),
             ("offload_sync_idle", "Synchronization, while the Device is idle"),
@@ -1382,26 +1380,32 @@ COMPLEMENTARY_CARDS = OrderedDict([
         "table_label": "Host time (%)",
     }),
     # ---- GPU hardware counters (nsys2prv) ----
-    # Two tables each, one per basis. The work of the counters (ratios and
-    # scalability) and the estimate during the compute kernels only are in
-    # the CSV files, not in the view.
-    ("hwc_compute", {
-        "tables": [
-            ("Relative to kernel time", "kernel-time", [
-                ("dev_sm_issue_kernel_pct",
-                 "SM Issue Activity (% of cycles)"),
-                ("dev_tensor_kernel_pct",
-                 "Tensor Core Activity (% of cycles)"),
-            ]),
-            ("Relative to GPU Active", "gpu-active", [
-                ("dev_hwc_sm_utilization",
-                 "SM Issue Activity = SM Utilization (% of cycles)"),
-                ("dev_hwc_tensor_activity",
-                 "Tensor Core Activity (% of cycles)"),
-                ("dev_hwc_achieved_occupancy", "Achieved Occupancy"),
-                ("dev_hwc_gpc_clock", "GPC Clock (context)"),
-            ]),
-        ],
+    # The work of the counters in seconds, with the kernel time to compare.
+    ("hwc_work", {
+        "table_label": "Time at full use",
+        "groups": [(None, [
+            ("dev_kernel_time", "Kernel time (measured)"),
+        ]), ("Computational resources", [
+            ("dev_sm_issue_seconds", "SM Issue"),
+            ("dev_tensor_seconds", "Tensor Core"),
+        ]), ("Device memory", [
+            ("dev_dram_read_seconds", "DRAM Read"),
+            ("dev_dram_write_seconds", "DRAM Write"),
+        ])],
+    }),
+    # The values relative to the kernel time are in the counters plot, the
+    # SM Utilization in the SM tables and the GPC Clock below the plot. The
+    # work of the counters as ratios and scalability, and the estimate during
+    # the compute kernels only, are in the CSV files, not in the view.
+    ("hwc_active", {
+        "table_label": "Relative to GPU Active",
+        "groups": [("Computational resources", [
+            ("dev_hwc_tensor_activity", "Tensor Core Activity (% of cycles)"),
+            ("dev_hwc_achieved_occupancy", "Achieved Occupancy"),
+        ]), ("Device memory", [
+            ("dev_hwc_dram_read", "DRAM Read Bandwidth (% of peak)"),
+            ("dev_hwc_dram_write", "DRAM Write Bandwidth (% of peak)"),
+        ])],
     }),
     # Next to the SM Utilization Efficiency table (_build_sm_context_html).
     ("sm_context", {
@@ -1432,22 +1436,6 @@ COMPLEMENTARY_CARDS = OrderedDict([
              "Utilization)"),
         ],
     }),
-    ("hwc_memory", {
-        "tables": [
-            ("Relative to kernel time", "kernel-time", [
-                ("dev_dram_read_kernel_pct",
-                 "DRAM Read Bandwidth (% of peak)"),
-                ("dev_dram_write_kernel_pct",
-                 "DRAM Write Bandwidth (% of peak)"),
-            ]),
-            ("Relative to GPU Active", "gpu-active", [
-                ("dev_hwc_dram_read",
-                 "DRAM Read Bandwidth (% of peak)"),
-                ("dev_hwc_dram_write",
-                 "DRAM Write Bandwidth (% of peak)"),
-            ]),
-        ],
-    }),
 ])
 
 
@@ -1465,7 +1453,8 @@ COMPLEMENTARY_PART_SECTION = {
 }
 
 GPU_ASSESSMENT_UNITS = {
-    key: ("s" if key == "dev_kernel_time" else "%")
+    key: ("s" if key == "dev_kernel_time"
+          or key in gpuassessment.DEVICE_WORK_SECONDS else "%")
     for key in (DEVICE_WORK_ORDER + KERNEL_PCT_ORDER + SM_GROUPS_ORDER
                 + HOST_CALLS_ORDER
                 + HOST_OFFLOAD_ORDER)
@@ -1482,6 +1471,8 @@ GPU_ASSESSMENT_UNITS.update({
     "dev_stream_max_concurrent": "",
     "dev_transfer_busy_pct": "%", "dev_h2d_transfers": "",
     "dev_transfer_gpu_pct": "%", "dev_transfer_kernel_pct": "%",
+    "dev_d2d_transfers": "", "dev_d2d_volume": "MB",
+    "dev_d2d_mean_size": "B", "dev_d2d_small_pct": "%",
     "dev_d2h_transfers": "", "dev_h2d_volume": "MB", "dev_d2h_volume": "MB",
     "dev_h2d_mean_size": "B", "dev_d2h_mean_size": "B",
     "dev_h2d_small_pct": "%", "dev_d2h_small_pct": "%",
@@ -3342,9 +3333,14 @@ def _build_grouped_indicator_card_html(groups, sources, trace_list,
                     unit = {"dev_kernel_time": "s", "dev_transfer_time": "s",
                             "dev_gpu_active_mean": "s",
                             "dev_idle_time": "s",
+                            "dev_sm_issue_seconds": "s",
+                            "dev_tensor_seconds": "s",
+                            "dev_dram_read_seconds": "s",
+                            "dev_dram_write_seconds": "s",
                             "dev_gpu_active_max": "s",
                             "dev_kernel_mean": "\u00b5s",
                             "dev_h2d_volume": "MB", "dev_d2h_volume": "MB",
+                            "dev_d2d_volume": "MB", "dev_d2d_mean_size": "B",
                             "dev_h2d_mean_size": "B",
                             "dev_d2h_mean_size": "B"}.get(metric_key)
                     if unit:
@@ -3537,7 +3533,7 @@ def _build_complementary_guidance_html(extrae=False):
                 causes it.
             </li>
             <li>
-                <strong>Device Offload Efficiency</strong>: the time of the
+                <strong>Offloading Efficiency</strong>: the time of the
                 Host in each group of GPU calls, with the call breakdown.
             </li>
             <li>
@@ -3575,7 +3571,7 @@ HOST_CALLS_BAR = OrderedDict([
 HOST_CALLS_BAR_LABEL_MIN = 8.0
 
 
-# Device Offload bar: the factor and the causes of the loss, with the colours
+# Offloading bar: the factor and the causes of the loss, with the colours
 # of the Host bar of Device Orchestration Efficiency (the synchronization
 # while the Device works, light). (key, legend name, colour, text colour).
 HOST_OFFLOAD_BAR = [
@@ -3595,7 +3591,7 @@ HOST_OFFLOAD_BAR = [
 
 def _build_host_offload_bar_html(factors, trace_list, trace_labels):
     """Stacked horizontal bar of the Host time outside MPI, one per
-    execution (100%): the useful computation, which is Device Offload
+    execution (100%): the useful computation, which is Offloading
     Efficiency, and the causes of the loss. Returns "" without the split."""
 
     rows = []
@@ -3641,7 +3637,7 @@ def _build_host_offload_bar_html(factors, trace_list, trace_labels):
     return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
             "0 0'>Where does the Host time outside MPI go?</p>"
             "<p class='trace-header-note'><strong>Blue</strong>: useful Host "
-            "computation; it is Device Offload Efficiency. The other parts "
+            "computation; it is Offloading Efficiency. The other parts "
             "are its loss. <strong>Light green</strong>: the Host waits while "
             "the Device works, as expected when it has nothing else to do. "
             "<strong>Dark green</strong>: the Host is in a synchronization "
@@ -3662,7 +3658,7 @@ def _build_host_calls_plot_html(breakdown, trace_list, trace_labels):
     """GPU calls with the most Host time, three panels that share the rows as
     in the kernel plot: % of the Host time outside MPI, calls per process
     and mean duration (log axis), one mark per execution. The MPI calls are
-    not part of Device Offload Efficiency and are left out. Returns ""
+    not part of Offloading Efficiency and are left out. Returns ""
     without calls."""
 
     def largest(row):
@@ -3823,73 +3819,6 @@ def _build_host_calls_bar_html(factors, trace_list, trace_labels):
     return ("<div class='cm-host-bar' role='img' aria-label='Host Time "
             "Decomposition per execution (values in the table below)'>"
             + _io_plot_html(fig) + "</div>")
-
-
-# Kernel time by duration of the kernel executions (Extrae GPU traces): one
-# hue from light (short kernels) to dark (long kernels), since the ranges are
-# ordered. (factor key, legend name, colour, text colour).
-KERNEL_DURATION_BAR = [
-    ("dev_kernel_time_lt10us", "Below 10 \u00b5s", "#9ecae1", "#1a1a1a"),
-    ("dev_kernel_time_10_100us", "10\u2013100 \u00b5s", "#4a98c9",
-     "#ffffff"),
-    ("dev_kernel_time_100us_1ms", "100 \u00b5s\u20131 ms", "#1f6cb0",
-     "#ffffff"),
-    ("dev_kernel_time_ge1ms", "1 ms or more", "#0b3d78", "#ffffff"),
-]
-
-
-def _build_kernel_duration_bar_html(factors, trace_list, trace_labels):
-    """Stacked horizontal bar of the kernel time by duration of the kernel
-    executions (Extrae GPU traces): one bar per execution, one segment per
-    range (they add up to 100%). Returns "" when no execution has it."""
-
-    rows = []
-    for trace, label in zip(trace_list, trace_labels):
-        values = {}
-        for key, _name, _colour, _text in KERNEL_DURATION_BAR:
-            value = _clean_value(_read_metric(factors, key, trace))
-            if value is not None:
-                values[key] = value
-        if values:
-            rows.append((label, values))
-    if not rows:
-        return ""
-
-    labels = [label for label, _values in rows]
-    fig = go.Figure()
-    for key, name, colour, text_colour in KERNEL_DURATION_BAR:
-        shares = [values.get(key, 0.0) for _label, values in rows]
-        fig.add_trace(go.Bar(
-            y=labels, x=shares, orientation="h", name=name,
-            marker=dict(color=colour, line=dict(color="#ffffff", width=2)),
-            text=["{0:.1f}%".format(share)
-                  if share >= HOST_CALLS_BAR_LABEL_MIN else ""
-                  for share in shares],
-            textposition="inside", insidetextanchor="middle",
-            textfont=dict(color=text_colour, size=13),
-            hovertemplate=("<b>Kernels of " + html.escape(name)
-                           + "</b> %{y}<br>%{x:.2f}% of the kernel time"
-                           "<extra></extra>"),
-        ))
-    height = 110 + 44 * len(labels)
-    fig.update_layout(
-        height=height, autosize=True, barmode="stack", bargap=0.35,
-        margin=dict(l=20, r=20, t=45, b=35),
-        legend=dict(orientation="h", yanchor="bottom",
-                    y=1.0 + 25.0 / height, xanchor="left", x=0.0,
-                    traceorder="normal"),
-        uniformtext=dict(minsize=11, mode="hide"),
-        paper_bgcolor="white", plot_bgcolor="white",
-    )
-    fig.update_xaxes(range=[0, 100], ticksuffix="%", showgrid=True,
-                     gridcolor="#e3e8ee", zeroline=False)
-    fig.update_yaxes(autorange="reversed", automargin=True,
-                     categoryorder="array", categoryarray=labels)
-    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 0 0'>Kernel time by duration of the kernel "
-            "executions (% of the kernel time)</p>"
-            "<div class='cm-host-bar' role='img' aria-label='Kernel time by "
-            "duration of the kernel executions per execution (values in "
-            "gpu_usage_metrics.csv)'>" + _io_plot_html(fig) + "</div>")
 
 
 # GPU Activity During Host MPI: time of the processes in each combination of
@@ -4732,18 +4661,29 @@ TRANSFER_LARGE_COLOUR = "#257de0"
 TRANSFER_VOLUME_COLOUR = "#7fb3e0"
 
 
+TRANSFERS_NOTE = (
+    "<p class='trace-header-note'>The memory copies of the GPUs, added over "
+    "all of them. Many small transfers spend more time in the fixed cost of "
+    "each copy than in moving data. The communication kernels (NCCL) and "
+    "memset are not copies: their time is in Communication operations.</p>")
+
+
 def _build_transfers_plot_html(factors, trace_list, trace_labels):
-    """Transfers between the Host and the GPUs (Extrae GPU traces): number
+    """Transfers between the Host and the GPUs, and between GPUs: number
     of transfers of each direction and execution, split into below 2 KB and
     2 KB or more, and their volume (MB), in two panels. Returns "" without
     transfers."""
 
     rows = []
-    for trace, label in zip(trace_list, trace_labels):
-        for direction, name in (("h2d", "Host\u2192GPU"),
-                                ("d2h", "GPU\u2192Host")):
-            count = _clean_value(_read_metric(
-                factors, "dev_{}_transfers".format(direction), trace))
+    for direction, name in (("h2d", "Host\u2192GPU"),
+                            ("d2h", "GPU\u2192Host"),
+                            ("d2d", "GPU\u2192GPU")):
+        counts = [_clean_value(_read_metric(
+            factors, "dev_{}_transfers".format(direction), trace))
+            for trace in trace_list]
+        if not any(counts):
+            continue
+        for trace, label, count in zip(trace_list, trace_labels, counts):
             if count is None:
                 continue
             small = _clean_value(_read_metric(
@@ -4801,9 +4741,7 @@ def _build_transfers_plot_html(factors, trace_list, trace_labels):
                      rangemode="tozero")
     fig.update_yaxes(autorange="reversed", automargin=True,
                      categoryorder="array", categoryarray=labels)
-    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
-            "0 0'>Transfers between the Host and the GPUs</p>"
-            "<div class='cm-transfers-plot' role='img' aria-label='Number of "
+    return ("<div class='cm-transfers-plot' role='img' aria-label='Number of "
             "transfers below 2 KB and of 2 KB or more and volume of each "
             "direction per execution (values in the table below)'>"
             + _io_plot_html(fig) + "</div>")
@@ -5478,8 +5416,10 @@ def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
 # breakdown (the same operation keeps its colour in every execution); the
 # categorical colours of the Host Time Decomposition bar, then grey for the
 # operations that are not shown one by one.
-DEVICE_COMM_BAR_COLOURS = [(colour, text_colour) for _name, colour, text_colour
-                           in HOST_CALLS_BAR.values()]
+# Each colour once: two parts of the Host Time bar can share theirs.
+DEVICE_COMM_BAR_COLOURS = list(OrderedDict(
+    (colour, text_colour) for _name, colour, text_colour
+    in HOST_CALLS_BAR.values()).items())
 DEVICE_COMM_BAR_OTHER = ("Other operations", "#8a96a3", "#ffffff")
 # Smallest share (% of the GPU time, in some execution) with its own segment.
 DEVICE_COMM_BAR_MIN = 1.0
@@ -5946,6 +5886,23 @@ def _is_extrae_complementary(metrics_result):
             and not metrics_result.get("nsys2prv"))
 
 
+HWC_WORK_NOTE = (
+    "<p class='trace-header-note'>The work of each resource, as the seconds "
+    "it would take at 100% of its capacity, added over all the GPUs. Compare "
+    "its growth with the kernel time: similar growth points to more work; "
+    "when the kernel time grows more than all of them, the kernels use the "
+    "GPU less. The counters include the communication kernels and the "
+    "copies.</p>")
+
+
+HWC_ACTIVE_NOTE = (
+    "<p class='trace-header-note'>The average of each counter while the "
+    "compute engines of the GPU are active (GPU Active), the communication "
+    "kernels included. The plot above divides the same counters by the time "
+    "of the computation kernels. SM Utilization, also relative to GPU "
+    "Active, is in the next part.</p>")
+
+
 def _slide_figure(section, body):
     """Mark the first plot of body as the one of the assessment slides for a
     section of COMPLEMENTARY_SECTIONS (assessment_pptx.js); its title and
@@ -6037,17 +5994,12 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     multi = len(trace_list) > 1
     gpu_usage = metrics_result.get("gpu_usage_factors") or {}
 
-    # Kernel Time Distribution.
+    # Kernel Time Distribution without the table of the kernels: only the
+    # total. The launches, the concurrency and the time by duration of all
+    # the kernels are in gpu_usage_metrics.csv.
     spec = COMPLEMENTARY_CARDS["characterization"]
-    cards["characterization"] = card(
-        "characterization",
-        spec["extrae_groups"] if profile else spec["groups"],
-        spec["table_label"])
-    if profile and cards["characterization"]:
-        cards["characterization"] = (
-            _build_kernel_duration_bar_html(gpu_usage, trace_list,
-                                            trace_labels)
-            + cards["characterization"])
+    cards["characterization"] = "" if cards.get("kernel_config") else card(
+        "characterization", spec["groups"], spec["table_label"])
 
     # Computation: the kernels whose time grows (two or more executions).
     kernel_scaling = ""
@@ -6076,18 +6028,23 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         trace_list, trace_labels, printable=printable)
     for name in ("gpu_time", "device_comm"):
         cards[name] = _slide_figure("device_comm", cards[name])
+    # A direction without any transfer is left out.
+    spec = COMPLEMENTARY_CARDS["transfers"]
+    groups = [(label, rows) for label, rows in spec["groups"] if any(
+        _clean_value(_read_metric(gpu_usage, rows[0][0], trace))
+        for trace in trace_list)]
+    cards["transfers"] = card(
+        "transfers", groups, spec["table_label"]) if groups else ""
+    if cards["transfers"]:
+        cards["transfers"] = (
+            TRANSFERS_NOTE + _build_transfers_plot_html(
+                gpu_usage, trace_list, trace_labels) + cards["transfers"])
     spec = COMPLEMENTARY_CARDS["device_comm"]
     groups = list(spec["groups"])
-    if extrae:
-        groups += spec["extrae_groups"]
-        if multi:
-            groups.append(("Change with the executions",
-                           spec["extrae_ratio_rows"]))
-    transfers = card("transfers", groups, spec["table_label"])
-    if transfers and extrae:
-        transfers = _build_transfers_plot_html(
-            gpu_usage, trace_list, trace_labels) + transfers
-    cards["transfers"] = transfers
+    if extrae and multi:
+        groups.append(("Change with the executions",
+                       spec["extrae_ratio_rows"]))
+    cards["comm_weight"] = card("comm-weight", groups, spec["table_label"])
 
     # Device Orchestration Efficiency: the idle time of the GPUs.
     spec = COMPLEMENTARY_CARDS["idle"]
@@ -6109,14 +6066,23 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     cards["streams"] = card(
         "streams", spec["groups"], spec["table_label"]) if profile else ""
 
+    # Computation: the work of the kernels, in seconds (GPU counters).
+    spec = COMPLEMENTARY_CARDS["hwc_work"]
+    work = metrics_result.get("device_work_factors") or {}
+    cards["hwc_work"] = card(
+        "hwc-work", spec["groups"], spec["table_label"]) if any(
+            _clean_value(_read_metric(work, key, trace)) is not None
+            for key in gpuassessment.DEVICE_WORK_SECONDS
+            for trace in trace_list) else ""
+    if cards["hwc_work"]:
+        cards["hwc_work"] = HWC_WORK_NOTE + cards["hwc_work"]
+
     # Computation: use of the GPU units (GPU counters).
-    for name in ("hwc_compute", "hwc_memory"):
-        tables = [] if extrae else [
-            card(name.replace("_", "-") + "-" + export, [(None, rows)], label)
-            for label, export, rows in COMPLEMENTARY_CARDS[name]["tables"]]
-        tables = [table for table in tables if table]
-        cards[name] = ("<div class='cm-counter-tables'>" + "".join(tables)
-                       + "</div>") if tables else ""
+    spec = COMPLEMENTARY_CARDS["hwc_active"]
+    cards["hwc_active"] = "" if extrae else card(
+        "hwc-active", spec["groups"], spec["table_label"])
+    if cards["hwc_active"]:
+        cards["hwc_active"] = HWC_ACTIVE_NOTE + cards["hwc_active"]
 
     # What the colours of the SM table do not cover: the communication
     # kernels and the whole GPU.
@@ -6204,7 +6170,7 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     if cards["host_calls"]:
         keys += HOST_CALLS_ORDER
         # The Host time bar repeats the Host bar of Device Orchestration
-        # Efficiency: only when there is no Device Offload bar.
+        # Efficiency: only when there is no Offloading bar.
         cards["host_calls"] = (
             ("" if cards["host_offload"] else _build_host_calls_bar_html(
                 metrics_result.get("host_calls_factors") or {},
@@ -6334,7 +6300,7 @@ _EVIDENCE_ORCHESTRATION = (
     "calls.")
 _EVIDENCE_SHORT_KERNELS = (
     "characterization",
-    "short kernels (Min\u2013Max, mean duration, kernel time by duration) "
+    "short kernels (Min\u2013Max, mean duration) "
     "with many launches: does the GPU get enough work per launch?")
 _EVIDENCE_KERNELS = (
     "characterization",
@@ -6383,7 +6349,7 @@ COMPLEMENTARY_EVIDENCE_EXTRAE = OrderedDict([
 
 COMPLEMENTARY_EVIDENCE_FACTORS = {
     "host_parallel_eff": "Host Parallel Efficiency",
-    "dev_offload_eff": "Device Offload Efficiency",
+    "dev_offload_eff": "Offloading Efficiency",
     "dev_load_balance": "Device Load Balance",
     "dev_orches_eff": "Device Orchestration Efficiency",
     "dev_comm_eff": "Device Communication Efficiency",
@@ -6528,7 +6494,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
 
     One section per question of the analyst, in the order of the analysis
     of the Heterogeneous Model (COMPLEMENTARY_SECTIONS): the kernels, then
-    the evidence of each Device factor and of the Device Offload Efficiency.
+    the evidence of each Device factor and of the Offloading Efficiency.
     """
 
     device_hwc_factors = metrics_result.get("device_hwc_factors") or {}
@@ -6667,16 +6633,6 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
             margin-bottom: 26px;
         }}
         /* The two tables of the counters, side by side when they fit. */
-        .device-hwc-analysis .cm-counter-tables {{
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0 20px;
-            align-items: flex-start;
-        }}
-        .device-hwc-analysis .cm-counter-tables > .metric-table-card {{
-            flex: 0 1 auto;
-            width: auto;
-        }}
         .device-hwc-analysis .cm-call-breakdown,
         .device-hwc-analysis .cm-part {{
             margin-top: 10px;
@@ -7196,6 +7152,12 @@ def _inner_model_name(trace_mode, trace_list):
 # Set by _set_scaling_context for each report.
 _SCALING_CONTEXT = {"notes": {}, "dimmed": frozenset(), "workload": {}}
 
+# Why they are dimmed (tooltip and Metric Details).
+HOST_WORKLOAD_ASSUMED = (
+    "Host workload not given: the --workload ratio is used for the Host (use "
+    "--host-workload, or --device-workload instead of --workload, to change "
+    "it)")
+
 # Mark of the metrics computed with a user-defined workload ratio.
 WORKLOAD_MARK = "\u26a0"
 
@@ -7339,9 +7301,7 @@ def _set_scaling_context(metrics_result, raw_data, trace_list):
         if (scaling_info.domain_modes.get("host") == "workload"
                 and "host" not in scaling_info.domain_workload_options):
             dimmed.update(_HOST_SCALED_KEYS)
-            assumed = (". The Host workload was not given: the {} ratio is "
-                       "assumed for the Host.".format(
-                           scaling_info.workload_option))
+            assumed = ". " + HOST_WORKLOAD_ASSUMED + "."
             for key in _HOST_SCALED_KEYS:
                 for index in notes.get(key, {}):
                     if index != "0":
@@ -8404,7 +8364,7 @@ def _build_hybrid_metric_info(inner_model):
         ).format(inner_model, inner_model)
         metric_info["omp_parallel_eff"]["action"] = (
             "Continue the diagnosis in the Heterogeneous Model view. Compare "
-            "Host Global Efficiency, Device Offload Efficiency, and Device "
+            "Host Global Efficiency, Offloading Efficiency, and Device "
             "Global Efficiency to determine whether the dominant loss "
             "originates in the host-side accelerator execution path, "
             "device-side execution, or both."
@@ -10013,7 +9973,7 @@ def _build_printable_execution_domains_guidance_html():
             toward Host Parallel Efficiency and Host Computation Scalability.
             Host Parallel Efficiency distinguishes losses associated with
             host-side parallel execution from losses in supplying work to the
-            accelerator through Device Offload Efficiency.
+            accelerator through Offloading Efficiency.
         </p>
     </div>
     """
@@ -10765,7 +10725,7 @@ def _build_printable_scaling_section(
                 title="Host Parallel Efficiency",
                 description=(
                     "Compare Host Parallel Efficiency with MPI Parallel "
-                    "Efficiency and Device Offload Efficiency across "
+                    "Efficiency and Offloading Efficiency across "
                     "the analyzed configurations."
                 ),
                 x_axis_title=trace_column_description,
@@ -11214,8 +11174,9 @@ def _build_efficiency_table_html( metric_keys, metric_info, metric_sources,
                         dimmed_class=(
                             " metric-value-assumed" if dimmed else ""),
                         dimmed_title=(
-                            " title='Host workload assumed equal to the "
-                            "application workload'" if dimmed else ""),
+                            " title='{}'".format(html.escape(
+                                HOST_WORKLOAD_ASSUMED, quote=True))
+                            if dimmed else ""),
                         scaling_note_attr=scaling_note_attr,
                     )
                 )
@@ -11508,7 +11469,7 @@ def _build_execution_domains_guidance_html():
             toward Host Parallel Efficiency and Host Computation Scalability.
             Host Parallel Efficiency distinguishes losses associated with 
             host-side parallel execution from losses in supplying work to the accelerator
-            through Device Offload Efficiency.
+            through Offloading Efficiency.
         </p>
     """ + _build_metric_interaction_hint_html() + """
     </details>
@@ -18425,7 +18386,7 @@ def build_basicanalysis_interactive_report_html(metrics_result,
                         title="Host Parallel Efficiency",
                         description=(
                             "Compare Host Parallel Efficiency with MPI Parallel "
-                            "Efficiency and Device Offload Efficiency across "
+                            "Efficiency and Offloading Efficiency across "
                             "the analyzed configurations."
                         ),
                         x_axis_title=trace_column_description,

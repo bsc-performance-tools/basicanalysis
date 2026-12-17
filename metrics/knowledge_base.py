@@ -15,6 +15,9 @@ import yaml
 
 
 DEFAULT_PATH = Path(__file__).with_name("definitions.yaml")
+
+# Metrics shown with another name than in definitions.yaml.
+DISPLAY_NAMES = {"Device Offload Efficiency": "Offloading Efficiency"}
 _REQUIRED_FIELDS = {
     "analysis_level",
     "metric_type",
@@ -44,7 +47,10 @@ class MetricKnowledgeBase:
             )
 
         with self.path.open("r", encoding="utf-8") as handle:
-            document = yaml.safe_load(handle)
+            content = handle.read()
+        for name, shown in DISPLAY_NAMES.items():
+            content = content.replace(name, shown)
+        document = yaml.safe_load(content)
 
         if not isinstance(document, dict):
             raise MetricKnowledgeError("Knowledge-base root must be a mapping.")

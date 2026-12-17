@@ -54,6 +54,10 @@ FIXED_EVENTS = OrderedDict([
         63000001, ('CUDA memcpy kernel',),
         r'^(cuda|hip)\s+(memcpy|memory\s+(copy|operation))',
         'memory copies and memset on the streams')),
+    ('memcpy_size', EventSpec(
+        63000002, ('Memcopy size',),
+        r'^((cuda|hip)\s+)?(memcpy|memcopy|memory\s+copy)\s+size',
+        'bytes of each memory copy, in the record of its start')),
     ('nccl', EventSpec(
         63000007, ('NCCL kernel',),
         r'^(nccl|rccl)\s+kernel',

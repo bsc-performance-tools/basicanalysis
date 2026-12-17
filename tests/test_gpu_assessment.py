@@ -240,6 +240,20 @@ class SmIssueWorkTest(unittest.TestCase):
         self.assertAlmostEqual(factors['dev_sm_issue_work_scale']['b1'], 100.0)
 
 
+class DeviceWorkSecondsTest(unittest.TestCase):
+
+    def test_work_in_seconds(self):
+        # Kernel time 2 s; DRAM read at 50% of the peak: 1 s at peak rate.
+        raw = _raw({'b1': {'count_devices': 1, 'useful_device': 2.0e6,
+                           'hwc_dram_read_unweighted_int': 50 * 2.0e9}})
+        factors = create_device_work_factors(raw, ['b1'],
+                                             FakeScaling('strong'))
+        self.assertAlmostEqual(factors['dev_dram_read_seconds']['b1'], 1.0)
+        self.assertEqual(factors['dev_tensor_seconds']['b1'], 'Non-Avail')
+        self.assertEqual(
+            gpuassessment.format_value('dev_dram_read_seconds', 1.0), '1.000')
+
+
 class KernelPercentTest(unittest.TestCase):
     """Counter integral (% x ns, all devices) / kernel time (us, all
     devices): the average of the counter during the kernels."""
@@ -459,6 +473,7 @@ class LabelsFollowDefinitionsTest(unittest.TestCase):
 
     def test_labels_are_definition_names(self):
         import yaml
+        from metrics.knowledge_base import DISPLAY_NAMES
         path = os.path.join(os.path.dirname(os.path.dirname(
             os.path.abspath(__file__))), 'metrics', 'definitions.yaml')
         with open(path) as handle:
@@ -471,8 +486,12 @@ class LabelsFollowDefinitionsTest(unittest.TestCase):
                 gpuassessment.mod_host_offload_doc)
         for doc in docs:
             for key, label in doc.items():
-                expected = metrics[key]['name']
-                if key == 'dev_kernel_time':
+                name = metrics[key]['name']
+                for old, shown in DISPLAY_NAMES.items():
+                    name = name.replace(old, shown)
+                expected = name
+                if (key == 'dev_kernel_time'
+                        or key in gpuassessment.DEVICE_WORK_SECONDS):
                     expected += ' (s)'
                 self.assertEqual(label, expected, key)
 

@@ -3044,6 +3044,101 @@ metrics:
     sources:
       - basicanalysis_gpu_assessment
 
+  dev_d2d_transfers:
+    name: Device-to-Device Transfers
+    short_name: D2D transfers
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Number of Device-to-Device memory transfers of the execution, added over the GPU streams.
+    formula:
+      text: Device-to-Device transfers = number of copies between two GPUs or inside one recorded in the trace
+    interpretation:
+      reading: >-
+        Compare it with the number of iterations or kernel launches: many transfers per iteration point to data moving back and forth.
+      low: >-
+        Few transfers.
+      high: >-
+        Many transfers; check their size.
+    next_steps:
+      - Read it with the Mean Device-to-Device Transfer Size.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2d_volume:
+    name: Device-to-Device Volume
+    short_name: D2D volume
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Data moved between two GPUs or inside one, in megabytes.
+    formula:
+      text: Device-to-Device volume = sum of the sizes of the Device-to-Device transfers
+    interpretation:
+      reading: >-
+        The amount of data the execution moves in this direction.
+      low: >-
+        Little data moved.
+      high: >-
+        Much data moved; check whether it must cross the link between the GPUs.
+    next_steps:
+      - Compare the volume between executions with the Workload Ratio.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2d_mean_size:
+    name: Mean Device-to-Device Transfer Size
+    short_name: D2D mean size
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean size of the Device-to-Device transfers, in bytes.
+    formula:
+      text: Mean size = Device-to-Device volume / Device-to-Device transfers
+    interpretation:
+      reading: >-
+        Small transfers (a few KB or less) are dominated by their fixed cost and use the link poorly.
+      low: >-
+        Many small transfers: consider grouping them.
+      high: >-
+        Large transfers.
+    next_steps:
+      - Group small transfers or avoid the copy.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2d_small_pct:
+    name: Device-to-Device Transfers below 2 KB
+    short_name: D2D small transfers
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Device-to-Device transfers smaller than 2 KB (2048 bytes), by number of transfers.
+    formula:
+      text: Small transfers = (Device-to-Device transfers - those of 2 KB or more) / Device-to-Device transfers x 100
+    interpretation:
+      reading: >-
+        The time of a small transfer is mostly its fixed cost (call and latency), not its size: many small transfers use the link poorly even when the volume is low. Read it with the Transfer Time Outside Kernels (% of GPU Busy) to see whether they matter.
+      low: >-
+        Most transfers are 2 KB or more.
+      high: >-
+        Most transfers are small.
+    next_steps:
+      - If the transfer time is significant, group the small transfers or avoid the copy.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
   dev_processes_per_gpu:
     name: Processes per GPU
     short_name: Processes per GPU
@@ -3541,6 +3636,150 @@ metrics:
       - Inspect DRAM Write Bandwidth alongside kernel and transfer events.
       - Investigate kernel implementations, intermediate data storage, access patterns
         and cache behavior.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_sm_issue_seconds:
+    name: SM Issue Time at Full Use
+    short_name: SM issue time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Time that the SM instruction-issue activity of the execution takes with
+      every SM issuing in every cycle, added over the GPUs. It is an amount of work
+      expressed in seconds, not a measured duration.
+    formula:
+      text: SM issue time = I_c / 100
+      latex: \frac{I_c}{100}
+      variables:
+        I_c: >-
+          Integral of the counter (%) over the analyzed interval, in seconds,
+          summed across devices.
+    interpretation:
+      reading: >-
+        Compare its growth with the growth of the kernel time. Divided by the
+        kernel time, it is the counter relative to the kernel time. The counter
+        covers the whole GPU, so communication kernels and copies are included.
+        Comparable only between GPUs of the same model.
+      low: >-
+        Much lower than the kernel time: this resource is far from its limit
+        during the kernels.
+      high: >-
+        Close to the kernel time: the kernels use this resource near its limit.
+    next_steps:
+      - "Compare with SM Coverage and SM Issue Efficiency."
+      - Check the GPC Clock and the GPU models for comparability.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_tensor_seconds:
+    name: Tensor Core Time at Full Use
+    short_name: Tensor time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Time that the Tensor Core activity of the execution takes with
+      the Tensor Cores active in every cycle, added over the GPUs. It is an amount of work
+      expressed in seconds, not a measured duration.
+    formula:
+      text: Tensor time = I_c / 100
+      latex: \frac{I_c}{100}
+      variables:
+        I_c: >-
+          Integral of the counter (%) over the analyzed interval, in seconds,
+          summed across devices.
+    interpretation:
+      reading: >-
+        Compare its growth with the growth of the kernel time. Divided by the
+        kernel time, it is the counter relative to the kernel time. The counter
+        covers the whole GPU, so communication kernels and copies are included.
+        Comparable only between GPUs of the same model.
+      low: >-
+        Much lower than the kernel time: this resource is far from its limit
+        during the kernels.
+      high: >-
+        Close to the kernel time: the kernels use this resource near its limit.
+    next_steps:
+      - "Check which kernels use the Tensor Cores and how their launches change."
+      - Check the GPC Clock and the GPU models for comparability.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_dram_read_seconds:
+    name: DRAM Read Time at Peak Rate
+    short_name: DRAM read time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Time that the device-memory read volume of the execution takes with
+      the peak sustained read rate, added over the GPUs. It is an amount of work
+      expressed in seconds, not a measured duration.
+    formula:
+      text: DRAM read time = I_c / 100
+      latex: \frac{I_c}{100}
+      variables:
+        I_c: >-
+          Integral of the counter (%) over the analyzed interval, in seconds,
+          summed across devices.
+    interpretation:
+      reading: >-
+        Compare its growth with the growth of the kernel time. Divided by the
+        kernel time, it is the counter relative to the kernel time. The counter
+        covers the whole GPU, so communication kernels and copies are included.
+        Comparable only between GPUs of the same model.
+      low: >-
+        Much lower than the kernel time: this resource is far from its limit
+        during the kernels.
+      high: >-
+        Close to the kernel time: the kernels use this resource near its limit.
+    next_steps:
+      - "Compare with DRAM Read Bandwidth relative to Kernel Time: near 100%, the memory limits the kernels."
+      - Check the GPC Clock and the GPU models for comparability.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_dram_write_seconds:
+    name: DRAM Write Time at Peak Rate
+    short_name: DRAM write time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Time that the device-memory write volume of the execution takes with
+      the peak sustained write rate, added over the GPUs. It is an amount of work
+      expressed in seconds, not a measured duration.
+    formula:
+      text: DRAM write time = I_c / 100
+      latex: \frac{I_c}{100}
+      variables:
+        I_c: >-
+          Integral of the counter (%) over the analyzed interval, in seconds,
+          summed across devices.
+    interpretation:
+      reading: >-
+        Compare its growth with the growth of the kernel time. Divided by the
+        kernel time, it is the counter relative to the kernel time. The counter
+        covers the whole GPU, so communication kernels and copies are included.
+        Comparable only between GPUs of the same model.
+      low: >-
+        Much lower than the kernel time: this resource is far from its limit
+        during the kernels.
+      high: >-
+        Close to the kernel time: the kernels use this resource near its limit.
+    next_steps:
+      - "Compare with DRAM Write Bandwidth relative to Kernel Time: near 100%, the memory limits the kernels."
+      - Check the GPC Clock and the GPU models for comparability.
     children: []
     sources:
       - basicanalysis_gpu_assessment

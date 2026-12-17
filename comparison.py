@@ -128,13 +128,13 @@ NSYS2PRV_COMPARISON_NOTES = (
     "difference in Device Parallel Efficiency can be large.",
     "Time in CUDA calls: the Host time of the same calls (kernel launches, "
     "copies, synchronization) can also differ between the tools. With many "
-    "short kernels this changes Device Offload Efficiency.",
+    "short kernels this changes Offloading Efficiency.",
     "Number of GPUs: nsys2prv traces have no node information. When the GPU "
     "metrics rows show that the node is missing, each process is assumed to "
     "use its own GPUs. Check that the number of GPUs is the expected one.",
     "Host metrics: nsys2prv traces have no MPI information. Their Host "
     "useful time is the elapsed time outside CUDA calls, so the time in MPI "
-    "counts as useful. Host Parallel Efficiency and Device Offload "
+    "counts as useful. Host Parallel Efficiency and Offloading "
     "Efficiency are therefore not directly comparable with those of the "
     "Extrae traces.",
 )
@@ -405,7 +405,7 @@ def build_comparison_cells(trace_list, trace_mode, mod_factors,
             rows.append((label.format(runtime), cells))
 
     if has_gpu:
-        rows.append(row('-- Device Offload efficiency', {
+        rows.append(row('-- Offloading efficiency', {
             'gpu': (host_factors, 'dev_offload_eff'),
             'host_gpu': (host_factors, 'dev_offload_eff'),
         }))

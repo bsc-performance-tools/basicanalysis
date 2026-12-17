@@ -539,7 +539,7 @@ values mean, instead of giving an efficiency verdict. The printable report
 has the same sections without the selectors: it shows both normalizations
 and the ratios.
 
-The Metric Details of Host Parallel Efficiency, Device Offload Efficiency,
+The Metric Details of Host Parallel Efficiency, Offloading Efficiency,
 Device Load Balance, Device Orchestration Efficiency, Device Communication
 Efficiency and Device Computation Scalability, opened from the
 Heterogeneous Model, end with **Complementary evidence**: the sections of
@@ -747,9 +747,9 @@ as shown :numref:`fig-report-metrics-details`.
 .. figure:: images/report-metrics-details.png
    :align: center
    :width: 95%
-   :alt: Metric Details view for Device Offload Efficiency
+   :alt: Metric Details view for Offloading Efficiency
 
-   Metric Details view for Device Offload Efficiency. The dialog provides the
+   Metric Details view for Offloading Efficiency. The dialog provides the
    metric definition, interpretation of the selected value, and recommended
    next diagnostic steps.
 

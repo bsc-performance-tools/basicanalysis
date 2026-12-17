@@ -210,8 +210,14 @@ different assumptions. The definitions are described in :doc:`06_metrics`.
        communication; it appears as idle device time
      - Counted as a memory operation (communication)
    * - ``memset`` on the host
-     - Time in the call: Device Offload loss
-     - Time in the call: Device Offload loss
+     - Time in the call: Offloading loss
+     - Time in the call: Offloading loss
+   * - Number and size of the memory copies
+     - From the communications between the Host and the GPU streams. Some
+       calls may be missing: in one application, ``cudaMemcpy2DAsync`` was
+       not recorded
+     - From the ``Memcopy size`` event (``63000002``), with the copies
+       between GPUs
    * - Useful Host time
      - *Running* state of the host threads
      - Elapsed time minus the time in CUDA calls
@@ -231,7 +237,7 @@ different assumptions. The definitions are described in :doc:`06_metrics`.
 * **Useful Host time.** Without state records, the useful Host time is the
   elapsed time minus the time inside CUDA runtime and driver calls. It
   includes any Host time outside those calls, such as interpreter, waiting,
-  or I/O time in Python applications. Device Offload Efficiency is therefore
+  or I/O time in Python applications. Offloading Efficiency is therefore
   an upper bound of the efficiency that would be obtained with state records.
 * **One Host unit per process.** Each process with GPU streams is analyzed
   through the thread with the most time inside CUDA calls; the helper threads
@@ -458,7 +464,7 @@ analyzed separately (Extrae traces of GPU applications without MPI can be
 compared with *nsys2prv* traces).
 
 *nsys2prv* traces have no MPI information: their Host Parallel Efficiency and
-Device Offload Efficiency count the time in MPI as useful and are not directly
+Offloading Efficiency count the time in MPI as useful and are not directly
 comparable with those of Extrae traces. The Device metrics have the same
 definitions in both tools, except that ``memset`` on the GPU is not recorded in
 Extrae traces. Differences between the two tools also
@@ -477,7 +483,7 @@ interpreting a difference in the Device metrics.
 The time of the CUDA calls on the Host differs too. In the same SIESTA traces, a
 kernel launch took about 12 microseconds in Extrae and 3.2 to 3.6 microseconds
 in *nsys2prv*, and the Host time in CUDA calls was about 3 times larger in
-Extrae. Device Offload Efficiency was 64% to 77% in Extrae and 91% to 94% in
+Extrae. Offloading Efficiency was 64% to 77% in Extrae and 91% to 94% in
 *nsys2prv*. Part of this difference comes from the time in MPI, which is
 excluded in Extrae traces and counts as useful in *nsys2prv* traces. The rest
 comes from the longer CUDA calls. The two values should therefore not be

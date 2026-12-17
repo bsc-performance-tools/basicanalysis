@@ -1710,10 +1710,10 @@ and, when the required MPI-ideal simulation is available:
    MPI\_Ser\_Eff \cdot MPI\_Transfer\_Eff
 
 
-Device Offload Efficiency
-^^^^^^^^^^^^^^^^^^^^^^^^^
+Offloading Efficiency
+^^^^^^^^^^^^^^^^^^^^^
 
-**Device Offload Efficiency** characterizes the fraction of the time outside
+**Offloading Efficiency** characterizes the fraction of the time outside
 MPI that corresponds to useful Host computation.
 
 Let :math:`UsefulHost` denote the accumulated useful Host-computation time and
@@ -1730,14 +1730,14 @@ BasicAnalysis computes:
       OutsideMPI
    }
 
-A low Device Offload Efficiency indicates that a significant fraction of the
+A low Offloading Efficiency indicates that a significant fraction of the
 Host execution outside MPI does not correspond to useful Host computation.
 
 This time can include accelerator-runtime activity such as kernel launches,
 synchronization, memory-management operations, or other Host-side activity
 associated with supplying and coordinating work on the accelerator.
 
-Device Offload Efficiency does not measure the efficiency of GPU kernel
+Offloading Efficiency does not measure the efficiency of GPU kernel
 execution itself. Device-side behavior is characterized separately by the
 Device metrics of the Heterogeneous Model.
 
@@ -2249,7 +2249,7 @@ Runtime Model identifies the runtime contribution associated with
 parallel inefficiency, while the Host and Device metrics of the
 Heterogeneous Model localize where accelerator-related inefficiency manifests.
 
-Within the Host domain, Device Offload Efficiency helps distinguish useful
+Within the Host domain, Offloading Efficiency helps distinguish useful
 Host computation from Host-side accelerator interaction, while the Host
 Computation Scalability factors characterize changes in the computational
 behavior of useful Host work.
@@ -2379,7 +2379,7 @@ Model. The Application Efficiency of the Runtime Model combines the Host
 units and the devices in a single Load Balance and Global Efficiency, which
 differ from the Host and Device Global Efficiency and are easily read as a
 third, conflicting result; the Heterogeneous Model describes the same
-execution through Device Offload and Device Orchestration Efficiency. The Runtime
+execution through Offloading and Device Orchestration Efficiency. The Runtime
 Model values are still written to ``modelfactors.csv`` and to the static
 ``efficiency_matplot`` table.
 
@@ -2515,7 +2515,7 @@ With :math:`H` Host units, BasicAnalysis computes:
       H \cdot T
    }
 
-There is no MPI level, so Host Parallel Efficiency equals Device Offload
+There is no MPI level, so Host Parallel Efficiency equals Offloading
 Efficiency. Host Computation Scalability and Host Global Efficiency are
 computed from :math:`UsefulHost` as for Extrae traces. IPC, Instruction, and
 Frequency Scalability are not available, because *nsys2prv* traces contain no

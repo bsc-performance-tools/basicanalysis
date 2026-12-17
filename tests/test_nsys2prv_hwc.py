@@ -318,14 +318,13 @@ class HwcOutputTests(unittest.TestCase):
         html = _build_device_hwc_section(
             metrics_result, ['b1'], ['T1'], trace_header_note='')
         self.assertIn('SM Utilization', html)
-        self.assertIn('1905\u00a0MHz', html)
         self.assertIn('46.43%', html)
 
     def test_complementary_metrics_layout(self):
         """Numbered sections in the order of the analysis: GPU Execution
         Characterization, ..., Device Computation Scalability (the counters:
-        one plot, then their values relative to kernel time and to GPU
-        Active)."""
+        the work in seconds, one plot relative to the kernel time and one
+        table relative to GPU Active)."""
         from interactiveplots import (_build_device_hwc_section,
                                       _build_execution_domains_section)
         factors = {key: dict(values, b2=values['b1'])
@@ -351,13 +350,12 @@ class HwcOutputTests(unittest.TestCase):
         # the blocks after it.
         body = html[html.index('</details>'):]
         # The GPU counters are evidence of the Device Computation
-        # Scalability, the last section: plot, computational resources,
-        # device memory, SM utilization.
-        headings = ["<h3 class='gpu-assessment-heading'>Device Offload Efficiency<",
+        # Scalability, the last section: plot, values relative to GPU
+        # Active, SM utilization.
+        headings = ["<h3 class='gpu-assessment-heading'>Offloading Efficiency<",
                     "<h3 class='gpu-assessment-heading'>Device Computation Scalability<",
                     "<h4 class='cm-part-heading'>Computational resources or device memory?<",
-                    "<h4 class='cm-part-heading'>Computational resources: values",
-                    "<h4 class='cm-part-heading'>Device memory activity: values",
+                    "<h4 class='cm-part-heading'>Counters while the GPU is active<",
                     "<h4 class='cm-part-heading'>Computational resource utilization<"]
         positions = [body.index(text) for text in headings]
         self.assertEqual(positions, sorted(positions))
@@ -373,18 +371,18 @@ class HwcOutputTests(unittest.TestCase):
                       body.replace('\\u003c', '<').replace('\\u003e', '>')
                       .replace('\\u002f', '/'))
         self.assertNotIn('2.00\u00d7', html)
-        self.assertIn('75.20%', html)
+        self.assertIn('75.2%', html)
         self.assertNotIn('>GPU Hardware Counters<', html)
 
-        # Two tables each, relative to kernel time and to GPU Active,
-        # without the estimate during the compute kernels only.
-        use = body[body.index(headings[3]):body.index(headings[5])]
+        # One table, relative to GPU Active: the values relative to the
+        # kernel time are only in the plot.
+        use = body[body.index(headings[3]):body.index(headings[4])]
         rows = [use.index(key) for key in (
-            "'dev_tensor_kernel_pct'", "'dev_hwc_tensor_activity'",
-            "'dev_dram_read_kernel_pct'", "'dev_hwc_dram_read'")]
+            "'dev_hwc_tensor_activity'", "'dev_hwc_dram_read'")]
         self.assertEqual(rows, sorted(rows))
-        self.assertEqual(use.count('>Relative to kernel time<'), 2)
-        self.assertEqual(use.count('>Relative to GPU Active<'), 2)
+        self.assertNotIn("'dev_tensor_kernel_pct'", use)
+        self.assertNotIn("'dev_dram_read_kernel_pct'", use)
+        self.assertEqual(use.count('>Relative to GPU Active<'), 1)
         self.assertNotIn('estimate', use)
         self.assertNotIn('cm-switch', html)
         # The work of the counters is only in the CSV files.
@@ -396,7 +394,7 @@ class HwcOutputTests(unittest.TestCase):
 
         # The values open the Metric Details of this view.
         self.assertIn("selectMetricCell(this, 'device-hwc', "
-                      "'dev_dram_read_kernel_pct'", html)
+                      "'dev_hwc_dram_read'", html)
 
         # Evidence for the Metric Details of the factors (no box in the
         # view), with the anchors of the sections.
@@ -407,17 +405,17 @@ class HwcOutputTests(unittest.TestCase):
         self.assertEqual(
             [item['section'] for item in evidence['dev_comp_scale']],
             ['characterization', 'computation'])
-        # Device Offload Efficiency (Host domain): the Host time split.
+        # Offloading Efficiency (Host domain): the Host time split.
         self.assertEqual([item['section'] for item in evidence['dev_offload_eff']],
                          ['host_calls'])
         self.assertEqual(evidence['host_parallel_eff'][0]['title'],
-                         'Device Offload Efficiency')
+                         'Offloading Efficiency')
 
         # One trace: the same counters.
         single = _build_device_hwc_section(
             metrics_result, ['b1'], ['T1'], trace_header_note='')
         single_body = single[single.index('</details>'):]
-        self.assertIn("<h3 class='gpu-assessment-heading'>Device Offload Efficiency<", single_body)
+        self.assertIn("<h3 class='gpu-assessment-heading'>Offloading Efficiency<", single_body)
         single_evidence = json.loads(single_body.split(
             'window.complementaryEvidence = ')[1].split(';</script>')[0])
         self.assertEqual(
@@ -445,10 +443,10 @@ class HwcOutputTests(unittest.TestCase):
         }
         html = _build_printable_device_hwc_section(
             metrics_result, ['b1', 'b2'], ['T1', 'T2'], '', 5)
-        self.assertLess(html.index("Device memory activity: values"),
+        self.assertLess(html.index("Counters while the GPU is active<"),
                         html.index("<h4 class='cm-part-heading'>Computational resource utilization<"))
         self.assertNotIn('cm-switch', html)
-        self.assertIn("'dev_dram_read_kernel_pct'", html)
+        self.assertNotIn("'dev_dram_read_kernel_pct'", html)
         self.assertIn("'dev_hwc_dram_read'", html)
         self.assertNotIn("'dev_workload_ratio'", html)
         self.assertNotIn("'dev_dram_read_scale'", html)
@@ -562,9 +560,9 @@ class HwcOutputTests(unittest.TestCase):
         # (the titles are also listed in "How to read this view").
         body = html[html.index('</details>'):]
         self.assertIn("<h3 class='gpu-assessment-heading'>Kernel Time Distribution<", body)
-        self.assertIn("<h3 class='gpu-assessment-heading'>Device Offload Efficiency<", body)
+        self.assertIn("<h3 class='gpu-assessment-heading'>Offloading Efficiency<", body)
         self.assertNotIn('data-export-name="device-hwc"', html)
-        self.assertNotIn('Device memory activity<', body)
+        self.assertNotIn('Counters while the GPU is active<', body)
         self.assertNotIn('SM Issue Efficiency<', body)
         self.assertNotIn('device-hwc-patterns', html)
         self.assertNotIn('efficiency-scale-panel', html)
@@ -579,7 +577,7 @@ class HwcOutputTests(unittest.TestCase):
 
         # Indicator values open the Metric Details of the view.
         self.assertIn(
-            "selectMetricCell(this, 'device-hwc', 'dev_hwc_gpc_clock'", html)
+            "selectMetricCell(this, 'device-hwc', 'dev_hwc_dram_read'", html)
 
         info = json.loads(re.search(
             r'window\["metricInfo_device-hwc"\] = (\{.*?\});\n', html).group(1))

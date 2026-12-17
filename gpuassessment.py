@@ -105,6 +105,11 @@ host_calls_raw_data_doc = OrderedDict(
         'more'),
        ('transfer_d2h_large_count', 'Device-to-Host transfers of 2 KB or '
         'more'),
+       # nsys2prv traces.
+       ('transfer_d2d_count', 'Device-to-Device transfers (total)'),
+       ('transfer_d2d_bytes', 'Bytes of the Device-to-Device transfers'),
+       ('transfer_d2d_large_count', 'Device-to-Device transfers of 2 KB or '
+        'more'),
        ('kernel_streams_total', 'GPU streams with kernels (total over the '
         'processes)'),
        ('kernel_stream_processes', 'Processes with GPU streams with kernels'),
@@ -127,12 +132,12 @@ mod_host_calls_doc = OrderedDict([
     ('host_time_other', 'Host Time in Other CUDA Calls'),
 ])
 
-# Device Offload Efficiency: the Host time outside MPI, its base, split into
+# Offloading Efficiency: the Host time outside MPI, its base, split into
 # the useful computation (the factor) and the causes of the loss; the parts
 # add up to 100%. The synchronization is split by the state of the Device
 # when the Host activity during it is known (gpuidle).
 mod_host_offload_doc = OrderedDict([
-    ('offload_useful', 'Useful Host Computation (= Device Offload Efficiency)'),
+    ('offload_useful', 'Useful Host Computation (= Offloading Efficiency)'),
     ('offload_sync_busy', 'Synchronization Calls, Device Working'),
     ('offload_sync_idle', 'Synchronization Calls, Device Idle'),
     ('offload_sync', 'Synchronization Calls (Outside MPI)'),
@@ -196,6 +201,10 @@ mod_gpu_usage_doc = OrderedDict([
     ('dev_d2h_volume', 'Device-to-Host Volume (MB)'),
     ('dev_d2h_mean_size', 'Mean Device-to-Host Transfer Size (bytes)'),
     ('dev_d2h_small_pct', 'Device-to-Host Transfers below 2 KB (%)'),
+    ('dev_d2d_transfers', 'Device-to-Device Transfers'),
+    ('dev_d2d_volume', 'Device-to-Device Volume (MB)'),
+    ('dev_d2d_mean_size', 'Mean Device-to-Device Transfer Size (bytes)'),
+    ('dev_d2d_small_pct', 'Device-to-Device Transfers below 2 KB (%)'),
     # Work of each GPU (Extrae GPU traces).
     ('dev_processes_per_gpu', 'Processes per GPU'),
     ('dev_gpu_active_mean', 'Kernel-Active Time per GPU, Mean (s)'),
@@ -224,6 +233,10 @@ mod_device_work_doc = OrderedDict([
     ('dev_dram_read_scale', 'DRAM Read Volume Scalability'),
     ('dev_dram_write_scale', 'DRAM Write Volume Scalability'),
     ('dev_sm_issue_work_scale', 'SM Issue Activity Scalability'),
+    ('dev_sm_issue_seconds', 'SM Issue Time at Full Use (s)'),
+    ('dev_tensor_seconds', 'Tensor Core Time at Full Use (s)'),
+    ('dev_dram_read_seconds', 'DRAM Read Time at Peak Rate (s)'),
+    ('dev_dram_write_seconds', 'DRAM Write Time at Peak Rate (s)'),
 ])
 
 # Counter integral (raw data key) of each work scalability.
@@ -233,6 +246,18 @@ DEVICE_WORK_INTEGRALS = OrderedDict([
     ('dev_dram_write_scale', 'hwc_dram_write_unweighted_int'),
     ('dev_sm_issue_work_scale', 'hwc_sm_issue_int'),
 ])
+
+# The same integrals as a time: the seconds that the work of each counter
+# takes with the counter at 100%. The integrals are in % x ns and, as the
+# kernel time, added over the GPUs, so seconds = kernel time x the counter
+# relative to the kernel time.
+DEVICE_WORK_SECONDS = OrderedDict([
+    ('dev_sm_issue_seconds', 'hwc_sm_issue_int'),
+    ('dev_tensor_seconds', 'hwc_tensor_active_int'),
+    ('dev_dram_read_seconds', 'hwc_dram_read_unweighted_int'),
+    ('dev_dram_write_seconds', 'hwc_dram_write_unweighted_int'),
+])
+PCT_NS_PER_SECOND = 1.0e11
 
 # Work ratios for the report (I / I_ref, as the "scaled counts" of the POP
 # assessments): how many times the work of the reference each execution does,
@@ -444,6 +469,10 @@ def create_device_work_factors(raw_data, trace_list, scaling_info):
             continue
 
         factors['dev_kernel_time'][trace] = kernel_time / 1.0e6
+        for key, integral_key in DEVICE_WORK_SECONDS.items():
+            integral = _number(_raw(raw_data, integral_key, trace))
+            if integral is not None:
+                factors[key][trace] = integral / PCT_NS_PER_SECOND
         if not multi:
             continue
 
@@ -736,7 +765,7 @@ def create_host_calls_factors(raw_data, trace_list):
 
 
 def create_host_offload_factors(raw_data, trace_list, host_factors):
-    """Parts of the Host time outside MPI, the base of Device Offload
+    """Parts of the Host time outside MPI, the base of Offloading
     Efficiency: {metric key: {trace: %}}. The useful part is the factor
     itself (host_factors); the GPU calls come from the Host time split and
     the rest is time outside all the calls without useful computation (I/O,
@@ -791,7 +820,7 @@ def create_host_call_breakdown(raw_data, trace_list):
     largest share of the Host time (largest over the traces) first. pct is
     in % of the Host time (H x T), as the Host Time Decomposition, and
     outside_mpi_pct in % of the Host time outside MPI (None for the MPI
-    calls), as Device Offload Efficiency; count and
+    calls), as Offloading Efficiency; count and
     mean_us are None without the counts."""
     calls = OrderedDict()
     for trace in trace_list:
@@ -899,14 +928,16 @@ def create_gpu_usage_factors(raw_data, trace_list):
             factors['dev_stream_overlap'][trace] = 100.0 * overlap / active
             factors['dev_stream_max_concurrent'][trace] = _number(
                 _raw(raw_data, 'stream_max_concurrent', trace))
-        for direction in ('h2d', 'd2h'):
+        for direction in ('h2d', 'd2h', 'd2d'):
             count = _number(_raw(raw_data, 'transfer_{}_count'.format(
                 direction), trace))
             volume = _number(_raw(raw_data, 'transfer_{}_bytes'.format(
                 direction), trace))
-            if count is None or volume is None:
+            if count is None:
                 continue
             factors['dev_{}_transfers'.format(direction)][trace] = count
+            if volume is None:
+                continue
             factors['dev_{}_volume'.format(direction)][trace] = volume / 1.0e6
             if count:
                 factors['dev_{}_mean_size'.format(direction)][trace] = (
@@ -1694,16 +1725,18 @@ def format_value(key, value):
     number = _number(value)
     if number is None:
         return '{}'.format(value)
-    if key in ('dev_kernel_time', 'dev_transfer_time'):
+    if (key in ('dev_kernel_time', 'dev_transfer_time')
+            or key in DEVICE_WORK_SECONDS):
         return '{0:.3f}'.format(number)
     if key == 'dev_kernel_launches':
         return '{0:,.0f}'.format(number)
     if key in ('dev_kernel_mean', 'host_time_between_mpi'):
         return '{0:,.1f}'.format(number)
     if key in ('dev_h2d_transfers', 'dev_d2h_transfers',
-               'dev_h2d_mean_size', 'dev_d2h_mean_size'):
+               'dev_d2d_transfers', 'dev_h2d_mean_size',
+               'dev_d2h_mean_size', 'dev_d2d_mean_size'):
         return '{0:,.0f}'.format(number)
-    if key in ('dev_h2d_volume', 'dev_d2h_volume'):
+    if key in ('dev_h2d_volume', 'dev_d2h_volume', 'dev_d2d_volume'):
         return '{0:,.3f}'.format(number)
     if key == 'dev_launches_per_mpi':
         return '{0:,.2f}'.format(number)
@@ -1734,11 +1767,11 @@ OFFLOAD_MAX_EXCESS = 0.5
 TABLES = {
     'host_offload': {
         'doc': mod_host_offload_doc,
-        'title': (' Device Offload Efficiency: Host time outside MPI, useful '
+        'title': (' Offloading Efficiency: Host time outside MPI, useful '
                   'computation and\n causes of the loss (in %, adds up to '
                   '100%):'),
         'csv': 'device_offload_breakdown.csv',
-        'csv_title': 'Device Offload Breakdown',
+        'csv_title': 'Offloading Breakdown',
     },
     'gpu_usage': {
         'doc': mod_gpu_usage_doc,

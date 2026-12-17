@@ -638,7 +638,7 @@ Device metrics:
 
 * **Host_PE**: Host Parallel Efficiency
 * **MPI_PE**: MPI Parallel Efficiency
-* **Device_Offload**: Device Offload Efficiency
+* **Device_Offload**: Offloading Efficiency
 * **Host_GE**: Host Global Efficiency
 * **Host_CompScale**: Host Computation Scalability
 * **Device_GE**: Device Global Efficiency
@@ -688,7 +688,7 @@ MPI parallelization. When evaluating this contribution, time spent outside MPI,
 including Host activity associated with managing the accelerator, is considered
 computation from the MPI perspective.
 
-**Device Offload Efficiency** characterizes the remaining Host-side loss
+**Offloading Efficiency** characterizes the remaining Host-side loss
 associated with using the accelerator. This includes activity such as
 launching accelerator work, transferring data, and waiting for accelerator
 operations to complete.
@@ -1084,7 +1084,7 @@ defined for every MPI-based programming model:
      - —
      - OpenMP contribution
      - —
-   * - Device Offload Efficiency
+   * - Offloading Efficiency
      - —
      - —
      - Host metric
@@ -1100,7 +1100,7 @@ contribution and the contribution of the second level, when present:
 * MPI: Parallel Efficiency equals MPI Parallel Efficiency.
 * MPI+OpenMP: Parallel Efficiency = MPI Parallel Efficiency × OpenMP Parallel
   Efficiency.
-* MPI+GPU: Host Parallel Efficiency = MPI Parallel Efficiency × Device Offload
+* MPI+GPU: Host Parallel Efficiency = MPI Parallel Efficiency × Offloading
   Efficiency.
 
 The top-level metric is therefore comparable across programming models. When
@@ -1139,7 +1139,7 @@ compared:
   durations. The difference matters for applications with many kernels of a
   few microseconds (see :ref:`sec:limitations-comparison`).
 * **Time in CUDA calls**: the Host time of the same CUDA calls can also differ
-  between the tools, which changes Device Offload Efficiency.
+  between the tools, which changes Offloading Efficiency.
 * **Number of GPUs**: in Extrae traces, a GPU is identified by the node of the
   process and the device in the label of the stream. *nsys2prv* traces have no
   node information. When the trace has more GPU metrics rows than GPUs
@@ -1149,7 +1149,7 @@ compared:
   the GPU, with a warning.
 * **Host metrics**: the Host useful time of an *nsys2prv* trace is the elapsed
   time outside CUDA calls, so the time in MPI counts as useful, and Host
-  Parallel Efficiency equals Device Offload Efficiency. In an MPI+CUDA Extrae
+  Parallel Efficiency equals Offloading Efficiency. In an MPI+CUDA Extrae
   trace, the time in MPI is a loss described by MPI Parallel Efficiency.
 
 Reference execution and Speedup

@@ -25,6 +25,31 @@
 
 ### New Features
 
+- **Device Offload Efficiency** is now shown as **Offloading Efficiency** in
+  the report, the standard output, the CSV files and the User Guide. Its
+  value does not change. Scripts that read `talp_metrics.csv` by the name of
+  the row must use the new one.
+- Device Computation Scalability section of the Complementary Metrics
+  (*nsys2prv* traces with GPU metrics): new table **How much work do the
+  kernels do?**, with the work of the SM Issue, Tensor Core and DRAM counters
+  as the seconds it takes at 100% of each resource, next to the kernel time.
+  `device_work_metrics.csv` has the new rows. The table **Counters while the
+  GPU is active** replaces the tables with the values of the counters: the
+  values relative to the kernel time are in the plot and in
+  `device_kernel_time_metrics.csv`.
+- Device Communication Efficiency section: the plot **Transfers between the
+  Host and the GPUs** (number of transfers and volume) is open, and it is
+  also available for *nsys2prv* traces that record the size of the copies
+  (*Memcopy size*), with the copies between GPUs. `gpu_usage_metrics.csv`
+  has the new rows. In SIESTA, the Extrae trace has fewer copies than the
+  *nsys2prv* one, because it does not record `cudaMemcpy2DAsync`.
+- Kernel Time Distribution no longer has the folded part with the time by
+  duration, launches and concurrency of all the kernels: the plot and the
+  table of the kernels have more detail. The values are still in
+  `gpu_usage_metrics.csv`.
+- The tooltip and the Metric Details of the Host metrics that use the
+  `--workload` ratio say how to change it (`--host-workload` or
+  `--device-workload`).
 - Complementary Metrics > Microarchitectural Resource Utilization During
   Active Periods: the selector has two views, **Kernel time** (default) and
   **GPU activity**, without the *Both* view, and the SM Utilization Trends

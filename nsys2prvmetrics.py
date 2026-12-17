@@ -846,7 +846,7 @@ def resolve_nsys2prv_events(pcf_path, event_map=None):
 
     Returns {'resolution': {name: Resolution}, 'codes': {reference code:
     code in the trace, or None}, 'memory_values': values of the memcpy
-    event that are memory operations}.
+    event that are memory operations, 'memory_kinds': {kind: value}}.
     """
     from rawdata import parse_pcf_event_values
 
@@ -863,7 +863,8 @@ def resolve_nsys2prv_events(pcf_path, event_map=None):
     for line in nsys2prvevents.format_resolution(resolution, memory, memory_how):
         print(line)
     missing = [name for name, found in resolution.items()
-               if found.code is None and name in nsys2prvevents.FIXED_EVENTS]
+               if found.code is None and name in nsys2prvevents.FIXED_EVENTS
+               and name != 'memcpy_size']
     if missing:
         print('==WARNING== nsys2prv events not found in the .pcf: {}. Give '
               'their codes with --nsys2prv-events.'.format(', '.join(missing)))
@@ -876,7 +877,8 @@ def resolve_nsys2prv_events(pcf_path, event_map=None):
     codes = {nsys2prvevents.ALL_EVENTS[name].code: found.code
              for name, found in resolution.items()}
     return {'resolution': resolution, 'codes': codes,
-            'memory_values': tuple(memory.values())}
+            'memory_values': tuple(memory.values()),
+            'memory_kinds': OrderedDict(memory)}
 
 
 def resolve_comm_kernels(pcf_path, kernel_code, patterns):
@@ -1040,6 +1042,58 @@ def scan_kernel_rows(prv_file, kernel_code, threads):
                         rows.append((thread_obj, start_ns / scale,
                                      time_ns / scale, start_value))
     return rows
+
+
+# Directions of the transfers (kinds of nsys2prvevents; memset is not one).
+TRANSFER_DIRECTIONS = ('h2d', 'd2h', 'd2d')
+
+
+def scan_transfers(prv_file, memcpy_code, size_code, memory_kinds, threads):
+    """Memory copies of the GPU streams by direction, read from the .prv:
+    raw data {'transfer_<h2d|d2h|d2d>_count', '_bytes', '_large_count'
+    (SMALL_TRANSFER_BYTES or more)}, as extraegpu.transfers.
+
+    The record of the start of a copy has its direction (memcpy_code) and
+    its size in bytes (size_code). The bytes are left out for a direction
+    with some copy without size, and all of it without the events.
+    memory_kinds: {kind: value of the memcpy event}."""
+    import gzip
+    from extraegpu import SMALL_TRANSFER_BYTES
+
+    if memcpy_code is None:
+        return {}
+    code, size_key = str(int(memcpy_code)), str(size_code)
+    marker = ':' + code + ':'
+    kinds = {str(int(memory_kinds[kind])): kind
+             for kind in TRANSFER_DIRECTIONS if kind in memory_kinds}
+    wanted = set(threads)
+    counts = {kind: [0.0, 0.0, 0.0, 0.0] for kind in kinds.values()}
+    opener = gzip.open if prv_file.endswith('.gz') else open
+    with opener(prv_file, 'rt') as prv:
+        for line in prv:
+            if marker not in line or not line.startswith('2:'):
+                continue
+            fields = line.rstrip().split(':')
+            events = dict(zip(fields[6::2], fields[7::2]))
+            kind = kinds.get(events.get(code))
+            if kind is None or ('THREAD {}.{}.{}'.format(*fields[2:5])
+                                not in wanted):
+                continue
+            entry = counts[kind]
+            entry[0] += 1.0
+            size = events.get(size_key)
+            if size is None:
+                entry[3] += 1.0
+                continue
+            entry[1] += float(size)
+            entry[2] += float(size) >= SMALL_TRANSFER_BYTES
+    raw = {}
+    for kind, (count, volume, large, unsized) in counts.items():
+        raw['transfer_{}_count'.format(kind)] = count
+        if not unsized:
+            raw['transfer_{}_bytes'.format(kind)] = volume
+            raw['transfer_{}_large_count'.format(kind)] = large
+    return raw
 
 
 def _merge_intervals(intervals):
@@ -1678,6 +1732,11 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         stream_to_device, comm_values=comm_kernels,
         useful_by_device={device: values['useful_total'] for device, values
                           in gpu_agg['per_device'].items()}))
+    # Number and bytes of the memory copies of each direction.
+    trace_raw_data.update(scan_transfers(
+        trace, events['resolution']['memcpy'].code,
+        events['resolution']['memcpy_size'].code, events['memory_kinds'],
+        stream_to_device))
     # Time of each GPU (computation, communication, idle) and what the Host
     # does during the idle time (Complementary Metrics; not in rawdata.csv).
     calls_code = events['resolution']['cuda_calls'].code

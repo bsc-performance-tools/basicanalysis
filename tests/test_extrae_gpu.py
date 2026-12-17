@@ -463,21 +463,6 @@ class ExtraeGpuTest(unittest.TestCase):
             ['orchestration', 'characterization', 'host_calls'])
 
 
-    def test_kernel_duration_bar(self):
-        factors = {'dev_kernel_time_lt10us': {'a': 3.2, 'b': 'Non-Avail'},
-                   'dev_kernel_time_10_100us': {'a': 51.9},
-                   'dev_kernel_time_100us_1ms': {'a': 0.0},
-                   'dev_kernel_time_ge1ms': {'a': 44.9}}
-        bar = interactiveplots._build_kernel_duration_bar_html(
-            factors, ['a', 'b'], ['A', 'B'])
-        self.assertIn('Kernel time by duration', bar)
-        self.assertIn('51.9%', bar)
-        # The 3.2% segment is in the tooltip and the table, not labelled.
-        self.assertNotIn('3.2%', bar)
-        self.assertEqual(interactiveplots._build_kernel_duration_bar_html(
-            {}, ['a'], ['A']), '')
-
-
     def test_mpi_gpu_states_bar(self):
         raw = {'mpi_gpu_idle': {'a': 10.0, 'b': 'Non-Avail'},
                'mpi_gpu_busy': {'a': 0.0, 'b': 1.0},
@@ -572,6 +557,14 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertIn('Volume (MB)', plot)
         self.assertEqual(interactiveplots._build_transfers_plot_html(
             {}, ['a'], ['A']), '')
+        # A direction without transfers is left out.
+        self.assertNotIn('GPU\u2192GPU', plot.replace('\\u2192', '\u2192'))
+        factors['dev_d2d_transfers'] = {'a': 3.0}
+        self.assertIn('GPU\u2192GPU', interactiveplots
+                      ._build_transfers_plot_html(factors, ['a'], ['A'])
+                      .replace('\\u2192', '\u2192'))
+        colours = [c for c, _t in interactiveplots.DEVICE_COMM_BAR_COLOURS]
+        self.assertEqual(len(colours), len(set(colours)))
         # No transfers in the trace (SOD2D HIP): no plot.
         self.assertEqual(interactiveplots._build_transfers_plot_html(
             {'dev_h2d_transfers': {'a': 0.0},
