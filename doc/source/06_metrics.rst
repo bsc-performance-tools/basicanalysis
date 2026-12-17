@@ -2878,9 +2878,8 @@ metrics and with knowledge of the application.
 the Graphics/Compute Engines are active, considering only the devices with
 sampled hardware counters. The activity of the copy engines is not included.
 It is an activity indicator rather than an efficiency
-metric. Unlike the values relative to GPU activity (the rows *Relative to
-GPU activity* of the table *How intensely do the kernels use the GPU units?* of
-the report), it is averaged over the execution time.
+metric. Unlike the values relative to GPU Active (the table *Counters while
+the GPU is active* of the report), it is averaged over the execution time.
 
 It can be compared with the fraction of the execution covered by GPU kernels
 as a consistency check between the sampled hardware counters and the
@@ -3106,28 +3105,28 @@ workload correction, Device Global Efficiency also exceeds 100% (3614%); see
 .. _fig-report-cm-usage-intensity:
 
 .. figure:: images/report-cm-usage-intensity.png
-   :width: 70%
+   :width: 85%
    :align: center
-   :alt: Kernel time, GPU counter averages and activity during active periods for two vLLM executions
+   :alt: Work of the kernels, GPU counters relative to kernel time and relative to GPU Active for two vLLM executions
 
-   Complementary Metrics: Average Microarchitectural Resource Utilization
-   and the activity of the GPU units during the active periods (relative to
-   kernel time, relative to GPU activity, and during compute kernels only).
+   Complementary Metrics, Device Computation Scalability: the work of the
+   kernels in seconds at full use, the counters relative to the kernel time,
+   and the counters while the GPU is active.
 
 .. _fig-report-cm-sm-utilization:
 
 .. figure:: images/report-cm-sm-utilization.png
-   :width: 70%
+   :width: 85%
    :align: center
    :alt: SM Utilization, SM Coverage, and SM Issue Efficiency for two vLLM executions
 
-   Complementary Metrics: SM Utilization Efficiency.
+   Complementary Metrics, Device Computation Scalability: SM Utilization
+   Efficiency.
 
-:numref:`fig-report-cm-usage-intensity` shows the run averages and the
-activity of the GPU units of the Complementary Metrics view. There are no
-communication kernels, so the estimates during compute kernels only are
-based on all the compute kernel time (100%) and equal the values relative to
-GPU activity. As a consistency check, GPU Active (60.08% and
+:numref:`fig-report-cm-usage-intensity` shows how the kernels use the GPU.
+There are no communication kernels in these executions, so the values
+relative to the kernel time and relative to GPU Active are similar. As a
+consistency check, GPU Active (60.08% and
 99.74%) is close to the GPU Busy time over the elapsed time (1.759 s of
 3.146 s, 55.9%, in T1) and moves in the same direction as Device
 Orchestration Efficiency, although the two metrics are measured differently.
@@ -3135,7 +3134,7 @@ Orchestration Efficiency, although the two metrics are measured differently.
 :numref:`fig-report-cm-sm-utilization` shows SM Utilization and its
 decomposition. SM Utilization increases from 2.57% to 10.16%, with both
 factors improving. Following the `Diagnostic workflow`_, with the values
-relative to GPU activity:
+relative to GPU Active:
 
 **1. SM Coverage.** SM Coverage increases from 48.41% to 95.12%. In T1, about
 half of the SM capacity is inactive while the Graphics/Compute Engine is
@@ -3178,18 +3177,23 @@ The workflow therefore leads to two hypotheses for T2: too few resident warps
 to hide latency, and intensive device-memory activity. Both should be
 investigated for the dominant kernels.
 
-Two other sections of the view complete the picture. **Kernel Scalability**
-and **Algorithmic Operation Counts (Normalized)**
-(:numref:`fig-report-gpu-hardware-counters`) show that every
-measured quantity grows less than the workload (256×): the kernel time
-6.97×, SM Issue Activity 26.0×, DRAM read volume 7.12×, DRAM write volume
-28.1×, and Tensor Core Activity 98.9×, the quantity that grows most with the
-batch. **Host Runtime Activity**
-(:numref:`fig-report-complementary-sm-host`) explains the orchestration
-loss of T1: 86.16% of the Host time is outside CUDA calls and 12.87% in
-kernel launches, so the Host does not submit work fast enough. In T2, 64.27%
-of the Host time is in synchronization calls (mostly
-``cudaEventSynchronize``): the Host waits for the GPU, which is busy.
+Three other parts of the view complete the picture:
+
+* **How much work do the kernels do?** The kernel time grows 6.97 times, from
+  1.759 s to 12.259 s, while the workload grows 256 times. The DRAM read work
+  grows as the kernel time (7.12 times, from 1.323 s to 9.417 s at peak rate),
+  and it is the closest to it: 76.8% of the kernel time in T2. The Tensor Core
+  work grows much more (98.9 times, from 0.038 s to 3.709 s), but it is still
+  30.3% of the kernel time. This suggests that the reads of the device memory
+  weigh more in the kernel time than the matrix operations.
+* **Device Orchestration Efficiency** explains the idle time of T1: the GPU
+  is idle 44.05% of the time, and during 38.30% of the time it is idle while
+  the Host does other work outside the CUDA calls. The Host does not submit
+  work fast enough.
+* **Offloading Efficiency** (:numref:`fig-report-complementary-sm-host`)
+  decreases from 86.16% to 31.86%. In T2, 63.47% of the Host time is
+  synchronization while the Device works (mostly ``cudaEventSynchronize``):
+  the Host waits for a GPU that is busy, so this loss is expected.
 
 As the last step of the `Diagnostic workflow`_, the dominant kernels of T2
 can be located in Paraver by correlating their execution intervals with the
@@ -3209,6 +3213,8 @@ shown in the **Complementary Metrics** view of the report (see
 :ref:`complementary-metrics-view`), in the standard output, and in
 ``device_work_metrics.csv``, ``device_kernel_time_metrics.csv``, and
 ``host_cuda_calls.csv``. They are indicators, **not** factors of the model.
+The report shows a part of them, in the section of the factor that they
+explain; the files have all of them.
 
 The GPU hardware counters are integrated over the execution and used with
 three different bases, each answering a different question:
@@ -3231,26 +3237,20 @@ three different bases, each answering a different question:
      - integral / GR Active integral
      - How are the GPU resources used while the GPU is active?
 
-In the report (see :ref:`complementary-metrics-view`), these indicators
-are shown in the sections of the Complementary Metrics view:
+In the report (see :ref:`complementary-metrics-view`), they are in the
+section **Device Computation Scalability**, one part per base:
 
-* **Average Microarchitectural Resource Utilization**: GPU Active, Achieved
-  Occupancy and GPC Clock (run averages).
-* **Algorithmic Operation Counts (Normalized)**: the **work ratios**
-  :math:`I / I_{ref}` (the kernel time ratio :math:`G / G_{ref}` is in
-  **Kernel Scalability**), shown
-  as 26.0×, next to the **Workload Ratio** :math:`W / W_{ref}` (the
-  workload ratio, the device ratio with weak scaling, or 1 with strong
-  scaling), or, in the other view, the scalabilities. They carry the same
-  information: scalability = workload ratio / work ratio. For the DRAM
-  counters, the ratio is the ratio of the bytes; for the compute counters,
-  of the time with the unit active. The ratios are valid only when all the
-  executions ran on the same GPU model.
-* **Microarchitectural Resource Utilization During Active Periods**: for
-  each unit, in % of its cycles (SM Issue Activity, Tensor Core Activity) or
-  of the peak sustained DRAM bandwidth (read, write), relative to kernel
-  time and relative to GPU activity, followed by the SM Utilization
-  Efficiency.
+* **How much work do the kernels do?**: the integrals, as the seconds at full
+  use, next to the kernel time.
+* **Computational resources or device memory?**: the percentages over kernel
+  time.
+* **Counters while the GPU is active** and **Computational resource
+  utilization**: the values relative to GPU Active.
+
+The scalabilities of the counters and the estimates during compute kernels
+only are in the CSV files and in the standard output, not in the report. The
+values of the counters can be compared only when all the executions ran on
+the same GPU model.
 
 The CSV files and the standard output keep the three groups by base
 (scalabilities, percentages over kernel time, averages while the GPU is
@@ -3291,14 +3291,22 @@ device ratio with weak scaling, or 1 with strong scaling):
    * - SM Issue Activity Scalability
      - The same with the SM Issue counter (proportional to the instructions
        issued with the same GPU model and clock).
+   * - SM Issue and Tensor Core Time at Full Use (s)
+     - :math:`I_X / 100`, with the integral in % × seconds: the time that the
+       work of the counter takes with the unit active in every cycle, added
+       over the GPUs.
+   * - DRAM Read and Write Time at Peak Rate (s)
+     - The same for the DRAM counters: the time that the bytes take at the
+       peak sustained rate.
 
-The counter scalabilities need two or more traces with GPU hardware counters
-(*nsys2prv* traces with GPU metrics). As the Device Computation Scalability,
+The seconds at full use are an amount of work, not a measured duration.
+Divided by the kernel time, they give the percentage over kernel time of the
+same counter. They need one trace; the counter scalabilities need two or more
+traces with GPU hardware counters (*nsys2prv* traces with GPU metrics). As the Device Computation Scalability,
 100% means that the work grows exactly as the workload; below 100% the
 execution needs more of that work per unit of workload than the reference,
 and above 100% less. The plain ratio of the counts,
-:math:`I_X / I_{X,ref}`, shown in the report as the work ratio, is the
-workload ratio divided by the scalability. Comparing them with the Device Computation Scalability shows
+:math:`I_X / I_{X,ref}`, is the workload ratio divided by the scalability. Comparing them with the Device Computation Scalability shows
 whether a change of the kernel time comes with a change of the work (more
 operations or memory traffic per unit of workload) or of the rate at which
 the kernels execute it.
@@ -3322,7 +3330,31 @@ read bandwidth relative to kernel time is 75.24% at batch size 1 and 76.81% at b
 size 256: the kernels read close to the same bandwidth while they run, and
 the larger batch mainly keeps the GPU busy for longer.
 
-**Host time split** (*nsys2prv* traces). The time of the Host units (see
+**Estimate during compute kernels only.** The counters also count the
+communication kernels (NCCL, ``--comm-kernels``), and the kernel time does not
+include them. For each counter, ``device_kernel_time_metrics.csv`` also gives
+an estimate that keeps only the counter samples (100 µs by default) in which
+compute kernels take at least 95% of the kernel-busy time, and divides the
+counter by GR Active in those samples. It also gives the share of the compute
+kernel time that these samples hold. The estimate is Non-Avail when that share
+is below 10%, or when GR Active and the kernel-busy time of the samples differ
+by more than 10 points on average. Without communication kernels, it equals
+the value relative to GPU Active. For example, in the ring with 4 GPUs, SM
+Issue Activity is 13.5% relative to kernel time, 7.8% relative to GPU Active,
+and 14.2% during compute kernels only (41% of the compute kernel time).
+
+**SM Utilization by type of kernel.** Each counter sample is assigned to the
+kernels that run in it: only computation kernels, only communication kernels,
+both, or none. The file ``sm_utilization_by_kernel_type.csv`` gives the share
+of the samples of each group and the SM Utilization, SM Coverage and SM Issue
+Efficiency of each one. In the ring with 4 GPUs, SM Coverage is 95.96% with
+only computation kernels and 5.85% with only NCCL kernels: the communication
+keeps the GPU active, but on very few SMs. A group with less than 20 samples
+has no values. The communication kernels do not use the Tensor Cores, so when
+their samples show Tensor Core activity, the counters and the kernel events
+are out of step: BasicAnalysis then does not separate the groups.
+
+**Host time split**. The time of the Host units (see
 `Execution units`_) is split into the time outside CUDA calls (the application, the interpreter,
 the inference engine) and the
 time in each group of CUDA runtime and driver calls, in % of
@@ -3348,8 +3380,9 @@ the CUDA call event in the ``.pcf``):
    * - Other
      - the other CUDA calls (events, streams, kernel attributes...)
 
-The six parts add up to 100%. In the report, the split is a table with one
-row per part and one column per trace. The time outside CUDA calls is
+The six parts add up to 100%. In Extrae traces, the MPI calls are one more
+part. In the report, the split is in the closed part *All the calls of the
+Host* of the section Offloading Efficiency. The time outside CUDA calls is
 :math:`UsefulHost_h` of the Host metrics, so in traces without MPI its
 share equals the Host Parallel Efficiency, and the five groups of
 CUDA calls split its loss. With a low Device Orchestration
@@ -3358,7 +3391,16 @@ to launch the next kernels (for example, 87.5% outside CUDA calls and 11.3% in
 launch calls for a vLLM inference with batch size 1), whereas a large
 synchronization share means that the host waits for the devices.
 
-**CUDA call breakdown** (*nsys2prv* traces). For each CUDA call name, the
+**Parts of the Host time outside MPI.** Offloading Efficiency has the Host
+time outside MPI as its base, so the report splits that time, not the whole
+Host time: the useful computation (the factor), the synchronization calls
+while the Device works, the synchronization calls while the Device is idle,
+the kernel launches, the memory calls, the graph management and the other GPU
+calls. In Extrae traces, there can also be time outside all the calls that is
+not useful computation (I/O, or time without *Running* state). The parts add
+up to 100% and are written to ``device_offload_breakdown.csv``.
+
+**CUDA call breakdown**. For each CUDA call name, the
 time of the Host units in it (in % of :math:`H \cdot T`, as the groups),
 the number of calls, and the mean duration (time / calls), from
 ``cfgs/nsys2prv/cuda_calls_by_name_host.cfg`` (time) and
@@ -3376,7 +3418,7 @@ Paraver command to open the trace with
 ``cfgs-report/<trace>.cuda_calls_by_name.cfg`` (the same view with the event
 code of the trace, timeline and table).
 
-**Device communication breakdown** (*nsys2prv* traces). For each operation
+**Device communication breakdown**. For each operation
 that the Heterogeneous Model counts as Device communication, by name: the
 NCCL kernels (event ``63000007``, one name per collective and algorithm,
 from ``cfgs/nsys2prv/nccl_values_streams.cfg``), the memory copies and

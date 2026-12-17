@@ -39,8 +39,9 @@ definition, interpretation, and recommended next diagnostic steps.
 
 Efficiency tables can be exported from the report as PNG images, and every
 table of the report can be saved as CSV, one table or all of them in a ZIP
-archive. The efficiency tables and scaling plots can be saved as assessment
-slides on the POP template (PowerPoint), and the report can be printed or saved
+archive. The efficiency tables, the scaling plots and the plots that explain
+the factors with losses can be saved as assessment slides on the POP template
+(PowerPoint), and the report can be printed or saved
 as a PDF using the browser.
 
 The **Validate in Paraver** section of the Execution Overview copies, for
@@ -147,9 +148,14 @@ counters to ``rawdata.csv``, and ``device_kernel_time_metrics.csv`` with the
 averages of the counters during the kernels (Percentages over Kernel Time, in
 %), the estimates during compute kernels only and the share of the compute
 kernel time they are based on (the integrals of these samples are in
-``rawdata.csv``). GPU traces also give ``device_work_metrics.csv`` (Scaling Work: kernel
-time in seconds and the work scalabilities in %), and
-*nsys2prv* traces ``host_cuda_calls.csv`` (Host time split in %), with the
+``rawdata.csv``), and ``sm_utilization_by_kernel_type.csv`` with the SM
+Utilization of the counter samples with computation kernels, with
+communication kernels and with both. GPU traces also give
+``device_work_metrics.csv`` (Scaling Work: kernel time and the work of the
+counters in seconds, and the work scalabilities in %),
+``device_offload_breakdown.csv`` (the Host time outside MPI, the base of the
+Offloading Efficiency, in %: the useful computation and each cause of the
+loss), ``host_cuda_calls.csv`` (Host time split in %), with the
 time of each group of CUDA calls in ``rawdata.csv``, and
 ``host_cuda_call_breakdown.csv`` (CUDA call breakdown: per call and trace,
 the % of the Host time, the number of calls and the mean duration in µs),
@@ -159,15 +165,19 @@ the % of the GPU time, the operations per GPU and the mean duration in µs)
 (see :ref:`gpu-assessment-indicators`). GPU traces (Extrae and *nsys2prv*)
 also give ``gpu_usage_metrics.csv``: GPU Busy and the Device communication
 outside compute kernels, in seconds and in % of the GPU time, of the GPU
-busy time and of the compute kernel time, the kernel launches and
-durations, the kernel time by duration and the streams per process; for
-Extrae traces also the transfers between the Host and the GPUs and the GPU
-activity during Host MPI. GPU traces also give ``kernel_launch_config.csv``
+busy time and of the compute kernel time, the idle time of the GPUs by what
+the Host does meanwhile, the kernel launches and durations, the kernel time
+by duration, the streams per process and the memory copies in each direction
+(number, volume, mean size and share below 2 KB); for Extrae traces also the
+GPU activity during Host MPI. GPU traces also give ``kernel_launch_config.csv``
 (per kernel and trace: % of the kernel time, launches, mean, minimum and
 maximum duration, and for Extrae traces the grid and block sizes),
-``kernel_scaling.csv`` (per kernel, compared with the reference) and
+``kernel_scaling.csv`` (per kernel, compared with the reference),
 ``gpu_distribution.csv`` (per GPU and trace: processes, kernel-active time,
-launches, mean kernel duration).
+launches, mean kernel duration, communication outside compute kernels, and
+idle time by what the Host does meanwhile) and ``gpu_imbalance_kernels.csv``
+(per kernel and trace: the kernel time on the busiest GPU compared with the
+mean of the GPUs).
 
 When the analyzed traces use different programming models, BasicAnalysis
 also writes:
