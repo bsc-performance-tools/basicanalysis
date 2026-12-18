@@ -1226,7 +1226,10 @@ class RuntimeAnalysisBuilder:
     def _inner_runtime_name(
         context: AnalysisContext,
     ) -> str:
-        """Return X from an MPI+X trace mode."""
+        """Return X from an MPI+X trace mode; "X/Y" in a comparison of
+        traces with two second runtimes."""
+
+        runtimes = []
 
         for trace in context.traces:
             parts = str(
@@ -1247,11 +1250,11 @@ class RuntimeAnalysisBuilder:
                 )
 
                 if mpi_index + 1 < len(parts):
-                    return parts[
-                        mpi_index + 1
-                    ]
+                    runtime = parts[mpi_index + 1]
+                    if runtime not in runtimes:
+                        runtimes.append(runtime)
 
-        return "X"
+        return "/".join(runtimes) or "X"
 
     @staticmethod
     def _runtime_family(

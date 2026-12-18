@@ -30,8 +30,6 @@ from comparison import (
     NOT_APPLICABLE,
     build_comparison_device_rows,
     build_comparison_rows,
-    clear_reference_metrics,
-    get_comparison_scaling_info,
     get_programming_model,
     has_nsys2prv_trace,
     is_comparison_mode,
@@ -1014,7 +1012,8 @@ def _plot_efficiency_heatmap(df, output_name, separator_row=None, caption=None):
     plt.close(fig)
 
 
-def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, list_mpi_procs_count, cmdl_args):
+def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, list_mpi_procs_count, cmdl_args,
+                          comparison_group=False):
     """Computes the model factors from the gathered raw data and returns the
     according dictionary of model factors."""
     mod_factors = create_mod_factors(trace_list)
@@ -1028,25 +1027,19 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
 
 
     # Detect and select the scaling model.
-    # Traces with different programming models are compared, not scaled.
-    comparison = is_comparison_mode(trace_list, trace_mode)
-
-    if comparison:
-        scaling_info = get_comparison_scaling_info()
-    else:
-        # Host and device workloads apply to the Host/Device model only.
-        scaling_info = get_scaling_info(
-            raw_data,
-            trace_list,
-            trace_processes,
-            cmdl_args,
-            has_domains=any(
-                is_mpi_gpu_mode(trace_mode[trace])
-                or (is_host_gpu_mode(trace_mode[trace])
-                    and cmdl_args.pop_model_to_apply == 'talp')
-                for trace in trace_list
-            ),
-        )
+    # Host and device workloads apply to the Host/Device model only.
+    scaling_info = get_scaling_info(
+        raw_data,
+        trace_list,
+        trace_processes,
+        cmdl_args,
+        has_domains=any(
+            is_mpi_gpu_mode(trace_mode[trace])
+            or (is_host_gpu_mode(trace_mode[trace])
+                and cmdl_args.pop_model_to_apply == 'talp')
+            for trace in trace_list
+        ),
+    )
 
     # Scaling of the application level. The Host and Device metrics use
     # scaling_info.mode('host') and scaling_info.mode('device').
@@ -1072,7 +1065,7 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
         # except in a comparison, which always shows Host and Device.
         is_host_gpu = (
             is_host_gpu_mode(trace_mode[trace])
-            and (cmdl_args.pop_model_to_apply == 'talp' or comparison)
+            and (cmdl_args.pop_model_to_apply == 'talp' or comparison_group)
         )
 
         # Control OutMPI values no availables
@@ -2288,15 +2281,6 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
         if scaling == 'workload':
             traditional_speedup_and_efficiency(
                 other_metrics, raw_data, trace_list, trace, proc_ratio)
-
-    if comparison:
-        clear_reference_metrics(trace_list, {
-            'mod_factors': mod_factors,
-            'mod_factors_scale_plus_io': mod_factors_scale_plus_io,
-            'host_factors': host_factors,
-            'device_factors': device_factors,
-            'other_metrics': other_metrics,
-        })
 
     return (
         mod_factors,

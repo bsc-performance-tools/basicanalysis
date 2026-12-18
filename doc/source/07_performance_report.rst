@@ -969,66 +969,51 @@ Programming Model Comparison
 ----------------------------
 
 When the analyzed traces use different programming models (see
-:ref:`sec:comparing-programming-models`), the report is organized into tabs
-instead of the views described above:
+:ref:`sec:comparing-programming-models`), the report has the same views as any
+other analysis, with all the traces in each table and plot. The differences
+are:
 
-* **Programming Model Comparison**, which compares all the analyzed traces.
-* One tab per programming model, for example **MPI**, **MPI+OpenMP**, or
-  **MPI+CUDA**, with the complete report of the traces of that model.
+* **Column names.** Each trace is named with its configuration and its group:
+  the programming model, for example ``16 [MPI]`` and
+  ``4 × 1 GPU [MPI+CUDA]``, or the tool when Extrae and *nsys2prv* traces of the
+  same programming model are compared, ``4 × 1 GPU [Extrae]`` and
+  ``4 × 1 GPU [nsys2prv]``.
+* **Reference of each group.** Speedup, Efficiency, and the scalability metrics
+  are relative to the first trace of each group. A notice in the Execution
+  Overview names these references. With Extrae and *nsys2prv* traces, it also
+  explains the differences between the metrics of both tools.
+* **Empty cells** are metrics that do not apply to a trace, such as the Device
+  metrics of an MPI execution.
+* **Scaling.** The view shows the scaling model of each group, and the lines of
+  the plots are not joined between groups. The kernels whose time grows, in
+  the Complementary Metrics, are also shown per group.
 
 .. _fig-report-programming-model-comparison:
 
 .. figure:: images/report-programming-model-comparison.png
    :width: 100%
    :align: center
-   :alt: BasicAnalysis Programming Model Comparison
+   :alt: BasicAnalysis comparison of programming models
 
-   Programming Model Comparison of MPI, MPI+OpenMP, and MPI+CUDA executions.
+   Heterogeneous Model of MPI, MPI+OpenMP, and MPI+CUDA executions.
 
-When *nsys2prv* traces are compared with Extrae traces, the first tab is named
-**Extrae and nsys2prv Comparison** and explains the differences between the
-metrics of both tools.
+The views available depend on the traces:
 
-The **Programming Model Comparison** tab contains:
+* When at least one trace uses GPUs, the report has the **Heterogeneous Model**
+  view, shown in :numref:`fig-report-programming-model-comparison`. The Host
+  metrics of the traces without GPU are those of the whole application, as
+  described in :ref:`sec:methodology-programming-model-comparison`. The
+  **Complementary Metrics** view has only the traces with GPU.
+* In the **Runtime Model** view, the MPI level of an MPI trace is given by its
+  application metrics, and the Inner level is empty. When the traces have
+  different second runtimes, the Inner level names them, for example
+  ``OpenMP/CUDA``, and each column shows the metrics of its own runtime. As in any
+  analysis with *nsys2prv* traces, this view is not shown when one of the
+  traces is an *nsys2prv* trace.
 
-* the programming models compared and the reference execution used for
-  Speedup;
-* the trace configuration and execution mapping of all the traces;
-* general metrics: elapsed time, Speedup, average IPC, and average frequency;
-* the efficiency metrics of each trace, organized as described in
-  :ref:`sec:methodology-programming-model-comparison`; and
-* I/O metrics, when File I/O activity is detected.
-
-In the efficiency table, shown in
-:numref:`fig-report-programming-model-comparison`, each column shows the
-metrics of the programming model of the corresponding trace. Hatched cells
-correspond to metrics that do not apply to that programming model, such as the
-OpenMP metrics of an MPI+CUDA execution. Device metrics are grouped after the
-Host metrics.
-
-Metric values can be clicked to open **Metric Details**. Each value opens the
-description of the metric of its own programming model. For example, in the
-MPI Load Balance row, the value of an MPI execution describes Load Balance,
-while the value of an MPI+CUDA execution describes the MPI Load Balance of the
-Host.
-
-Each programming-model tab contains the complete report of the traces of that
-model, analyzed as an independent set: Execution Overview, Runtime Model,
-Heterogeneous Model, I/O Analysis, and, when the tab contains several
-traces, Scaling. The report of each tab is the same report that BasicAnalysis
-generates when those traces are analyzed alone, and it provides its own
-navigation, Metric Details, and export functions.
-
-The **Print comparison** button prints the Programming Model Comparison tab
-or saves it as PDF, in landscape pages. With more than eight traces, the
-General metrics and Efficiency metrics tables are printed in parts of up to
-eight traces, and each part repeats the Metric column. The report of each programming model is printed from its
-own export menu.
-
-A typical comparison starts in the Programming Model Comparison tab to
-identify which implementation shows the largest efficiency losses and in which
-factor, and continues in the tab of that programming model to analyze the
-losses in detail.
+A typical comparison uses the efficiency tables to identify which
+implementation has the largest efficiency losses and in which factor, and the
+Scaling view to see how the losses of each one evolve.
 
 
 Following the Analysis Workflow

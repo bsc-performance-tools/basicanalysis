@@ -4,10 +4,7 @@
 
 from __future__ import print_function, division
 
-import io
 import subprocess
-from collections import OrderedDict
-from contextlib import redirect_stdout
 
 import hybridmetrics
 from iometrics import add_io_metrics, print_io_metrics_csv, print_io_request_sizes_csv, print_io_files_csv, print_io_access_pattern_csv
@@ -30,9 +27,15 @@ import gpuassessment
 from scaling import (describe_detected, describe_domains, describe_scaling,
                      workload_table)
 from comparison import (
-    get_programming_model,
+    fill_mpi_level,
+    clear_openmp_factors,
+    fill_host_level,
+    get_comparison_scaling_info,
+    has_device_metrics,
     is_comparison_mode,
+    merge_factors,
     print_comparison_info,
+    trace_groups,
 )
 
 from simplemetrics import (
@@ -64,7 +67,6 @@ error_import_interactiveplots_reason = ''
 
 try:
     import interactiveplots
-    import comparisonreport
 except ImportError as error:
     error_import_interactiveplots = True
     error_import_interactiveplots_reason = str(error)
@@ -142,6 +144,25 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
     )
 
     if (cmdl_args.metrics == 'hybrid' and trace_metrics > 0) or comparison or host_gpu:
+        # Each group of a comparison (programming model or tool) has its own
+        # scaling, relative to its first trace; one group without comparison.
+        groups = trace_groups(trace_list, trace_mode)
+        parts = [
+            hybridmetrics.compute_model_factors(
+                raw_data,
+                group,
+                trace_processes,
+                trace_mode,
+                list_mpi_procs_count,
+                cmdl_args,
+                comparison_group=comparison,
+            )
+            for group in groups.values()
+        ]
+        scaling_groups = [
+            (name, group, part[-1])
+            for (name, group), part in zip(groups.items(), parts)
+        ]
         (
             mod_factors,
             mod_factors_scale_plus_io,
@@ -151,15 +172,23 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
             device_factors,
             host_factors,
             omp_talp_factors,
-            scaling_info,
-        ) = hybridmetrics.compute_model_factors(
-                raw_data,
-                trace_list,
-                trace_processes,
-                trace_mode,
-                list_mpi_procs_count,
-                cmdl_args,
-            )
+        ) = (parts[0][:-1] if not comparison else
+             [merge_factors(factors) for factors in zip(
+                 *(part[:-1] for part in parts))])
+        if comparison:
+            scaling_info = get_comparison_scaling_info(
+                [info for _name, _group, info in scaling_groups])
+            clear_openmp_factors(omp_talp_factors, trace_list, trace_mode)
+            fill_host_level(host_factors, device_factors, mod_factors,
+                            hybrid_factors, trace_list, trace_mode)
+            fill_mpi_level(hybrid_factors, mod_factors, trace_list, trace_mode)
+        else:
+            scaling_info = parts[0][-1]
+
+        def by_group(create):
+            """Metrics relative to the first trace of each group."""
+            return merge_factors([create(raw_data, group, info)
+                                  for _name, group, info in scaling_groups])
 
         add_io_metrics(other_metrics, raw_data, io_data, trace_list)
         kernel_launch_config = gpuassessment.create_kernel_launch_config(
@@ -176,10 +205,10 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
             "host_factors": host_factors,
             "omp_talp_factors": omp_talp_factors,
             "device_hwc_factors": create_device_hwc_factors(raw_data, trace_list),
-            "device_work_factors": gpuassessment.create_device_work_factors(
-                raw_data, trace_list, scaling_info),
-            "work_ratio_factors": gpuassessment.create_work_ratio_factors(
-                raw_data, trace_list, scaling_info),
+            "device_work_factors": by_group(
+                gpuassessment.create_device_work_factors),
+            "work_ratio_factors": by_group(
+                gpuassessment.create_work_ratio_factors),
             "kernel_pct_factors": gpuassessment.create_kernel_pct_factors(
                 raw_data, trace_list),
             "sm_groups_factors": gpuassessment.create_sm_group_factors(
@@ -196,11 +225,16 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
             "host_call_breakdown": gpuassessment.create_host_call_breakdown(
                 raw_data, trace_list),
             "device_comm_breakdown":
-                gpuassessment.create_device_comm_breakdown(raw_data, trace_list),
+                gpuassessment.create_device_comm_breakdown(
+                    raw_data, trace_list, list(groups.values())),
             "comm_kernels": comm_kernels_by_trace(raw_data, trace_list),
             "kernel_launch_config": kernel_launch_config,
-            "kernel_scaling": gpuassessment.create_kernel_scaling(
-                kernel_launch_config, trace_list),
+            "kernel_scaling": [
+                (name, group, gpuassessment.create_kernel_scaling(
+                    [row for row in kernel_launch_config
+                     if any(trace in row["traces"] for trace in group)],
+                    group))
+                for name, group in groups.items()],
             "gpu_usage_factors": gpuassessment.create_gpu_usage_factors(
                 raw_data, trace_list),
             "gpu_distribution": gpuassessment.create_gpu_distribution(
@@ -214,6 +248,7 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
             "nsys2prv": any(is_nsys2prv_mode(trace_mode.get(trace, ""))
                             for trace in trace_list),
             "scaling_info": scaling_info,
+            "scaling_groups": scaling_groups,
         }, trace_list, trace_mode, cmdl_args)
 
 
@@ -258,8 +293,9 @@ def _without_simulated_metrics(raw_data, metrics_result, trace_list, trace_mode,
     return metrics_result
 
 
-def print_scaling_info(scaling_info, raw_data=None):
-    """Print the scaling model used by the analysis."""
+def print_scaling_info(scaling_info, raw_data=None, group=''):
+    """Print the scaling model used by the analysis (of one group of traces
+    in a comparison)."""
 
     if (
         scaling_info is None
@@ -272,7 +308,8 @@ def print_scaling_info(scaling_info, raw_data=None):
     selected, selection = describe_scaling(scaling_info)
 
     ##print("")
-    print("Scaling model:")
+    print("Scaling model{}:".format(" ({} traces)".format(group)
+                                    if group else ""))
     print("  Detected scaling : {}".format(detected))
     print("  Scaling used     : {}".format(selected))
     print("  Selection        : {}".format(selection))
@@ -303,17 +340,100 @@ def print_scaling_info(scaling_info, raw_data=None):
 
     print("")
 
+def print_complementary_metrics(metrics_result, trace_list, trace_processes,
+                                trace_tasks, trace_threads, trace_mode,
+                                raw_data):
+    """Tables and CSV files of the Complementary Metrics (GPU traces)."""
+    trace_list = [trace for trace in trace_list
+                  if has_device_metrics(trace_mode[trace])]
+
+    # GPU hardware counters (nsys2prv traces with GPU metrics).
+    device_hwc_factors = metrics_result.get("device_hwc_factors")
+    if hybridmetrics.has_device_hwc_metrics(device_hwc_factors, trace_list):
+        hybridmetrics.print_device_hwc_table(
+            device_hwc_factors,
+            trace_list,
+            trace_processes,
+            trace_tasks,
+            trace_threads,
+            trace_mode,
+            raw_data,
+        )
+        hybridmetrics.print_device_hwc_metrics_csv(
+            device_hwc_factors,
+            trace_list,
+            trace_processes,
+            trace_tasks,
+            trace_threads,
+            trace_mode,
+            raw_data,
+        )
+
+    # GPU assessment metrics: Scaling work, percentages over kernel
+    # time and Host time split (Complementary Metrics view).
+    for name in ('gpu_usage', 'device_work', 'kernel_pct',
+                 'sm_groups', 'host_calls', 'host_offload'):
+        factors = metrics_result.get(name + "_factors")
+        if gpuassessment.has_metrics(factors, trace_list):
+            for printer in (gpuassessment.print_table,
+                            gpuassessment.print_csv):
+                printer(name, factors, trace_list, trace_processes,
+                        trace_tasks, trace_threads, trace_mode,
+                        raw_data)
+    if metrics_result.get("host_call_breakdown"):
+        gpuassessment.print_call_breakdown_csv(
+            metrics_result["host_call_breakdown"], trace_list,
+            hybridmetrics._build_hybrid_configuration_labels(
+                trace_list, trace_processes, trace_tasks,
+                trace_threads, trace_mode, raw_data))
+    if metrics_result.get("device_comm_breakdown"):
+        comm_labels = hybridmetrics._build_hybrid_configuration_labels(
+            trace_list, trace_processes, trace_tasks, trace_threads,
+            trace_mode, raw_data)
+        gpuassessment.print_device_comm_breakdown_table(
+            metrics_result["device_comm_breakdown"], trace_list,
+            comm_labels)
+        gpuassessment.print_device_comm_breakdown_csv(
+            metrics_result["device_comm_breakdown"], trace_list,
+            comm_labels)
+    if metrics_result.get("kernel_launch_config"):
+        gpuassessment.print_kernel_launch_config_csv(
+            metrics_result["kernel_launch_config"], trace_list,
+            hybridmetrics._build_hybrid_configuration_labels(
+                trace_list, trace_processes, trace_tasks,
+                trace_threads, trace_mode, raw_data))
+    for name, group, rows in metrics_result.get("kernel_scaling") or []:
+        gpuassessment.print_kernel_scaling_csv(
+            rows, group,
+            hybridmetrics._build_hybrid_configuration_labels(
+                group, trace_processes, trace_tasks,
+                trace_threads, trace_mode, raw_data), name)
+    if metrics_result.get("gpu_distribution"):
+        gpuassessment.print_gpu_distribution_csv(
+            metrics_result["gpu_distribution"], trace_list,
+            hybridmetrics._build_hybrid_configuration_labels(
+                trace_list, trace_processes, trace_tasks,
+                trace_threads, trace_mode, raw_data))
+    if metrics_result.get("gpu_imbalance"):
+        gpuassessment.print_gpu_imbalance_csv(
+            metrics_result["gpu_imbalance"], trace_list,
+            hybridmetrics._build_hybrid_configuration_labels(
+                trace_list, trace_processes, trace_tasks,
+                trace_threads, trace_mode, raw_data))
+
+
 def generate_reports(metrics_result, analysis_result, trace_list, trace_processes,
                      trace_tasks, trace_threads, trace_mode, cmdl_args):
     """Generate tables and CSV files."""
     raw_data = analysis_result["raw_data"]
 
-    scaling_info = metrics_result.get("scaling_info")
-    print_scaling_info(scaling_info, raw_data)
-
     comparison = is_comparison_mode(trace_list, trace_mode)
     if comparison:
         print_comparison_info(trace_list, trace_mode)
+        for name, _group, scaling_info in metrics_result["scaling_groups"]:
+            print_scaling_info(scaling_info, raw_data, name)
+    else:
+        print_scaling_info(metrics_result.get("scaling_info"), raw_data)
 
     if metrics_result["kind"] == "hybrid":
         mod_factors = metrics_result["mod_factors"]
@@ -361,6 +481,10 @@ def generate_reports(metrics_result, analysis_result, trace_list, trace_processe
                 trace_mode,
                 raw_data,
             )
+            if any(has_device_metrics(trace_mode[trace]) for trace in trace_list):
+                print_complementary_metrics(
+                    metrics_result, trace_list, trace_processes, trace_tasks,
+                    trace_threads, trace_mode, raw_data)
         elif (cmdl_args.pop_model_to_apply == 'talp') and is_mpi_gpu:
             hybridmetrics.print_talp_metrics_csv(
                 device_factors,
@@ -388,79 +512,9 @@ def generate_reports(metrics_result, analysis_result, trace_list, trace_processe
                 raw_data,
             )
 
-            # GPU hardware counters (nsys2prv traces with GPU metrics).
-            device_hwc_factors = metrics_result.get("device_hwc_factors")
-            if hybridmetrics.has_device_hwc_metrics(device_hwc_factors, trace_list):
-                hybridmetrics.print_device_hwc_table(
-                    device_hwc_factors,
-                    trace_list,
-                    trace_processes,
-                    trace_tasks,
-                    trace_threads,
-                    trace_mode,
-                    raw_data,
-                )
-                hybridmetrics.print_device_hwc_metrics_csv(
-                    device_hwc_factors,
-                    trace_list,
-                    trace_processes,
-                    trace_tasks,
-                    trace_threads,
-                    trace_mode,
-                    raw_data,
-                )
-
-            # GPU assessment metrics: Scaling work, percentages over kernel
-            # time and Host time split (Complementary Metrics view).
-            for name in ('gpu_usage', 'device_work', 'kernel_pct',
-                         'sm_groups', 'host_calls', 'host_offload'):
-                factors = metrics_result.get(name + "_factors")
-                if gpuassessment.has_metrics(factors, trace_list):
-                    for printer in (gpuassessment.print_table,
-                                    gpuassessment.print_csv):
-                        printer(name, factors, trace_list, trace_processes,
-                                trace_tasks, trace_threads, trace_mode,
-                                raw_data)
-            if metrics_result.get("host_call_breakdown"):
-                gpuassessment.print_call_breakdown_csv(
-                    metrics_result["host_call_breakdown"], trace_list,
-                    hybridmetrics._build_hybrid_configuration_labels(
-                        trace_list, trace_processes, trace_tasks,
-                        trace_threads, trace_mode, raw_data))
-            if metrics_result.get("device_comm_breakdown"):
-                comm_labels = hybridmetrics._build_hybrid_configuration_labels(
-                    trace_list, trace_processes, trace_tasks, trace_threads,
-                    trace_mode, raw_data)
-                gpuassessment.print_device_comm_breakdown_table(
-                    metrics_result["device_comm_breakdown"], trace_list,
-                    comm_labels)
-                gpuassessment.print_device_comm_breakdown_csv(
-                    metrics_result["device_comm_breakdown"], trace_list,
-                    comm_labels)
-            if metrics_result.get("kernel_launch_config"):
-                gpuassessment.print_kernel_launch_config_csv(
-                    metrics_result["kernel_launch_config"], trace_list,
-                    hybridmetrics._build_hybrid_configuration_labels(
-                        trace_list, trace_processes, trace_tasks,
-                        trace_threads, trace_mode, raw_data))
-            if metrics_result.get("kernel_scaling"):
-                gpuassessment.print_kernel_scaling_csv(
-                    metrics_result["kernel_scaling"], trace_list,
-                    hybridmetrics._build_hybrid_configuration_labels(
-                        trace_list, trace_processes, trace_tasks,
-                        trace_threads, trace_mode, raw_data))
-            if metrics_result.get("gpu_distribution"):
-                gpuassessment.print_gpu_distribution_csv(
-                    metrics_result["gpu_distribution"], trace_list,
-                    hybridmetrics._build_hybrid_configuration_labels(
-                        trace_list, trace_processes, trace_tasks,
-                        trace_threads, trace_mode, raw_data))
-            if metrics_result.get("gpu_imbalance"):
-                gpuassessment.print_gpu_imbalance_csv(
-                    metrics_result["gpu_imbalance"], trace_list,
-                    hybridmetrics._build_hybrid_configuration_labels(
-                        trace_list, trace_processes, trace_tasks,
-                        trace_threads, trace_mode, raw_data))
+            print_complementary_metrics(
+                metrics_result, trace_list, trace_processes, trace_tasks,
+                trace_threads, trace_mode, raw_data)
         else:
             hybridmetrics.print_mod_factors_table(
                 mod_factors, other_metrics, mod_factors_scale_plus_io,
@@ -613,24 +667,7 @@ def generate_hybrid_plots(metrics_result, analysis_result, report,
                 trace_list, trace_processes, trace_tasks, trace_threads, trace_mode, cmdl_args
             )
 
-        if not error_import_interactiveplots and comparison:
-            comparisonreport.plot_comparison_interactive_report(
-                metrics_result,
-                report,
-                report_model,
-                trace_list,
-                trace_mode,
-                build_model_group_reports(
-                    analysis_result,
-                    trace_list,
-                    trace_processes,
-                    trace_tasks,
-                    trace_threads,
-                    trace_mode,
-                    cmdl_args,
-                ),
-            )
-        elif not error_import_interactiveplots:           
+        if not error_import_interactiveplots:
             interactiveplots.plot_basicanalysis_interactive_report(
                 metrics_result,
                 analysis_result,
@@ -772,75 +809,6 @@ def build_report_models(metrics_result, analysis_result, trace_list,
     report_model.validate()
 
     return report, analysis_context, report_model
-
-
-def build_model_group_reports(analysis_result, trace_list, trace_processes,
-                              trace_tasks, trace_threads, trace_mode,
-                              cmdl_args):
-    """Build the standard interactive report of each programming model.
-
-    Used when comparing programming models. The traces of each model are
-    analyzed as an independent set: metrics (including scaling between
-    traces of the same model) are recomputed for the group, so each report
-    matches a standalone analysis of those traces.
-
-    Returns:
-        list of {"model", "traces", "html"}, in trace order.
-    """
-    groups = OrderedDict()
-    for trace in trace_list:
-        groups.setdefault(
-            get_programming_model(trace_mode[trace]), []
-        ).append(trace)
-
-    model_reports = []
-
-    for model, group in groups.items():
-        # Group metrics are not printed: the terminal and CSV outputs
-        # describe the comparison of all traces.
-        with redirect_stdout(io.StringIO()):
-            group_metrics = compute_metrics(
-                analysis_result,
-                group,
-                trace_processes,
-                trace_tasks,
-                trace_threads,
-                trace_mode,
-                cmdl_args,
-                count_hybrid_traces(group, trace_mode),
-            )
-
-            group_report, _, group_report_model = build_report_models(
-                group_metrics,
-                analysis_result,
-                group,
-                trace_processes,
-                trace_tasks,
-                trace_threads,
-                trace_mode,
-                cmdl_args,
-            )
-
-            group_html = interactiveplots.build_basicanalysis_interactive_report_html(
-                group_metrics,
-                analysis_result,
-                group_report,
-                group_report_model,
-                group,
-                trace_processes,
-                trace_tasks,
-                trace_threads,
-                trace_mode,
-                cmdl_args,
-            )
-
-        model_reports.append({
-            "model": model,
-            "traces": group,
-            "html": group_html,
-        })
-
-    return model_reports
 
 
 def generate_plots(

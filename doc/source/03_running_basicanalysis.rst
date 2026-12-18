@@ -408,22 +408,23 @@ In the comparison:
 * Each trace is described with the efficiency metrics of its own programming
   model. Metrics that do not apply to a programming model, such as Device
   metrics for an MPI execution, are left empty.
-* Scaling detection and the metrics computed relative to a reference
-  execution, such as Global Efficiency and Computation Scalability, are not
-  computed across programming models.
-* Elapsed time and Speedup remain available. Speedup is the runtime ratio
-  relative to the first trace.
-* The interactive report contains a **Programming Model Comparison** tab and
-  one tab per programming model with the complete analysis of its traces.
+* The traces of each programming model form a group with its own reference
+  execution, the first trace of the group. Scaling detection, Speedup,
+  Efficiency, Global Efficiency, and the scalability metrics are computed
+  inside each group. They are never computed between different programming
+  models.
+* The interactive report is the usual one, with all the traces. Each column is
+  named with its group, for example ``8 [MPI]`` and ``4 × 1 GPU [MPI+CUDA]``.
 
-The first trace is the reference for Speedup. By default, traces are ordered
+By default, traces are ordered
 according to their parallel configuration (see `Trace ordering`_). To use a
-specific execution as reference, for example the legacy version of the
-application, list it first and preserve the input order:
+specific execution as the reference of its group, list it before the other
+traces of the group and preserve the input order:
 
 .. code-block:: sh
 
-   modelfactors.py --no-sort app_legacy_mpi.prv app_new_mpi_cuda.prv
+   modelfactors.py --no-sort app_mpi_8.prv app_mpi_16.prv \
+                   app_cuda_1N.prv app_cuda_2N.prv
 
 The comparison is supported for **Detailed** traces of MPI-based programming
 models, such as MPI, MPI+OpenMP, MPI+CUDA, and MPI+HIP, and for *nsys2prv*
@@ -440,9 +441,8 @@ same way:
                    app_nsys_1N.prv app_nsys_2N.prv
 
 Extrae traces of GPU applications without MPI are also accepted in this case.
-The report then contains the **Extrae and nsys2prv Comparison** tab, with all
-the traces, and one tab per tool with the complete analysis of its traces,
-including their scalability. Compare regions of the execution that are
+The groups are then the tools: the Extrae traces are relative to the first
+Extrae trace, and the *nsys2prv* traces to the first *nsys2prv* trace. Compare regions of the execution that are
 equivalent in both tools. *nsys2prv* traces have the MPI metrics when they were
 converted with the MPI events (``nsys2prv -t mpi_event_trace``), and the tools can measure different durations (see
 :ref:`sec:methodology-programming-model-comparison`).

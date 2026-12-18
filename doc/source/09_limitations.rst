@@ -499,18 +499,18 @@ The time of the CUDA calls on the Host differs too. In the same SIESTA traces, a
 kernel launch took about 12 microseconds in Extrae and 3.2 to 3.6 microseconds
 in *nsys2prv*, and the Host time in CUDA calls was about 3 times larger in
 Extrae. Offloading Efficiency was 64% to 77% in Extrae and 91% to 94% in
-*nsys2prv*. Part of this difference comes from the time in MPI, which is
-excluded in Extrae traces and counts as useful in *nsys2prv* traces. The rest
-comes from the longer CUDA calls. The two values should therefore not be
-compared directly.
+*nsys2prv* when the time in MPI counted as useful, and 86% to 91% with the MPI
+events, the same definition as in Extrae. The rest of the difference comes from
+the longer CUDA calls. The two values should therefore not be compared
+directly.
 
-Scalability metrics, Global Efficiency, Efficiency, and the detection of the
-scaling model are not computed across programming models, because they would
-compare computation performed on different kinds of resources. Speedup is
-computed relative to the first trace and should be interpreted as a comparison
-of elapsed times. When the compared executions solve different problems or
-problem sizes, Speedup does not represent a performance improvement of the
-same computation.
+Scalability metrics, Global Efficiency, Efficiency, Speedup, and the detection
+of the scaling model are computed for the traces of each programming model or
+tool, relative to the first trace of the group. They are not computed between
+groups, because they would compare computation performed on different kinds of
+resources or measured with different overheads. Compare the elapsed times to
+know which implementation is faster, and only when the executions solve the
+same problem.
 
 The comparison relates metrics that represent the same performance factor in
 each programming model, but these metrics may be computed from different
@@ -518,7 +518,3 @@ quantities. For example, the MPI metrics of an MPI execution are based on
 useful computation, while those of a hybrid execution are based on the time
 spent outside MPI. Small differences between executions should therefore be
 interpreted with care.
-
-The interactive report embeds the complete report of each programming model.
-When many programming models are compared, the report file is therefore
-larger than the report of a single analysis.

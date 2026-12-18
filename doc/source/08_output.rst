@@ -72,9 +72,9 @@ are also shown. The cfg is generated with
 ``cfgs/nsys2prv/generate_useful_duration_cfg.py``, which can also write a
 0/1 version with an analyzer to check it with paramedir.
 
-When the analyzed traces use different programming models, the report
-contains a Programming Model Comparison tab and one tab per programming model
-with the complete report of its traces.
+When the analyzed traces use different programming models, or were generated
+with Extrae and *nsys2prv*, the report has the same views, with the group of
+each trace in the column names.
 
 See :doc:`07_performance_report` for a detailed description of the report,
 its analytical views, and its export capabilities.
@@ -190,10 +190,11 @@ also writes:
 ``comparison_metrics.csv``
    Contains the comparison of the efficiency metrics of the traces, with the
    same rows as the comparison table printed on the terminal. Cells of
-   metrics that do not apply to a programming model are empty. In this case,
-   the reference-based metrics in ``modelfactors.csv`` and
-   ``other_metrics.csv``, such as scalability metrics and Efficiency, are
-   reported as ``N/A``.
+   metrics that do not apply to a programming model are empty. The
+   reference-based metrics of this file, ``modelfactors.csv``, and
+   ``other_metrics.csv`` are relative to the first trace of each programming
+   model or tool. ``kernel_scaling.csv`` is written once per group, for example
+   ``kernel_scaling_Extrae.csv`` and ``kernel_scaling_nsys2prv.csv``.
 
 The availability of individual files and metrics depends on the programming
 model, the information contained in the traces, the number of analyzed

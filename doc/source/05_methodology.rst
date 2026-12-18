@@ -1048,7 +1048,7 @@ Comparison of programming models
 
 Executions that use different programming models can be compared, for example
 to evaluate a new MPI+CUDA implementation of an application against its legacy
-MPI or MPI+OpenMP version. Such a comparison is not a scaling study: the
+MPI or MPI+OpenMP version. A comparison between models is not a scaling study: the
 executions use different kinds of parallel resources and their efficiency
 metrics are defined by different models.
 
@@ -1160,28 +1160,23 @@ Reference execution and Speedup
 
 Scalability metrics, such as Computation Scalability and its IPC,
 Instruction, and Frequency factors, compare the computation of an execution
-with that of a reference execution. Across programming models, this
-comparison mixes different kinds of computation, for example CPU-only useful
+with that of a reference execution. Between programming models, this
+would mix different kinds of computation, for example CPU-only useful
 computation and CPU+GPU useful computation, and the resulting values would not
-be meaningful. For the same reason, scaling detection is not applied.
-BasicAnalysis therefore does not compute these metrics, nor the Global
-Efficiency and Efficiency metrics that depend on them, across programming
-models.
+be meaningful. Between tools, it would mix their different overheads.
 
-Elapsed time and Speedup remain available. Speedup is the ratio between the
-elapsed time of the first execution and that of each execution, and directly
-answers whether an implementation is faster than the reference. IPC and
-processor frequency are reported for each execution as general metrics.
+BasicAnalysis therefore makes one group with the traces of each programming
+model or tool. The reference execution of a group is its first trace.
+Scaling detection, Speedup, Efficiency, Global Efficiency, and the scalability
+metrics are computed inside each group, with the same definitions and the
+same values as in an analysis of the traces of that group alone. A group with
+one trace has no scalability metrics.
 
-Analysis per programming model
-------------------------------
-
-The comparison is complemented by the analysis of the executions of each
-programming model as an independent set. When several executions use the same
-programming model, this analysis includes the usual scaling analysis between
-them. The comparison therefore identifies how the implementations differ,
-while the per-model analysis explains the behavior of each implementation in
-detail.
+To know whether an implementation is faster than another one, compare the
+elapsed time of their executions. Speedup values of different groups have
+different references: they show which implementation scales better, not which
+one is faster. IPC and processor frequency are reported for each execution as
+general metrics.
 
 
 Complementary analytical views

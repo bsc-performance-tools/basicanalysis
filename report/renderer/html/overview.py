@@ -138,6 +138,23 @@ def _trace_resource_columns(
     )
 
 
+def merge_columns(trace_columns):
+    """Columns of a table with traces of one or several programming models:
+    those of each trace, without repeating a field."""
+
+    columns = {}
+    for fields in trace_columns:
+        for field_name, label in fields:
+            columns.setdefault(field_name, label)
+    return tuple(columns.items())
+
+
+def _trace_model_key(trace: TraceInfo) -> str:
+    """Return the model key of the overview tables for one trace."""
+
+    return _overview_model_key(*_split_trace_mode(trace.mode))
+
+
 def _execution_mapping_columns(
     model_key: str,
 ) -> Tuple[Tuple[str, str], ...]:
@@ -384,20 +401,11 @@ def render_trace_configuration(
             "<p>No trace configuration information available.</p>"
         )
 
-    first_trace = traces[0]
-
-    first_collection_mode, first_programming_model = _split_trace_mode(
-        first_trace.mode
-    )
-
-    model_key = _overview_model_key(
-        first_collection_mode,
-        first_programming_model,
-    )
-
-    resource_columns = _trace_resource_columns(
-        model_key
-    )
+    trace_columns = [
+        _trace_resource_columns(_trace_model_key(trace))
+        for trace in traces
+    ]
+    resource_columns = merge_columns(trace_columns)
 
     # The trace mode is shown once when all traces share it, and as a
     # column only when the analyzed traces have different modes.
@@ -433,7 +441,7 @@ def render_trace_configuration(
     lines.append("</thead>")
     lines.append("<tbody>")
 
-    for trace in traces:
+    for trace, own_columns in zip(traces, trace_columns):
         trace_collection_mode, programming_model = (
             _split_trace_mode(trace.mode)
         )
@@ -469,7 +477,7 @@ def render_trace_configuration(
             value = _format_resource_value(
                 trace,
                 field_name,
-            )
+            ) if field_name in dict(own_columns) else "-"
 
             lines.append(
                 "<td>{}</td>".format(
@@ -505,21 +513,9 @@ def render_execution_mapping(
             "<p>No execution mapping information available.</p>"
         )
 
-    # Use the same programming-model family already used
-    # by the Trace Configuration table.
-    first_trace = traces[0]
-
-    first_collection_mode, first_programming_model = _split_trace_mode(
-        first_trace.mode
-    )
-
-    model_key = _overview_model_key(
-        first_collection_mode,
-        first_programming_model,
-    )
-
-    mapping_columns = _execution_mapping_columns(
-        model_key
+    mapping_columns = merge_columns(
+        _execution_mapping_columns(_trace_model_key(trace))
+        for trace in traces
     )
 
     # Map trace IDs to names so the mapping table remains

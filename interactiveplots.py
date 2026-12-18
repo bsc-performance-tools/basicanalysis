@@ -26,6 +26,14 @@ from tracemetadata import (
     mpi_second_runtime,
 )
 from simulatedtraces import simulated_trace_note_html
+from comparison import (
+    NOT_APPLICABLE,
+    has_device_metrics,
+    has_nsys2prv_trace,
+    is_comparison_mode,
+    nsys2prv_comparison_notes,
+    trace_groups,
+)
 import gpuassessment
 from iometrics import (
     ACCESS_PATTERN_CLASSES as IO_ACCESS_PATTERN_CLASSES,
@@ -61,6 +69,7 @@ from report.renderer.html import (
     render_trace_configuration,
 )
 from report.renderer.html.overview import (
+    merge_columns,
     mean_streams_per_process_text,
     mean_text,
     trace_mode_tag_html,
@@ -186,11 +195,6 @@ _THRESHOLD_SCRIPT = """
         var key = "basicanalysis-thresholds:";
         try {
             key += window.top.location.pathname;
-            // A report embedded in the comparison report keeps its own views.
-            if (window.frameElement) {
-                var panel = window.frameElement.closest("[id]");
-                key += "#" + (panel ? panel.id : "frame");
-            }
         } catch (error) {
             key += window.location.pathname;
         }
@@ -1885,6 +1889,40 @@ def _overview_rows(other_metrics, trace_list, has_gpu=False,
     ]
 
 
+def _build_comparison_notice_html(trace_list, trace_mode):
+    """Notice of the Execution Overview in a comparison: the groups, the
+    reference of each one, and what differs between Extrae and nsys2prv."""
+
+    if not is_comparison_mode(trace_list, trace_mode):
+        return ""
+    with_nsys2prv = has_nsys2prv_trace(trace_list, trace_mode)
+    return """
+    <div class="analysis-scope-note">
+        <h3>{title}</h3>
+        <p>
+            Each column is named with its group, {kind}. Speedup, Efficiency
+            and the scalability metrics are relative to the first trace of
+            each group: {references}. Empty cells are metrics that do not
+            apply to a trace.
+        </p>
+        {notes}
+    </div>
+    """.format(
+        title=("Comparison of Extrae and nsys2prv traces" if with_nsys2prv
+               else "Comparison of programming models"),
+        kind=("the tool or programming model of the trace" if with_nsys2prv
+              else "the programming model of the trace"),
+        references=", ".join(
+            "<code>{}</code> ({})".format(
+                html.escape(os.path.basename(traces[0])), html.escape(name))
+            for name, traces in trace_groups(trace_list, trace_mode).items()),
+        notes="<ul>{}</ul>".format("".join(
+            "<li>{}</li>".format(html.escape(note))
+            for note in nsys2prv_comparison_notes(trace_list, trace_mode)))
+        if with_nsys2prv else "",
+    )
+
+
 def _build_overview_table_html(other_metrics, trace_list, trace_labels,
                                has_gpu=False, device_hwc_factors=None):
 
@@ -1896,7 +1934,7 @@ def _build_overview_table_html(other_metrics, trace_list, trace_labels,
     lines.append("<thead><tr>")
     lines.append("<th>Metric</th>")
     for header in headers:
-        lines.append("<th>{}</th>".format(header))
+        lines.append("<th>{}</th>".format(_column_header_html(header)))
     lines.append("</tr></thead>")
 
     lines.append("<tbody>")
@@ -2013,7 +2051,8 @@ def _build_io_diagnostics_table_html(other_metrics, trace_list, trace_labels,
         return ""
 
     header = ''.join(
-        '<th>{}</th>'.format(html.escape(label)) for label in trace_labels)
+        '<th>{}</th>'.format(_column_header_html(label))
+        for label in trace_labels)
 
     return (
         "<table class='metric-table io-diagnostics-table'>"
@@ -3202,7 +3241,7 @@ def _build_indicator_card_html(factors, metric_keys, metric_info, trace_list,
             html.escape(table_label or header)),
     ]
     for label in trace_labels:
-        lines.append("<th>{}</th>".format(html.escape(label)))
+        lines.append("<th>{}</th>".format(_column_header_html(label)))
     lines.append("</tr></thead><tbody>")
 
     for metric_key in keys:
@@ -3302,7 +3341,7 @@ def _build_grouped_indicator_card_html(groups, sources, trace_list,
             html.escape(table_label or header)),
     ]
     for label in trace_labels:
-        lines.append("<th>{}</th>".format(html.escape(label)))
+        lines.append("<th>{}</th>".format(_column_header_html(label)))
     lines.append("</tr></thead><tbody>")
 
     for group_label, rows in shown:
@@ -3902,7 +3941,7 @@ KERNEL_OTHERS_COLOUR = "#c9d3de"
 KERNEL_SCALING_PLOT_COLOURS = ["#257de0", "#f47230", "#00b894", "#9b2c5e",
                                "#f2a600", "#008a17"]
 # Colour of execution i in the plots with one colour per execution.
-EXECUTION_COLOURS = KERNEL_SCALING_PLOT_COLOURS
+EXECUTION_COLOURS = KERNEL_ADDED_COLOURS
 
 
 def _execution_colour(index):
@@ -5991,7 +6030,9 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         labels = _kernel_plot_labels(
             metrics_result.get("kernel_launch_config") or [])
         for row in ((metrics_result.get("kernel_launch_config") or [])
-                    + (metrics_result.get("kernel_scaling") or [])
+                    + [row for _name, _group, rows in
+                       metrics_result.get("kernel_scaling") or []
+                       for row in rows]
                     + ((metrics_result.get("gpu_imbalance") or {}).get(
                         "kernels") or [])):
             if row.get("display") in labels:
@@ -6025,14 +6066,28 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         cards["kernel_profile"] = _build_kernel_time_profile_html(
             kernels, trace_list, trace_labels, printable=printable)
         # Device Computation Scalability: only what changes.
-        kernel_scaling = (
-            _slide_figure("computation", _build_kernel_added_bar_html(
-                kernels, trace_list, trace_labels))
-            + _slide_figure("computation", _build_kernel_scaling_plot_html(
-                kernels, trace_list, trace_labels))
-            + _build_kernel_scaling_html(
-                metrics_result.get("kernel_scaling") or [], kernels,
-                trace_list, trace_labels, printable=printable))
+        # Each group of a comparison with its own reference.
+        scaling = metrics_result.get("kernel_scaling") or [
+            ("", trace_list, [])]
+        for name, group, rows in scaling:
+            if len(group) < 2:
+                continue
+            group_labels = [trace_labels[trace_list.index(trace)]
+                            for trace in group]
+            group_kernels = [row for row in kernels if any(
+                trace in row["traces"] for trace in group)]
+            if name:
+                kernel_scaling += "<h4>{} traces</h4>".format(
+                    html.escape(name))
+            kernel_scaling += (
+                _slide_figure("computation", _build_kernel_added_bar_html(
+                    group_kernels, group, group_labels))
+                + _slide_figure(
+                    "computation", _build_kernel_scaling_plot_html(
+                        group_kernels, group, group_labels))
+                + _build_kernel_scaling_html(
+                    rows, group_kernels, group, group_labels,
+                    printable=printable))
     cards["kernel_scaling"] = kernel_scaling
 
     # Device Communication Efficiency.
@@ -7153,18 +7208,21 @@ def _cell_text_color(value, thresholds=None):
     return "#333333"
 
 def _inner_model_name(trace_mode, trace_list):
-    """Return X from Detailed+MPI+X or nsys2prv+MPI+X."""
+    """Return X from Detailed+MPI+X or nsys2prv+MPI+X; "X/Y" in a comparison
+    of traces with two second runtimes."""
+    runtimes = []
     for trace in trace_list:
         runtime = mpi_second_runtime(trace_mode[trace])
-        if runtime:
-            return runtime
-    return "X"
+        if runtime and runtime not in runtimes:
+            runtimes.append(runtime)
+    return "/".join(runtimes) or "X"
 
 
 # Scaling ratio of each scaled metric and trace (Metric Details), and the
 # Host metrics whose workload is assumed (dimmed in the efficiency tables).
 # Set by _set_scaling_context for each report.
-_SCALING_CONTEXT = {"notes": {}, "dimmed": frozenset(), "workload": {}}
+_SCALING_CONTEXT = {"notes": {}, "dimmed": frozenset(), "workload": {},
+                    "groups": []}
 
 # Why they are dimmed (tooltip and Metric Details).
 HOST_WORKLOAD_ASSUMED = (
@@ -7265,13 +7323,10 @@ def _workload_mark_html(metric_key):
     ).format(html.escape(text, quote=True), WORKLOAD_MARK)
 
 
-def _set_scaling_context(metrics_result, raw_data, trace_list):
-    """Prepare the scaling notes of the Metric Details and the Host metrics
-    to dim, for the report being built."""
-
-    scaling_info = metrics_result.get("scaling_info")
-    notes = {}
-    dimmed = set()
+def _add_scaling_notes(notes, dimmed, scaling_info, raw_data, trace_list,
+                       group):
+    """Scaling notes of the traces of a group (all the traces without
+    comparison), relative to its first trace."""
 
     if scaling_info is not None and scaling_info.has_scaling_analysis:
         domains = bool(scaling_info.domain_modes)
@@ -7280,12 +7335,13 @@ def _set_scaling_context(metrics_result, raw_data, trace_list):
             parts = []
             for label, domain in levels:
                 text = _scaling_ratio_text(
-                    scaling_info, raw_data, trace_list, trace, domain)
+                    scaling_info, raw_data, group, trace, domain)
                 parts.append(label + text if label else text)
             return "Scaling ratio: " + "; ".join(parts)
 
-        for index, trace in enumerate(trace_list):
-            if index == 0:
+        for trace in group:
+            index = trace_list.index(trace)
+            if trace == group[0]:
                 text = "Scaling ratio: 1 (reference execution)"
                 levels = {key: text for key in (
                     _HOST_SCALED_KEYS + _DEVICE_SCALED_KEYS
@@ -7318,13 +7374,94 @@ def _set_scaling_context(metrics_result, raw_data, trace_list):
             assumed = ". " + HOST_WORKLOAD_ASSUMED + "."
             for key in _HOST_SCALED_KEYS:
                 for index in notes.get(key, {}):
-                    if index != "0":
+                    if index != str(trace_list.index(group[0])):
                         notes[key][index] += assumed
+
+
+def _gpu_columns(trace_list, trace_labels, trace_mode):
+    """Traces with GPU and their labels: the columns of the Complementary
+    Metrics in a comparison with traces without GPU."""
+    columns = [(trace, label) for trace, label in zip(trace_list, trace_labels)
+               if has_device_metrics(trace_mode.get(trace, ""))]
+    if not columns:
+        return trace_list, trace_labels
+    return [trace for trace, _ in columns], [label for _, label in columns]
+
+
+def _set_scaling_context(metrics_result, raw_data, trace_list):
+    """Prepare the scaling notes of the Metric Details and the Host metrics
+    to dim, for the report being built. In a comparison, each group of
+    traces has its own scaling and reference execution."""
+
+    groups = metrics_result.get("scaling_groups") or [
+        ("", trace_list, metrics_result.get("scaling_info"))]
+    notes = {}
+    dimmed = set()
+    workload = {}
+    for _name, group, scaling_info in groups:
+        _add_scaling_notes(
+            notes, dimmed, scaling_info, raw_data, trace_list, group)
+        for key, text in _workload_marks(scaling_info, group).items():
+            workload[key] = (workload[key] + " " + text
+                             if workload.get(key, text) != text else text)
 
     _SCALING_CONTEXT["notes"] = notes
     _SCALING_CONTEXT["dimmed"] = frozenset(dimmed)
-    _SCALING_CONTEXT["workload"] = _workload_marks(scaling_info, trace_list)
+    _SCALING_CONTEXT["workload"] = workload
     _SCALING_CONTEXT["raw_data"] = raw_data
+    _SCALING_CONTEXT["groups"] = [
+        (name, [trace_list.index(trace) for trace in group], scaling_info)
+        for name, group, scaling_info in groups]
+
+
+def _group_indices(count):
+    """Positions of the traces of each group of a comparison, or one group
+    with the count executions."""
+    groups = [indices for _name, indices, _info in _SCALING_CONTEXT["groups"]]
+    if sum(len(indices) for indices in groups) != count:
+        return [list(range(count))]
+    return groups
+
+
+def _column_header_html(label):
+    """Header of a trace column: in a comparison, the group in a second
+    line, so that the columns are narrower."""
+    text = html.escape(label)
+    if len(_SCALING_CONTEXT["groups"]) < 2:
+        return text
+    return text.replace(" [", " <br>[", 1)
+
+
+def _axis_title(description):
+    """Title of the axis of the executions. The description of a comparison
+    of programming models, with the configuration of each one, is too long."""
+    if description and "; " in description:
+        return "Execution configuration"
+    return description
+
+
+def _axis_labels(labels):
+    """Labels of a plot axis: in a comparison, the group in a second line."""
+    if len(_group_indices(len(labels))) < 2:
+        return labels
+    return [label.replace(" [", "<br>[", 1) for label in labels]
+
+
+def _split_lines(labels, *series):
+    """Labels and series of a line plot without a line between the groups of
+    a comparison: a point without value after each group."""
+    groups = _group_indices(len(labels))
+    if len(groups) < 2:
+        return [labels] + list(series)
+    result = []
+    for number, values in enumerate((labels,) + series):
+        line = []
+        for indices in groups:
+            if line:
+                line.append(line[-1] if number == 0 else None)
+            line += [values[index] for index in indices]
+        result.append(line)
+    return result
 
 
 def _scaling_notes_script():
@@ -7454,10 +7591,26 @@ def _build_scaling_levels_html(scaling_model):
 
 
 def _build_scaling_model_html(scaling_model):
-    """Build the scaling-model summary shown in Computation Scalability."""
+    """Build the scaling-model summary shown in Computation Scalability: one
+    per group of traces in a comparison."""
 
     if scaling_model is None:
         return ""
+
+    groups = _SCALING_CONTEXT["groups"]
+    if len(groups) < 2:
+        return _build_scaling_model_panel_html(scaling_model)
+    return "".join(
+        _build_scaling_model_panel_html(group_model, name)
+        for name, _indices, group_model in groups
+        if group_model.has_scaling_analysis)
+
+
+def _build_scaling_model_panel_html(scaling_model, group=""):
+    """Scaling model of the traces, or of one group of a comparison."""
+
+    title = "Scaling model" + (
+        " of the {} traces".format(html.escape(group)) if group else "")
 
     if (scaling_model.workload_ratios is not None
             or scaling_model.domain_modes):
@@ -7473,7 +7626,7 @@ def _build_scaling_model_html(scaling_model):
         return """
         <section class="scaling-model-panel">
             <div class="scaling-model-header">
-                <h3>Scaling model</h3>
+                <h3>{title}</h3>
                 <p>
                     Scaling used by each level of the analysis to compute
                     the scalability metrics.
@@ -7483,6 +7636,7 @@ def _build_scaling_model_html(scaling_model):
             {warning_html}
         </section>
         """.format(
+            title=title,
             levels_html=_build_scaling_levels_html(scaling_model),
             warning_html=warning_html,
         )
@@ -7505,7 +7659,7 @@ def _build_scaling_model_html(scaling_model):
     return """
     <section class="scaling-model-panel">
         <div class="scaling-model-header">
-            <h3>Scaling model</h3>
+            <h3>{title}</h3>
             <p>
                 Scaling behavior detected from the analyzed executions and
                 the model used to compute the scalability metrics.
@@ -7539,6 +7693,7 @@ def _build_scaling_model_html(scaling_model):
         {warning_html}
     </section>
     """.format(
+        title=title,
         detected=html.escape(detected),
         selected=html.escape(selected),
         selection=html.escape(selection),
@@ -7614,37 +7769,30 @@ def _build_scaling_trends_html(
     # Ideal speedup
     # --------------------------------------------------
 
-    reference_units = next(
-        (
-            value
-            for value in parallel_units
-            if value is not None
-        ),
-        None,
-    )
-
-    if reference_units not in (
-            None,
-            0.0):
-        ideal_speedup = [
-            (
-                value / reference_units
-                if value is not None
-                else None
-            )
-            for value in parallel_units
-        ]
-    else:
-        ideal_speedup = [
-            None
-            for _ in parallel_units
-        ]
+    # Relative to the first execution (of each group in a comparison).
+    ideal_speedup = [None] * len(parallel_units)
+    for indices in _group_indices(len(parallel_units)):
+        reference_units = next(
+            (parallel_units[index] for index in indices
+             if parallel_units[index] is not None), None)
+        if not reference_units:
+            continue
+        for index in indices:
+            if parallel_units[index] is not None:
+                ideal_speedup[index] = (
+                    parallel_units[index] / reference_units)
 
     # Efficiency is represented as a ratio in other_metrics.
     ideal_efficiency = [
         1.0
         for _ in trend_values
     ]
+
+    labels = categories = _axis_labels(labels)
+    (labels, speedup_values, ideal_speedup, efficiency_values,
+     ideal_efficiency) = _split_lines(
+         labels, speedup_values, ideal_speedup, efficiency_values,
+         ideal_efficiency)
 
     # --------------------------------------------------
     # Speedup plot
@@ -7743,10 +7891,10 @@ def _build_scaling_trends_html(
     )
 
     speedup_fig.update_xaxes(
-        title=configuration_description,
+        title=_axis_title(configuration_description),
         type="category",
         categoryorder="array",
-        categoryarray=labels,
+        categoryarray=categories,
         tickangle=0,
         showgrid=True,
         gridcolor="#b8b8b8",
@@ -7870,10 +8018,10 @@ def _build_scaling_trends_html(
     )
 
     efficiency_fig.update_xaxes(
-        title=configuration_description,
+        title=_axis_title(configuration_description),
         type="category",
         categoryorder="array",
-        categoryarray=labels,
+        categoryarray=categories,
         tickangle=0,
         showgrid=True,
         gridcolor="#b8b8b8",
@@ -8006,6 +8154,7 @@ def _build_metric_trend_plot_html(
     # Build Plotly figure
     # --------------------------------------------------
 
+    trace_labels = _axis_labels(list(trace_labels))
     fig = go.Figure()
 
     for metric_key, values in available_metrics:
@@ -8022,10 +8171,12 @@ def _build_metric_trend_plot_html(
             )
         )
 
+        line_labels, line_values = _split_lines(trace_labels, values)
+
         fig.add_trace(
             go.Scatter(
-                x=trace_labels,
-                y=values,
+                x=line_labels,
+                y=line_values,
                 mode="lines+markers",
                 name=metric_label,
                 connectgaps=False,
@@ -8090,7 +8241,7 @@ def _build_metric_trend_plot_html(
     )
 
     fig.update_xaxes(
-        title=x_axis_title,
+        title=_axis_title(x_axis_title),
         type="category",
         categoryorder="array",
         categoryarray=trace_labels,
@@ -8784,13 +8935,22 @@ def _build_report_trace_labels(report_traces):
     if not report_traces:
         return []
 
+    # In a comparison, the label names the group of the trace (tool or
+    # programming model).
+    modes = {index: trace_info.get("mode", "unknown")
+             for index, trace_info in enumerate(report_traces)}
+    group_suffix = {}
+    for name, indices in trace_groups(list(modes), modes).items():
+        for index in indices:
+            group_suffix[index] = " [{}]".format(name) if name else ""
+
     # First build labels without Trace IDs.
     base_labels = [
         _report_trace_label(
             trace_info,
             include_trace_id=False,
-        )
-        for trace_info in report_traces
+        ) + group_suffix[index]
+        for index, trace_info in enumerate(report_traces)
     ]
 
     # Count repeated configurations.
@@ -8805,15 +8965,15 @@ def _build_report_trace_labels(report_traces):
     # disambiguation.
     trace_labels = []
 
-    for trace_info, base_label in zip(
+    for index, (trace_info, base_label) in enumerate(zip(
             report_traces,
-            base_labels):
+            base_labels)):
 
         if label_counts[base_label] > 1:
             label = _report_trace_label(
                 trace_info,
                 include_trace_id=True,
-            )
+            ) + group_suffix[index]
         else:
             label = base_label
 
@@ -8832,7 +8992,15 @@ def _build_trace_column_description(report):
     if not traces:
         return ""
 
-    return configuration_description([traces[0].get("mode", "unknown")])
+    modes = {index: trace_info.get("mode", "unknown")
+             for index, trace_info in enumerate(traces)}
+    description = configuration_description(modes.values())
+    if description is not None:
+        return description
+    # Programming models with different configurations: the one of each group.
+    return "; ".join(
+        "{} [{}]".format(configuration_description([modes[indices[0]]]), name)
+        for name, indices in trace_groups(list(modes), modes).items())
 
 
 def _build_trace_header_note(
@@ -8938,17 +9106,18 @@ def _build_trace_config_table_html(report):
     if not traces:
         return "<p>No trace configuration information available.</p>"
 
-    first_mode = traces[0].get("mode", "unknown")
+    model_keys = []
+    for trace in traces:
+        collection_mode, programming_model = _split_trace_mode(
+            trace.get("mode", "unknown"))
+        # GPU traces generated with nsys2prv: MPI+GPU layout with processes.
+        model_keys.append(
+            "tasks_gpu" if collection_mode == "nsys2prv"
+            else _programming_model_key(programming_model))
+    model_key = model_keys[0]
 
-    collection_mode, programming_model = _split_trace_mode(first_mode)
-
-    model_key = _programming_model_key(programming_model)
-
-    # GPU traces generated with nsys2prv: MPI+GPU layout with processes.
-    if collection_mode == "nsys2prv":
-        model_key = "tasks_gpu"
-
-    resource_columns = _trace_resource_columns(model_key)
+    trace_columns = [_trace_resource_columns(key) for key in model_keys]
+    resource_columns = merge_columns(trace_columns)
 
     # The trace mode is shown once when all traces share it.
     collection_modes = [
@@ -8985,7 +9154,7 @@ def _build_trace_config_table_html(report):
     html_lines.append("</tr></thead>")
     html_lines.append("<tbody>")
 
-    for trace in traces:
+    for trace, own_columns in zip(traces, trace_columns):
         trace_collection_mode, programming_model = _split_trace_mode(
             trace.get("mode", "unknown")
         )
@@ -9020,12 +9189,13 @@ def _build_trace_config_table_html(report):
         )
 
         for field, _ in resource_columns:
-            value = trace.get(field, "-")
+            value = (trace.get(field, "-") if field in dict(own_columns)
+                     else "-")
 
             if field == "gpu_streams_per_rank" and value == -1:
                 value = mean_streams_per_process_text(
                     trace.get("gpu_streams"), trace.get("tasks"))
-            elif field == "threads" and not trace.get(
+            elif field == "threads" and value != "-" and not trace.get(
                     "threads_uniform", True):
                 value = mean_text(trace.get("processes"), trace.get("tasks"))
 
@@ -11054,7 +11224,7 @@ def _build_efficiency_table_html( metric_keys, metric_info, metric_sources,
 
     for header in headers:
         lines.append(
-            "<th>{}</th>".format(html.escape(header))
+            "<th>{}</th>".format(_column_header_html(header))
         )
 
     lines.append("</tr>")
@@ -11116,6 +11286,11 @@ def _build_efficiency_table_html( metric_keys, metric_info, metric_sources,
                 metric_key,
                 trace,
             )
+
+            # Comparison: the metric does not apply to this trace.
+            if raw_value == NOT_APPLICABLE:
+                lines.append("<td class='metric-value-cell'></td>")
+                continue
 
             value = _clean_value(raw_value)
             trace_label = headers[index]
@@ -17584,10 +17759,12 @@ def build_basicanalysis_interactive_report_html(metrics_result,
     device_hwc_html = ""
 
     if _has_complementary_metrics(metrics_result, trace_list, trace_mode):
+        gpu_traces, gpu_labels = _gpu_columns(
+            trace_list, trace_labels, trace_mode)
         device_hwc_html = _build_device_hwc_section(
             metrics_result=metrics_result,
-            trace_list=trace_list,
-            trace_labels=trace_labels,
+            trace_list=gpu_traces,
+            trace_labels=gpu_labels,
             trace_header_note=trace_header_note,
             trace_column_description=trace_column_description,
             paraver_views={
@@ -17611,7 +17788,8 @@ def build_basicanalysis_interactive_report_html(metrics_result,
             trace_column_description=trace_column_description,
         )
 
-    overview_html = _build_overview_table_html(
+    overview_html = _build_comparison_notice_html(
+        trace_list, trace_mode) + _build_overview_table_html(
         other_metrics,
         trace_list,
         trace_labels,
@@ -17724,9 +17902,10 @@ def build_basicanalysis_interactive_report_html(metrics_result,
     # MPI+GPU and GPU without MPI share the Host/Device model.
     if (
         metrics_result["kind"] == "hybrid"
-        and (
-            is_mpi_gpu_mode(trace_mode[trace_list[0]])
-            or is_host_gpu_mode(trace_mode[trace_list[0]])
+        and any(
+            is_mpi_gpu_mode(trace_mode[trace])
+            or is_host_gpu_mode(trace_mode[trace])
+            for trace in trace_list
         )
     ):
         host_factors = metrics_result["host_factors"]
@@ -19135,7 +19314,8 @@ def _build_basicanalysis_printable_report_html(
 
 
     other_metrics = metrics_result["other_metrics"]
-    overview_html = _build_overview_table_html(
+    overview_html = _build_comparison_notice_html(
+        trace_list, trace_mode) + _build_overview_table_html(
         other_metrics,
         trace_list,
         trace_labels,
@@ -19744,8 +19924,10 @@ def _build_basicanalysis_printable_report_html(
                 DEVICE_HWC_CHAIN_ORDER + DEVICE_HWC_INDICATOR_ORDER,
                 DEVICE_HWC_METRIC_INFO,
             )
+        gpu_traces, gpu_labels = _gpu_columns(
+            trace_list, trace_labels, trace_mode)
         _, complementary_keys = _build_complementary_cards(
-            metrics_result, trace_list, trace_labels, "print-device-hwc",
+            metrics_result, gpu_traces, gpu_labels, "print-device-hwc",
             printable=True)
         complementary_keys = [key for key in complementary_keys
                               if key in GPU_ASSESSMENT_METRIC_INFO]
@@ -19758,8 +19940,8 @@ def _build_basicanalysis_printable_report_html(
 
         device_hwc_print_html = _build_printable_device_hwc_section(
             metrics_result=metrics_result,
-            trace_list=trace_list,
-            trace_labels=trace_labels,
+            trace_list=gpu_traces,
+            trace_labels=gpu_labels,
             trace_column_description=trace_column_description,
             section_number=device_hwc_section_number,
         )

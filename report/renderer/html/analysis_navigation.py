@@ -1363,7 +1363,7 @@ def _render_navigation_script() -> str:
             function fitPrintableTables(printableReport) {
                 printableReport.querySelectorAll(
                     ".metric-table-card table, .io-table-wrap table, "
-                    + ".io-files-table-wrap table"
+                    + ".io-files-table-wrap table, table.metric-table"
                 ).forEach(function (table) {
                     const available = printableReport.clientWidth - 4;
                     const width = table.getBoundingClientRect().width;
@@ -1888,9 +1888,12 @@ def _render_navigation_script() -> str:
 
                 // Keep the trace IDs ([T1], [T2], ...) so that the
                 // exported tables can be referenced in papers and slides.
+                // A header in two lines (comparisons) is kept as it is.
                 headerCells.forEach(function (cell) {
-                    cell.textContent =
-                        cell.textContent.trim();
+                    if (!cell.children.length) {
+                        cell.textContent =
+                            cell.textContent.trim();
+                    }
                 });
 
                 // html2canvas drops the space of "Not separated".

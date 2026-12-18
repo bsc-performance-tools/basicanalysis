@@ -11,14 +11,16 @@ from comparison import (
     build_comparison_device_rows,
     build_comparison_rows,
     check_comparison_support,
-    clear_reference_metrics,
-    comparison_title,
+    fill_host_level,
+    fill_mpi_level,
     get_comparison_scaling_info,
     get_programming_model,
     get_second_level_runtime,
     is_comparison_mode,
     is_gpu_model,
+    merge_factors,
     print_comparison_info,
+    trace_groups,
 )
 
 
@@ -124,19 +126,8 @@ class ComparisonModeTests(unittest.TestCase):
                     self.assertRaises(SystemExit):
                 check_comparison_support(list(trace_mode), trace_mode)
 
-    def test_titles(self):
+    def test_nsys2prv_model_name(self):
         self.assertEqual(get_programming_model("nsys2prv+CUDA"), "nsys2prv")
-        self.assertEqual(comparison_title(
-            [CUDA, NSYS], {CUDA: "Detailed+MPI+CUDA", NSYS: "nsys2prv+CUDA"}),
-            "Extrae and nsys2prv Comparison")
-        self.assertEqual(comparison_title(
-            [CUDA, MPI], {CUDA: "Detailed+MPI+CUDA", MPI: "Detailed+MPI"}),
-            "Programming Model Comparison")
-
-    def test_scaling_info_disables_scaling_analysis(self):
-        scaling_info = get_comparison_scaling_info()
-        self.assertFalse(scaling_info.has_scaling_analysis)
-        self.assertEqual(scaling_info.selected, "strong")
 
 
 class _ComparisonFixture(unittest.TestCase):
@@ -151,7 +142,8 @@ class _ComparisonFixture(unittest.TestCase):
 
         self.mod_factors = _factors(
             ("parallel_eff", "load_balance", "comm_eff",
-             "serial_eff", "transfer_eff"),
+             "serial_eff", "transfer_eff", "global_eff", "comp_scale",
+             "ipc_scale", "inst_scale", "freq_scale"),
             {CUDA: 1.0, MPI: 2.0, OMP: 3.0},
         )
         self.hybrid_factors = _factors(
@@ -163,12 +155,13 @@ class _ComparisonFixture(unittest.TestCase):
         self.host_factors = _factors(
             ("host_parallel_eff", "mpi_parallel_eff", "mpi_load_balance",
              "mpi_comm_eff", "serial_eff", "transfer_eff",
-             "dev_offload_eff"),
+             "dev_offload_eff", "host_global_eff", "host_comp_scale",
+             "host_ipc_scale", "host_inst_scale", "host_freq_scale"),
             {CUDA: 100.0, MPI: 'Non-Avail', OMP: 'Non-Avail'},
         )
         self.device_factors = _factors(
             ("dev_parallel_eff", "dev_load_balance", "dev_comm_eff",
-             "dev_orches_eff"),
+             "dev_orches_eff", "dev_global_eff", "dev_comp_scale"),
             {CUDA: 50.0, MPI: 'N/A', OMP: 'N/A'},
         )
 
@@ -197,6 +190,9 @@ class ComparisonRowsTests(_ComparisonFixture):
         self.assertEqual(top[CUDA], 100.0)
         self.assertEqual(top[MPI], 2.0)
         self.assertEqual(top[OMP], 3.0)
+
+        scalability = rows['Host Computation scalability']
+        self.assertEqual(scalability, {CUDA: 100.0, MPI: 2.0, OMP: 3.0})
 
     def test_not_applicable_cells_are_empty(self):
         rows = self._rows([CUDA, MPI, OMP])
@@ -239,6 +235,9 @@ class Nsys2prvRowsTests(_ComparisonFixture):
         self.trace_mode[NSYS] = "nsys2prv+CUDA"
         self.host_factors['host_parallel_eff'][NSYS] = 70.0
         self.host_factors['dev_offload_eff'][NSYS] = 70.0
+        for key in ('host_global_eff', 'host_comp_scale', 'host_ipc_scale',
+                    'host_inst_scale', 'host_freq_scale'):
+            self.host_factors[key][NSYS] = 70.0
         for values in self.device_factors.values():
             values[NSYS] = 40.0
         rows = dict(build_comparison_rows(
@@ -258,8 +257,11 @@ class Nsys2prvRowsTests(_ComparisonFixture):
         labels = [label for label, _values in build_comparison_rows(
             [CUDA, NSYS], self.trace_mode, self.mod_factors,
             self.hybrid_factors, self.host_factors)]
-        self.assertEqual(labels, ['Host Parallel efficiency',
-                                  '-- Offloading efficiency'])
+        self.assertEqual(labels, [
+            'Host Global efficiency', 'Host Parallel efficiency',
+            '-- Offloading efficiency', 'Host Computation scalability',
+            '-- IPC scalability', '-- Instruction scalability',
+            '-- Frequency scalability'])
 
 
 class ComparisonCellsTests(_ComparisonFixture):
@@ -307,105 +309,119 @@ class ComparisonCellsTests(_ComparisonFixture):
         )
 
 
-class ClearReferenceMetricsTests(unittest.TestCase):
+class TraceGroupsTests(unittest.TestCase):
+    """Each programming model or tool is a group with its own reference."""
 
-    def test_reference_metrics_become_not_applicable(self):
-        trace_list = [CUDA, MPI]
-        mod_factors = _factors(
-            ("global_eff", "comp_scale", "parallel_eff"),
-            {CUDA: 90.0, MPI: 0.0},
-        )
-        other_metrics = _factors(
-            ("efficiency", "speedup"),
-            {CUDA: 1.0, MPI: 0.5},
-        )
+    MODES = {"e4": "Detailed+MPI+CUDA", "n4": "nsys2prv+MPI+CUDA",
+             "e8": "Detailed+MPI+CUDA", "n8": "nsys2prv+MPI+CUDA"}
 
-        clear_reference_metrics(trace_list, {
-            'mod_factors': mod_factors,
-            'other_metrics': other_metrics,
-        })
+    def test_groups_keep_the_order_of_the_traces(self):
+        self.assertEqual(
+            dict(trace_groups(list(self.MODES), self.MODES)),
+            {"Extrae": ["e4", "e8"], "nsys2prv": ["n4", "n8"]})
+        self.assertEqual(
+            list(trace_groups([MPI, OMP], {MPI: "Detailed+MPI",
+                                           OMP: "Detailed+MPI+OpenMP"})),
+            ["MPI", "MPI+OpenMP"])
+        self.assertEqual(
+            dict(trace_groups(["e4", "e8"], self.MODES)), {"": ["e4", "e8"]})
 
-        self.assertEqual(mod_factors['comp_scale'][MPI], 'N/A')
-        self.assertEqual(mod_factors['global_eff'][CUDA], 'N/A')
-        self.assertEqual(other_metrics['efficiency'][MPI], 'N/A')
+    def test_scaling_analysis_when_a_group_has_it(self):
+        info = collections.namedtuple("Info", "has_scaling_analysis")
+        self.assertTrue(get_comparison_scaling_info(
+            [info(False), info(True)]).has_scaling_analysis)
+        self.assertFalse(get_comparison_scaling_info(
+            [info(False), info(False)]).has_scaling_analysis)
 
-        # Per-trace metrics and runtime Speedup are kept.
-        self.assertEqual(mod_factors['parallel_eff'][CUDA], 90.0)
-        self.assertEqual(other_metrics['speedup'][MPI], 0.5)
+    def test_merge_factors(self):
+        self.assertEqual(
+            merge_factors([{"pe": {"a": 1}}, {"pe": {"b": 2}, "lb": {"b": 3}}]),
+            {"pe": {"a": 1, "b": 2}, "lb": {"b": 3}})
+
+    def test_mpi_and_host_levels_of_traces_without_gpu(self):
+        modes = {CUDA: "Detailed+MPI+CUDA", MPI: "Detailed+MPI",
+                 OMP: "Detailed+MPI+OpenMP"}
+        mod = _factors(("global_eff", "parallel_eff", "load_balance",
+                        "comm_eff", "serial_eff", "transfer_eff"),
+                       {CUDA: 1.0, MPI: 2.0, OMP: 3.0})
+        hybrid = _factors(("hybrid_eff", "mpi_parallel_eff",
+                           "omp_parallel_eff"),
+                          {CUDA: 10.0, MPI: 'N/A', OMP: 30.0})
+        host = _factors(("host_global_eff", "mpi_parallel_eff",
+                         "dev_offload_eff"),
+                        {CUDA: 100.0, MPI: 0.0, OMP: 0.0})
+        device = _factors(("dev_parallel_eff",),
+                          {CUDA: 50.0, MPI: 0.0, OMP: 0.0})
+        traces = list(modes)
+        fill_host_level(host, device, mod, hybrid, traces, modes)
+        fill_mpi_level(hybrid, mod, traces, modes)
+        self.assertEqual(hybrid["mpi_parallel_eff"],
+                         {CUDA: 10.0, MPI: 2.0, OMP: 30.0})
+        self.assertEqual(hybrid["omp_parallel_eff"],
+                         {CUDA: 10.0, MPI: NOT_APPLICABLE, OMP: 30.0})
+        self.assertEqual(host["host_global_eff"],
+                         {CUDA: 100.0, MPI: 2.0, OMP: 3.0})
+        self.assertEqual(host["mpi_parallel_eff"],
+                         {CUDA: 100.0, MPI: 2.0, OMP: 30.0})
+        self.assertEqual(host["dev_offload_eff"],
+                         {CUDA: 100.0, MPI: NOT_APPLICABLE,
+                          OMP: NOT_APPLICABLE})
+        self.assertEqual(device["dev_parallel_eff"],
+                         {CUDA: 50.0, MPI: NOT_APPLICABLE,
+                          OMP: NOT_APPLICABLE})
 
 
+class SingleReportTests(unittest.TestCase):
+    """A comparison uses the report of any other analysis."""
 
-class PrintedComparisonTests(unittest.TestCase):
-    """The printed tables are split so that no column is cut."""
+    def setUp(self):
+        import interactiveplots
+        self.ip = interactiveplots
+        context = dict(interactiveplots._SCALING_CONTEXT)
+        self.addCleanup(interactiveplots._SCALING_CONTEXT.update, context)
 
-    def _tables(self, count, printable):
-        import comparisonreport as cr
-        from types import SimpleNamespace
+    def test_labels_name_the_group(self):
+        traces = [
+            {"id": 1, "mode": "Detailed+MPI+CUDA", "tasks": 4, "devices": 4},
+            {"id": 2, "mode": "nsys2prv+MPI+CUDA", "tasks": 4, "devices": 4},
+            {"id": 3, "mode": "nsys2prv+MPI+CUDA", "tasks": 4, "devices": 4}]
+        labels = self.ip._build_report_trace_labels(traces)
+        self.assertTrue(labels[0].endswith(" GPU [Extrae]"), labels)
+        self.assertIn("[T2]", labels[1])
+        self.assertTrue(labels[1].endswith("[nsys2prv]"), labels)
+        # One model: no group.
+        self.assertNotIn("nsys2prv", " ".join(
+            self.ip._build_report_trace_labels(traces[1:])))
 
-        traces = ["t{}.prv".format(i) for i in range(count)]
-        labels = ["{} x 1 GPU [T{}]".format(i, i + 1) for i in range(count)]
-        mode = {trace: "Detailed+MPI+CUDA" for trace in traces}
-        cells = {
-            trace: SimpleNamespace(metric_key="host_parallel_eff", value=50.0)
-            for trace in traces
-        }
-        rows = [("Host Parallel efficiency", cells, False)]
+    def test_lines_are_not_joined_between_groups(self):
+        self.ip._SCALING_CONTEXT["groups"] = [
+            ("Extrae", [0, 2], None), ("nsys2prv", [1, 3], None)]
+        labels, values = self.ip._split_lines(
+            ["a", "b", "c", "d"], [1, 2, 3, 4])
+        self.assertEqual(values, [1, 3, None, 2, 4])
+        self.assertEqual(labels, ["a", "c", "c", "b", "d"])
+        self.ip._SCALING_CONTEXT["groups"] = [("", [0, 1, 2, 3], None)]
+        self.assertEqual(self.ip._split_lines(["a", "b"], [1, 2]),
+                         [["a", "b"], [1, 2]])
 
-        groups = (cr._print_trace_groups(traces, labels) if printable
-                  else [(traces, labels)])
-        return labels, [
-            cr._build_comparison_table_html(
-                rows, group, names, mode, printable=printable)
-            for group, names in groups
-        ]
+    def test_notice_names_the_reference_of_each_group(self):
+        modes = TraceGroupsTests.MODES
+        notice = self.ip._build_comparison_notice_html(list(modes), modes)
+        self.assertIn("<code>e4</code> (Extrae)", notice)
+        self.assertIn("<code>n4</code> (nsys2prv)", notice)
+        self.assertEqual(self.ip._build_comparison_notice_html(
+            ["e4", "e8"], modes), "")
 
-    def test_up_to_eight_traces_in_one_table(self):
-        _labels, tables = self._tables(8, True)
-        self.assertEqual(len(tables), 1)
+    def test_inner_level_with_two_runtimes(self):
+        modes = {MPI: "Detailed+MPI", OMP: "Detailed+MPI+OpenMP",
+                 CUDA: "Detailed+MPI+CUDA"}
+        self.assertEqual(self.ip._inner_model_name(modes, [MPI, OMP, CUDA]),
+                         "OpenMP/CUDA")
 
-    def test_more_traces_are_split_and_none_is_lost(self):
-        labels, tables = self._tables(18, True)
-        self.assertEqual([t.count("pmc-column-model") for t in tables],
-                         [8, 8, 2])
-        for table in tables:
-            self.assertEqual(table.count(">Metric</th>"), 1)
-        for label in labels:
-            self.assertEqual(
-                sum(table.count(label + "<br>") for table in tables), 1)
-
-    def test_model_report_is_loaded_when_its_tab_is_shown(self):
-        # A report drawn in a hidden frame has overlapping legends and
-        # titles: the frame gets it the first time its tab is shown.
-        import comparisonreport as cr
-        workspace = cr._build_workspace_html(
-            "<p>comparison</p>",
-            [{"model": "MPI+CUDA", "traces": ["a.prv"],
-              "html": "<html><body>report</body></html>"}],
-            title="Comparison")
-        self.assertIn("data-srcdoc=", workspace)
-        self.assertNotIn(" srcdoc=", workspace)
-        self.assertIn("frame.srcdoc = frame.getAttribute(\"data-srcdoc\")",
-                      cr.COMPARISON_SCRIPT)
-
-    def test_device_table_first_then_host(self):
-        # As in the report of one set of traces: Device table, Host table.
-        import comparisonreport as cr
-        rows = [("Host PE", {}, False), ("-- Offloading", {}, False),
-                ("DEVICE PE", {}, True), ("-- Device LB", {}, True)]
-        parts = cr._comparison_table_parts(rows)
-        self.assertEqual([label for label, _c, _d in parts[0][1]],
-                         ["DEVICE PE", "-- Device LB"])
-        self.assertIn("Heterogeneous Model: Device", parts[0][0])
-        self.assertIn("Heterogeneous Model: Host", parts[1][0])
-        self.assertEqual([label for label, _c, _d in parts[1][1]],
-                         ["Host PE", "-- Offloading"])
-        # Without GPUs: one table, no heading.
-        self.assertEqual(cr._comparison_table_parts(rows[:2]),
-                         [("", rows[:2])])
-
-    def test_comparison_prints_in_landscape(self):
-        import comparisonreport as cr
-        self.assertIn("size: A4 landscape", cr.COMPARISON_STYLE)
+    def test_complementary_columns_only_with_gpu(self):
+        modes = {MPI: "Detailed+MPI", CUDA: "Detailed+MPI+CUDA"}
+        self.assertEqual(self.ip._gpu_columns([MPI, CUDA], ["A", "B"], modes),
+                         ([CUDA], ["B"]))
 
 
 if __name__ == "__main__":

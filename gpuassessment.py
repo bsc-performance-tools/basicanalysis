@@ -1387,14 +1387,16 @@ def create_kernel_scaling(kernels, trace_list):
     return sorted(rows, key=weight)
 
 
-def print_kernel_scaling_csv(rows, trace_list, trace_labels):
+def print_kernel_scaling_csv(rows, trace_list, trace_labels, group=''):
     """Write kernel_scaling.csv: one row per kernel, with its % of the
     kernel time of the reference and, per execution after the reference,
     the time, launches and mean duration ratios and the % of the added
-    kernel time."""
+    kernel time. group: name of the group of traces of a comparison, with its
+    own reference and its own file (kernel_scaling_<group>.csv)."""
     if not rows:
         return
-    file_path = os.path.join(os.getcwd(), 'kernel_scaling.csv')
+    file_path = os.path.join(os.getcwd(), 'kernel_scaling{}.csv'.format(
+        '_' + group.replace('+', '_') if group else ''))
     header = ['"Kernel"', '"Full name"',
               '"{} % Kernel time"'.format(trace_labels[0])]
     for label in trace_labels[1:]:
@@ -1580,7 +1582,7 @@ def _ratio_to_first(entry, first, key):
     return entry[key] / first[key]
 
 
-def create_device_comm_breakdown(raw_data, trace_list):
+def create_device_comm_breakdown(raw_data, trace_list, groups=None):
     """Device communication breakdown, for the report and
     device_communication_breakdown.csv: a list of {'operation', 'type',
     'traces': {trace: {'time_us', 'count', 'calls_per_gpu', 'mean_us',
@@ -1588,7 +1590,8 @@ def create_device_comm_breakdown(raw_data, trace_list):
     grouped by type (NCCL, memory, --comm-kernels), the
     operations with the largest share first. pct is the time of the
     operation in % of the GPU time (GPUs x elapsed time); calls_per_gpu is
-    the number of operations divided by the GPUs. outside_pct and
+    the number of operations divided by the GPUs. groups: lists of traces
+    with their own first execution (comparisons). outside_pct and
     overlap_pct split the time of the operation, in % of the GPU time, into
     outside compute kernels (what Device Communication Efficiency loses)
     and at the same time as them. The ratios are to the first execution
@@ -1614,12 +1617,14 @@ def create_device_comm_breakdown(raw_data, trace_list):
                 'outside_pct': 100.0 * entry['outside_us'] / gpu_time,
                 'overlap_pct': 100.0 * entry['overlap_us'] / gpu_time,
             }
+    reference = {trace: traces[0] for traces in groups or [trace_list]
+                 for trace in traces}
     for row in rows.values():
-        first = row['traces'].get(trace_list[0])
         for trace, entry in row['traces'].items():
+            first = row['traces'].get(reference[trace])
             for key, value in (('calls_ratio', 'calls_per_gpu'),
                                ('mean_ratio', 'mean_us')):
-                entry[key] = (None if trace == trace_list[0]
+                entry[key] = (None if trace == reference[trace]
                               else _ratio_to_first(entry, first, value))
     order = list(DEVICE_COMM_TYPES)
     return sorted(

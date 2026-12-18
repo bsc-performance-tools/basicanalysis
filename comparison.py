@@ -8,25 +8,26 @@ When the analyzed traces do not share the same programming model
 
     - Each trace keeps the efficiency metrics of its own programming model.
     - Metrics that do not apply to a programming model are left empty.
-    - Metrics computed against a reference trace (scalability, global
-      efficiency, scaling detection) are not computed, because the
-      executions use different kinds of resources.
-    - Execution time and Speedup (runtime ratio against the first trace)
-      remain available.
+    - The traces of each programming model are a group with its own
+      reference execution, its first trace: Speedup, Efficiency, scalability
+      and scaling detection are computed inside each group.
+    - The report is the usual one, with all the traces.
 
 Traces of two tools (Extrae and nsys2prv) are compared in the same way:
-the nsys2prv traces are one more model, without MPI information.
+the nsys2prv traces are one more group.
 """
 
 from __future__ import print_function, division
 
 import sys
+from collections import OrderedDict
 
 from scaling import ScalingInfo
 from tracemetadata import (
     is_host_gpu_mode,
     is_mpi_gpu_mode,
     is_nsys2prv_mode,
+    NSYS2PRV_TOOL,
     nsys2prv_display_mode,
 )
 
@@ -35,39 +36,6 @@ GPU_RUNTIMES = ("CUDA", "HIP")
 
 # Cell content for metrics that do not apply to a programming model.
 NOT_APPLICABLE = ''
-
-# Metrics computed against the reference trace. They are not meaningful
-# across programming models and are therefore not computed in
-# comparison mode.
-REFERENCE_METRIC_KEYS = {
-    'mod_factors': (
-        'global_eff',
-        'comp_scale',
-        'ipc_scale',
-        'inst_scale',
-        'freq_scale',
-    ),
-    'mod_factors_scale_plus_io': (
-        'comp_scale',
-        'ipc_scale',
-        'inst_scale',
-        'freq_scale',
-    ),
-    'host_factors': (
-        'host_global_eff',
-        'host_comp_scale',
-        'host_ipc_scale',
-        'host_inst_scale',
-        'host_freq_scale',
-    ),
-    'device_factors': (
-        'dev_global_eff',
-        'dev_comp_scale',
-    ),
-    'other_metrics': (
-        'efficiency',
-    ),
-}
 
 
 def get_programming_model(mode):
@@ -108,14 +76,6 @@ def has_device_metrics(mode):
 def has_nsys2prv_trace(trace_list, trace_mode):
     """Return True when any trace was generated with nsys2prv."""
     return any(is_nsys2prv_mode(trace_mode[trace]) for trace in trace_list)
-
-
-def comparison_title(trace_list, trace_mode):
-    """Title of the comparison: of the tools (Extrae and nsys2prv) or of
-    the programming models."""
-    if has_nsys2prv_trace(trace_list, trace_mode):
-        return "Extrae and nsys2prv Comparison"
-    return "Programming Model Comparison"
 
 
 # What can be compared between an Extrae and an nsys2prv trace.
@@ -247,15 +207,16 @@ def check_comparison_support(trace_list, trace_mode):
     sys.exit(1)
 
 
-def get_comparison_scaling_info():
+def get_comparison_scaling_info(group_infos):
     """Return the scaling information used in comparison mode.
 
-    No scaling analysis is performed across programming models. The
-    selected value remains "strong" internally so that Speedup is the
-    plain runtime ratio against the first trace.
+    There is no scaling between programming models or tools: each group of
+    traces has its own scaling information, group_infos (metrics_result
+    ["scaling_groups"]). There is scaling analysis when a group has it.
     """
     return ScalingInfo(
-        has_scaling_analysis=False,
+        has_scaling_analysis=any(
+            info.has_scaling_analysis for info in group_infos),
         detected=None,
         selected="strong",
         selection_mode="implicit",
@@ -264,22 +225,96 @@ def get_comparison_scaling_info():
     )
 
 
-def clear_reference_metrics(trace_list, factor_groups):
-    """Mark reference-based metrics as not applicable ('N/A').
+def trace_groups(trace_list, trace_mode):
+    """Groups of the traces of a comparison, one per programming model and
+    tool, in order of appearance: {name: traces}. Each group has its own
+    reference execution, its first trace. The name is the tool when the only
+    difference is the tool (Extrae, nsys2prv), and the programming model
+    otherwise (MPI, MPI+OpenMP). One group without name for one model."""
+    groups = OrderedDict()
+    for trace in trace_list:
+        groups.setdefault(
+            get_programming_model(trace_mode[trace]), []).append(trace)
+    if len(groups) < 2:
+        return OrderedDict([('', list(trace_list))])
+    tools = [is_nsys2prv_mode(trace_mode[traces[0]])
+             for traces in groups.values()]
+    if len(groups) == 2 and any(tools) and not all(tools):
+        return OrderedDict(
+            (NSYS2PRV_TOOL if tool else 'Extrae', traces)
+            for tool, traces in zip(tools, groups.values()))
+    return groups
 
-    factor_groups maps a group name of REFERENCE_METRIC_KEYS to the
-    corresponding factor dictionary ([metric key][trace]).
-    """
-    for group, keys in REFERENCE_METRIC_KEYS.items():
-        factors = factor_groups.get(group)
-        if factors is None:
+
+def order_by_group(trace_list, trace_mode):
+    """Traces with those of each group together, the groups in order of
+    appearance and the traces of a group in their order."""
+    return [trace for traces in trace_groups(trace_list, trace_mode).values()
+            for trace in traces]
+
+
+def merge_factors(parts):
+    """Join {metric: {trace: value}} of the groups of a comparison."""
+    merged = OrderedDict()
+    for part in parts:
+        for key, values in part.items():
+            merged.setdefault(key, OrderedDict()).update(values)
+    return merged
+
+
+# Runtime Model of a comparison with MPI and MPI+X traces: metrics of the MPI
+# level and the application metrics that give them in a trace with only MPI.
+MPI_LEVEL_KEYS = {
+    'hybrid_eff': 'parallel_eff',
+    'mpi_parallel_eff': 'parallel_eff',
+    'mpi_load_balance': 'load_balance',
+    'mpi_comm_eff': 'comm_eff',
+    'serial_eff': 'serial_eff',
+    'transfer_eff': 'transfer_eff',
+}
+
+
+def fill_mpi_level(hybrid_factors, mod_factors, trace_list, trace_mode):
+    """MPI level of the traces with only MPI, from their application
+    metrics; their rows of the second runtime do not apply and are empty."""
+    for trace in trace_list:
+        if _trace_kind(trace_mode[trace]) != 'mpi':
             continue
+        for key in hybrid_factors:
+            source = MPI_LEVEL_KEYS.get(key)
+            hybrid_factors[key][trace] = (
+                mod_factors[source][trace] if source else NOT_APPLICABLE)
 
-        for key in keys:
-            if key not in factors:
-                continue
-            for trace in trace_list:
-                factors[key][trace] = 'N/A'
+
+def fill_host_level(host_factors, device_factors, mod_factors,
+                    hybrid_factors, trace_list, trace_mode):
+    """Host metrics of the traces without GPU, in a comparison with GPU
+    traces: their application metrics, and the MPI level of MPI+X traces.
+    The metrics of the GPU do not apply."""
+    for trace in trace_list:
+        kind = _trace_kind(trace_mode[trace])
+        if kind not in ('mpi', 'mpi_x'):
+            continue
+        for key in host_factors:
+            if key.startswith('host_') and key[len('host_'):] in mod_factors:
+                value = mod_factors[key[len('host_'):]][trace]
+            elif key in MPI_LEVEL_KEYS and kind == 'mpi':
+                value = mod_factors[MPI_LEVEL_KEYS[key]][trace]
+            elif key in MPI_LEVEL_KEYS:
+                value = hybrid_factors[key][trace]
+            else:
+                value = NOT_APPLICABLE
+            host_factors[key][trace] = value
+        for key in device_factors:
+            device_factors[key][trace] = NOT_APPLICABLE
+
+
+def clear_openmp_factors(omp_talp_factors, trace_list, trace_mode):
+    """The OpenMP runtime metrics do not apply to traces without OpenMP."""
+    for trace in trace_list:
+        if 'OpenMP' not in get_programming_model(trace_mode[trace]):
+            for values in omp_talp_factors.values():
+                values[trace] = NOT_APPLICABLE
 
 
 def print_comparison_info(trace_list, trace_mode):
@@ -291,12 +326,13 @@ def print_comparison_info(trace_list, trace_mode):
     if with_nsys2prv:
         print("Comparison of Extrae and nsys2prv traces:")
         print("  Trace modes : {}".format(", ".join(models)))
-        print("  Scalability metrics are not computed across trace modes.")
     else:
         print("Comparison of programming models:")
         print("  Programming models : {}".format(", ".join(models)))
-        print("  Scalability metrics are not computed across programming models.")
-    print("  Speedup is relative to the first trace: {}".format(trace_list[0]))
+    print("  Speedup, Efficiency and scalability metrics: relative to the "
+          "first trace of each group")
+    for name, traces in trace_groups(trace_list, trace_mode).items():
+        print("    {}: {}".format(name, traces[0]))
     if with_nsys2prv:
         for note in nsys2prv_comparison_notes(trace_list, trace_mode):
             print("  " + note)
@@ -389,7 +425,18 @@ def build_comparison_cells(trace_list, trace_mode, mod_factors,
     else:
         top_label = 'Parallel efficiency'
 
+    def scaled_row(label, key):
+        """Metric of the application and of the Host of GPU traces."""
+        return row(label, {
+            'gpu': (host_factors, 'host_' + key),
+            'host_gpu': (host_factors, 'host_' + key),
+            'mpi_x': (mod_factors, key),
+            'mpi': (mod_factors, key),
+        })
+
+    host = 'Host ' if has_gpu else ''
     rows = [
+        scaled_row(host + 'Global efficiency', 'global_eff'),
         # For MPI+<CPU>, Parallel efficiency equals the Hybrid Parallel
         # efficiency (MPI x second-level runtime).
         row(top_label, {
@@ -433,6 +480,13 @@ def build_comparison_cells(trace_list, trace_mode, mod_factors,
             'host_gpu': (host_factors, 'dev_offload_eff'),
         }))
 
+    rows += [
+        scaled_row(host + 'Computation scalability', 'comp_scale'),
+        scaled_row('-- IPC scalability', 'ipc_scale'),
+        scaled_row('-- Instruction scalability', 'inst_scale'),
+        scaled_row('-- Frequency scalability', 'freq_scale'),
+    ]
+
     # MPI rows when no trace has MPI (Extrae CUDA and nsys2prv).
     return [(label, cells) for label, cells in rows
             if any(cell is not None for cell in cells.values())]
@@ -448,10 +502,12 @@ def build_comparison_device_cells(trace_list, trace_mode, device_factors):
 
     rows = []
     for label, key in (
+            ('DEVICE Global efficiency', 'dev_global_eff'),
             ('DEVICE Parallel efficiency', 'dev_parallel_eff'),
             ('   -- Device Load balance', 'dev_load_balance'),
             ('   -- Device Communication efficiency', 'dev_comm_eff'),
-            ('   -- Device Orchestration efficiency', 'dev_orches_eff')):
+            ('   -- Device Orchestration efficiency', 'dev_orches_eff'),
+            ('DEVICE Computation scalability', 'dev_comp_scale')):
         cells = {}
         for trace in trace_list:
             if has_device_metrics(trace_mode[trace]):
