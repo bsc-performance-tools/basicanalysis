@@ -538,7 +538,6 @@ class ExtraeGpuTest(unittest.TestCase):
             ['pack', 'new'])
         bar = interactiveplots._build_kernel_added_bar_html(
             kernels, ['a', 'b'], ['A', 'B'])
-        self.assertIn('Which kernels make the kernel time grow?', bar)
         self.assertIn('All the other kernels (1)', bar)
         self.assertIn('(+1 s)', bar)
         # 1.7 of 11.2 s; they add 1.5 s and the total grows 1.0 s.
@@ -560,7 +559,7 @@ class ExtraeGpuTest(unittest.TestCase):
             kernels, kernels[1:], ['a', 'b'], ['A', 'B']))
         plot = interactiveplots._build_kernel_scaling_plot_html(
             kernels, ['a', 'b'], ['A', 'B'])
-        self.assertIn('Why does the time of these kernels grow?', plot)
+        self.assertIn('A kernel adds time when', plot)
         self.assertNotIn('"big"', plot)
         # One execution, or no kernel that grows.
         for build in (interactiveplots._build_kernel_added_bar_html,
@@ -673,7 +672,7 @@ class ExtraeGpuTest(unittest.TestCase):
                   'min_us': None, 'max_us': None}}}]
         plot = interactiveplots._build_kernel_config_plot_html(
             kernels, ['a'], ['A'])
-        self.assertIn('Kernels with the most kernel time', plot)
+        self.assertIn('A kernel can take a large share', plot)
         self.assertIn('launched many times (Launches)', plot)
         self.assertIn('mean, line: min. to max.', plot)
         self.assertIn('arrayminus', plot)
@@ -686,10 +685,7 @@ class ExtraeGpuTest(unittest.TestCase):
             [], ['a'], ['A']), '')
         table = interactiveplots._build_kernel_config_html(
             kernels, ['a'], ['A'])
-        self.assertIn("<details class='cm-kernel-config'>", table)
-        self.assertIn("<details class='cm-kernel-config' open>",
-                      interactiveplots._build_kernel_config_html(
-                          kernels, ['a'], ['A'], printable=True))
+        self.assertIn('complementary-kernel-config', table)
 
 
     def test_per_gpu(self):
@@ -775,9 +771,6 @@ class ExtraeGpuTest(unittest.TestCase):
             rows, ['t'], ['T1'])
         self.assertIn('<code>n1:D2</code>', html_text)
         self.assertIn('40.0%', html_text)
-        self.assertNotIn(' open>', html_text)
-        self.assertIn(' open>', interactiveplots._build_gpu_distribution_html(
-            rows, ['t'], ['T1'], printable=True))
         plot = interactiveplots._build_gpu_distribution_plot_html(
             rows, ['t'], ['T1'])
         self.assertIn('Useful computation time (s)', plot)
@@ -827,7 +820,7 @@ class ExtraeGpuTest(unittest.TestCase):
         # Report table, and nothing with a single execution.
         html_table = interactiveplots._build_kernel_scaling_html(
             rows, config, ['a', 'b'], ['A', 'B'])
-        self.assertIn("<details class='cm-kernel-scaling'>", html_table)
+        self.assertIn('complementary-kernel-scaling', html_table)
         self.assertIn('0.0001', html_table)
         self.assertIn('+75.0%', html_table)
         self.assertIn('not launched', html_table)

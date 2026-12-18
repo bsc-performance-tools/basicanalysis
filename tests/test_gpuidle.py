@@ -155,10 +155,6 @@ class FactorTests(unittest.TestCase):
         self.assertIn("<code>n:D2</code> least idle", html)
         self.assertIn("Host launching", html)
         self.assertNotIn("Host in graph calls", html)
-        self.assertNotIn("<details class='cm-gpu-distribution' open", html)
-        self.assertIn("<details class='cm-gpu-distribution' open",
-                      ip._build_gpu_idle_table_html(rows, ["t"], ["T"],
-                                                    printable=True))
         # Without the Host calls: the idle time only.
         rows = gpuassessment.create_gpu_time(self.raw(None), ["t"])
         html = ip._build_gpu_idle_table_html(rows, ["t"], ["T"])

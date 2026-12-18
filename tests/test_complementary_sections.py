@@ -21,52 +21,46 @@ class SectionOrderTests(unittest.TestCase):
         for spec in ip.COMPLEMENTARY_SECTIONS.values():
             self.assertTrue(spec["question"].endswith("?"))
 
-    def test_parts_go_in_one_section(self):
-        bodies = {"kernel_profile": "<p>K</p>", "kernel_config": "<p>C</p>",
+    def test_blocks_go_in_one_section(self):
+        bodies = {"kernel_plot": "<p>C</p>", "kernel_profile": "<p>K</p>",
                   "transfers": "<p>T</p>", "gpu_time": "<p>G</p>",
-                  "hwc_active": "<p>A</p>", "sm": "<p>S</p>"}
+                  "hwc_active": "<p>A</p>", "sm": "<p>S</p>",
+                  "counters_missing": "<p>N</p>"}
         html = ip._complementary_sections_html(bodies)
         self.assertEqual(html.count(H), 3)
-        first = html[html.index(H + "Kernel Time"):
-                     html.index(H + "Device Communication")]
-        # The kernels first; what completes them is folded.
-        self.assertLess(first.index("<p>C</p>"),
-                        first.index("<details class='cm-part' "))
-        self.assertLess(first.index("<details class='cm-part' "),
-                        first.index("<p>K</p>"))
-        self.assertIn("id='device-hwc-cm-device_comm'", html)
-        last = html[html.index(H + "Device Computation"):]
-        self.assertLess(
-            last.index("Counters while the GPU is active</h4><p>A</p>"),
-            last.index("Computational resource utilization</h4><p>S</p>"))
-        with_plot = ip._complementary_sections_html(
-            dict(bodies, counters="<p>P</p>"))
-        self.assertLess(with_plot.index("<p>P</p>"),
-                        with_plot.index("<p>S</p>"))
-        printed = ip._complementary_sections_html(
-            bodies, id_prefix="print-device-hwc")
-        self.assertIn("<details class='cm-part' open ", printed)
+        # The sections are closed; inside, every block has its title and
+        # only the first one is open.
+        self.assertEqual(html.count("<details id='device-hwc-cm-"), 3)
+        self.assertNotIn("class='cm-section' open", html)
+        self.assertEqual(html.count("<details class='cm-block' "), 6)
+        self.assertEqual(html.count("<details class='cm-block' open "), 3)
+        self.assertLess(html.index("<p>C</p>"), html.index("<p>K</p>"))
+        self.assertLess(html.index("<p>A</p>"), html.index("<p>S</p>"))
+        self.assertEqual(html.count("How to read this section"), 3)
+        self.assertIn("SM Utilization = SM Coverage", html)
         self.assertEqual(
             list(ip._complementary_section_numbers(bodies)),
             ["characterization", "device_comm", "computation"])
+        # Printed: everything open, without the reading guides.
+        printed = ip._complementary_sections_html(
+            bodies, id_prefix="print-device-hwc")
+        self.assertEqual(printed.count("<details "), 9)
+        self.assertEqual(printed.count("' open ontoggle"), 9)
+        self.assertNotIn("How to read this section", printed)
 
-    def test_part_without_content_has_no_subtitle(self):
-        html = ip._complementary_sections_html({"characterization": "x"})
-        self.assertNotIn("Counters while the GPU is active", html)
-        # The only part of a section is not folded.
-        self.assertNotIn("<details", html)
+    def test_one_block_per_group_of_a_comparison(self):
+        html = ip._complementary_section_body("computation", {
+            "kernel_added": [("Extrae", "<p>E</p>"), ("nsys2prv", "<p>V</p>")],
+            "kernel_growth": [("Extrae", "")]})
+        self.assertIn("Kernel profile (total time), Extrae traces<", html)
+        self.assertIn("Kernel profile (total time), nsys2prv traces<", html)
+        self.assertEqual(html.count("<summary>"), 2)
 
-    def test_values_of_the_factor(self):
-        result = {"device_factors": {"dev_load_balance": {"a": 98.5}},
-                  "host_factors": {"dev_offload_eff": {"a": 40.0}}}
-        intros = ip._complementary_section_intros(result, ["a"], ["A"])
-        self.assertEqual(list(intros), ["gpu_distribution", "host_calls"])
-        self.assertIn("A: <strong>98.50%</strong>",
-                      intros["gpu_distribution"])
-        html = ip._complementary_sections_html({"host_calls": "x"},
-                                               intros=intros)
-        self.assertIn("40.00%", html)
-        self.assertNotIn("98.50%", html)
+    def test_every_body_has_one_title(self):
+        titles = [title for spec in ip.COMPLEMENTARY_SECTIONS.values()
+                  for _name, title in spec["blocks"] if title]
+        self.assertEqual(len(titles), len(set(titles)))
+        self.assertFalse([title for title in titles if "?" in title])
 
 
 class Nsys2prvTransfersTest(unittest.TestCase):
@@ -152,9 +146,10 @@ class ExtraeCardsTests(unittest.TestCase):
         kernel["b"].update(time_us=3.0e6, launches=3, mean_us=1.0e6)
         cards, _keys = ip._build_complementary_cards(
             result, traces, ["A", "B"], "device-hwc")
-        body = cards["kernel_scaling"]
-        self.assertIn("Which kernels make the kernel time grow?", body)
-        self.assertIn("Why does the time of these kernels grow?", body)
+        body = "".join(html for name in (
+            "kernel_added", "kernel_growth", "kernel_scaling")
+                       for _group, html in cards[name])
+        self.assertIn("kernel-scaling", body)
         self.assertNotIn("_ratio'", body)
         self.assertNotIn("\u00d7", body.replace("\\u00d7", "\u00d7"))
         self.assertIn("cm-kernel-profile", cards["kernel_profile"])
@@ -163,7 +158,7 @@ class ExtraeCardsTests(unittest.TestCase):
         # One execution: nothing changes.
         cards, _keys = ip._build_complementary_cards(
             result, traces[:1], ["A"], "device-hwc")
-        self.assertEqual(cards["kernel_scaling"], "")
+        self.assertEqual(cards["kernel_scaling"], [])
 
 
 class Nsys2prvKernelProfileTests(unittest.TestCase):

@@ -1241,69 +1241,175 @@ WORK_RATIO_ORDER = list(gpuassessment.mod_work_ratio_doc)
 # groups = [(group label or None, [(metric key, row label)])].
 # Sections of the Complementary Metrics view: one per question of the analyst,
 # in the order of the analysis of the Heterogeneous Model (Device factors are
-# based on the useful computation time, so the kernels go first). Each one has
-# the factor it explains and the question it answers. "parts": the bodies
-# built by _build_complementary_cards that go in the section, with an optional
-# subtitle; "folded": the parts that only complete the evidence, closed in the
-# interactive view (click the subtitle) and open in the printable report.
+# based on the useful computation time, so the kernels go first). The view
+# opens with all of them closed: title (the factor it explains) and question.
+# "blocks": (body name of _build_complementary_cards, title), each one opens
+# and closes with its title; None: the body is shown without a title.
+# "reading": how to read the section, (question or case, what to look at).
 COMPLEMENTARY_SECTIONS = OrderedDict([
     ("characterization", {
         "title": "Kernel Time Distribution",
-        "question": "Which kernels take the useful computation time, and "
-                    "how long does each launch run?",
-        "parts": [("kernel_config", None),
-                  ("kernel_profile", "Explore the time of each kernel"),
-                  # Only without the table of the kernels.
-                  ("characterization", None)],
-        "folded": ("kernel_profile",),
+        "question": "Which kernels take the time, and how long does each "
+                    "launch run?",
+        "blocks": [
+            ("kernel_plot", "Kernel profile (share, launches and duration)"),
+            ("kernel_config", "Kernel profile (launch configuration)"),
+            ("kernel_profile", "Kernel profile (selected kernels)"),
+            # Only without the table of the kernels.
+            ("characterization", "Kernel time"),
+        ],
+        "reading": [
+            ("Which kernels are worth analysing?",
+             "those with the largest share. The Device factors are based on "
+             "the useful computation time, so start here."),
+            ("Why does a kernel take a large share?",
+             "it is launched many times, or each launch is long."),
+            ("Are there many short launches?",
+             "their launch cost can be comparable to their duration: continue "
+             "with Offloading Efficiency and Device Orchestration "
+             "Efficiency."),
+            ("Does the launch configuration give enough work to the GPU?",
+             "a grid with fewer blocks than the GPU has SMs leaves SMs idle."),
+        ],
     }),
     ("gpu_distribution", {
         "title": "Device Load Balance",
         "factor": "dev_load_balance",
         "question": "Do all the GPUs have the same useful computation time?",
+        "blocks": [
+            ("gpu_plot", "Useful computation time and launches of each GPU"),
+            ("gpu_distribution", "Busiest GPU and mean of the GPUs"),
+            ("gpu_imbalance", "Kernel profile (busiest GPU minus the mean)"),
+            ("gpu_values", "Values of each GPU"),
+        ],
+        "reading": [
+            ("Is one GPU different, or is the work spread unevenly?",
+             "the useful computation time of each GPU and its mean."),
+            ("Does the busiest GPU have more work?",
+             "more launches than the mean point to the distribution of the "
+             "work."),
+            ("Are its kernels longer?",
+             "the same launches with a longer duration point to larger "
+             "kernels or a slower GPU."),
+            ("Which kernels make the difference?",
+             "the kernel profile of the busiest GPU minus the mean."),
+        ],
     }),
     ("device_comm", {
         "title": "Device Communication Efficiency",
         "factor": "dev_comm_eff",
-        "question": "How much time do the GPUs communicate without "
-                    "computing, and in which operations?",
-        "parts": [("gpu_time", None),
-                  ("device_comm", "Communication operations"),
-                  ("transfers", "Transfers between the Host and the GPUs"),
-                  ("comm_weight", "Weight of the communication")],
-        "folded": ("comm_weight",),
+        "question": "How much do the GPUs communicate without computing, and "
+                    "in which operations?",
+        "blocks": [
+            ("gpu_time", "Computation and communication of each GPU"),
+            ("device_comm", "Communication operations"),
+            ("transfers", "Transfers between the Host and the GPUs"),
+            ("comm_weight", "Communication time relative to the GPU time, "
+                            "busy time and kernel time"),
+        ],
+        "reading": [
+            ("Which GPU limits the factor?",
+             "the GPUs with the maximum computation and with the maximum "
+             "computation + communication."),
+            ("Which operations take the time?",
+             "only the communication outside the compute kernels lowers the "
+             "factor; the one that overlaps with them does not."),
+            ("Are there many small transfers?",
+             "below 2 KB, the fixed cost of each copy is larger than the "
+             "time to move the data: try to group them."),
+            ("Does the communication grow with the executions?",
+             "more operations, or longer ones."),
+        ],
     }),
     ("orchestration", {
         "title": "Device Orchestration Efficiency",
         "factor": "dev_orches_eff",
-        "question": "Are the GPUs idle, and what does the Host do "
-                    "meanwhile: feed them or other work?",
-        "parts": [("idle", None),
-                  ("streams", "Streams of each process"),
-                  ("host_mpi", "Kernels running during Host MPI")],
-        "folded": ("streams", "host_mpi"),
+        "question": "Are the GPUs idle, and what does the Host do meanwhile?",
+        "blocks": [
+            ("idle", "Time of the GPUs and Host activity"),
+            ("idle_each", "Idle time of each GPU"),
+            ("streams", "Streams of each process"),
+            ("host_mpi", "Kernels running during Host MPI"),
+        ],
+        "reading": [
+            ("What does the Host do while the GPUs are idle?",
+             "other work (it does not feed the GPU), MPI, kernel launches, "
+             "synchronization or memory calls. It is what happens at the "
+             "same time, not necessarily the cause."),
+            ("Is it other work, outside MPI and the GPU calls?",
+             "look for Host code that could run while the GPU computes, or "
+             "on the GPU."),
+            ("Is it MPI?",
+             "check whether kernels could run during the MPI calls."),
+            ("Are the launches the limit?",
+             "short kernels do not keep the GPU busy between launches: see "
+             "Kernel Time Distribution."),
+        ],
     }),
     ("host_calls", {
         "title": "Offloading Efficiency",
         "factor": "dev_offload_eff",
-        "question": "Which GPU calls take the time of the Host: waiting for "
-                    "the Device, or launching and managing its work?",
-        "parts": [("host_offload", None),
-                  ("host_calls", "All the calls of the Host (MPI included), "
-                                 "in % of its whole time")],
-        "folded": ("host_calls",),
+        "question": "Which GPU calls take the time of the Host?",
+        "blocks": [
+            ("host_offload", "Host time outside MPI"),
+            ("host_calls_plot",
+             "GPU call profile (share, calls and duration)"),
+            ("host_calls", "Whole Host time (MPI included)"),
+            ("call_breakdown", "GPU call profile (all the values)"),
+        ],
+        "reading": [
+            ("Does the Host wait for the Device?",
+             "synchronization while the Device works is expected when the "
+             "Host has nothing else to do; while the Device is idle, it is "
+             "lost time for both."),
+            ("Does the Host spend its time launching kernels?",
+             "many launches of short kernels: see Kernel Time "
+             "Distribution."),
+            ("Is it memory management?",
+             "repeated allocations or small copies can be reused or "
+             "grouped."),
+            ("Many calls or long calls?",
+             "the GPU call profile, with the number of calls and the mean "
+             "duration."),
+        ],
     }),
     ("computation", {
         "title": "Device Computation Scalability",
         "factor": "dev_comp_scale",
-        "question": "Why does the useful computation take more or less time "
-                    "across the executions: more work, or kernels that use "
-                    "the GPU differently?",
-        "parts": [("kernel_scaling", None),
-                  ("hwc_work", "How much work do the kernels do?"),
-                  ("counters", "Computational resources or device memory?"),
-                  ("hwc_active", "Counters while the GPU is active"),
-                  ("sm", "Computational resource utilization")],
+        "question": "Why does the kernel time change: more work, or a "
+                    "different use of the GPU?",
+        "blocks": [
+            ("kernel_added", "Kernel profile (total time)"),
+            ("kernel_growth",
+             "Kernel profile (number of launches and duration)"),
+            ("kernel_scaling", "Kernel profile (change of the time)"),
+            ("counters", "Computational resources and device memory "
+                         "(relative to the kernel time)"),
+            ("hwc_work", "Work of the kernels (GPU counters, in seconds)"),
+            ("hwc_active", "Computational resources and device memory "
+                           "(relative to GPU Active)"),
+            ("sm", "SM utilization"),
+            ("counters_missing", None),
+        ],
+        "reading": [
+            ("Which kernels make the kernel time grow?",
+             "the total time of each kernel, with the part of the increase."),
+            ("Why does their time grow?",
+             "more launches whose duration does not decrease in the same "
+             "proportion, or longer launches."),
+        ],
+        # Only with GPU counters.
+        "reading_counters": [
+            ("Do the kernels do more work?",
+             "when the work of the counters grows like the kernel time, there "
+             "is more work; when the kernel time grows more, the kernels use "
+             "the GPU less."),
+            ("Computational resources or device memory?",
+             "high memory activity with low computation points to kernels "
+             "limited by the device memory."),
+            ("Do the kernels use all the SMs?",
+             "SM Utilization = SM Coverage \u00d7 SM Issue Efficiency."),
+        ],
     }),
 ])
 
@@ -1498,17 +1604,11 @@ COMPLEMENTARY_CARDS = OrderedDict([
 ])
 
 
-def _complementary_parts(name):
-    """[(body name, subtitle)] of a section of COMPLEMENTARY_SECTIONS."""
-
-    return COMPLEMENTARY_SECTIONS[name].get("parts") or [(name, None)]
-
-
 # Body name -> section that shows it (for the Metric Details links).
 COMPLEMENTARY_PART_SECTION = {
     part: name
-    for name in COMPLEMENTARY_SECTIONS
-    for part, _subtitle in _complementary_parts(name)
+    for name, spec in COMPLEMENTARY_SECTIONS.items()
+    for part, _title in spec["blocks"]
 }
 
 GPU_ASSESSMENT_UNITS = {
@@ -3612,16 +3712,9 @@ def _build_device_hwc_patterns_html(printable=False):
     """.replace("{open}", " open" if printable else "")
 
 
-def _build_complementary_guidance_html(extrae=False):
-    """How to read the Complementary Metrics view: the steps of the analysis,
-    one per section (extrae: without the GPU hardware counters)."""
+def _build_complementary_guidance_html():
+    """How to read the Complementary Metrics view."""
 
-    counters = "" if extrae else """
-                Then, from the GPU hardware counters, how the kernels use the <strong>computational resources</strong> (SM
-                Utilization = SM Coverage \u00d7 SM Issue Efficiency,
-                Tensor Core Activity, Achieved Occupancy, with the GPC Clock
-                as context) and the <strong>device memory</strong> (DRAM
-                bandwidth), relative to kernel time and to GPU Active."""
     return """
     <details
         class="analysis-guide-note"
@@ -3630,49 +3723,22 @@ def _build_complementary_guidance_html(extrae=False):
         <summary>How to read this view</summary>
         <p>
             These metrics complement the Heterogeneous Model; they are not
-            factors of it. Each section answers the question of one factor,
-            with its values at the top: start from the factor that loses
-            the most. Click a value to open its Metric Details.
+            factors of it. Start from the factor that loses the most in the
+            Heterogeneous Model table, and open the section with its name:
+            the arrow next to the factor in that table also opens it.
+            <strong>Kernel Time Distribution</strong> is common to all the
+            Device factors.
         </p>
-        <ol>
-            <li>
-                <strong>Kernel Time Distribution</strong>: the Device factors
-                are based on the useful computation time, so look first at
-                the kernels that take it, with their launches and mean,
-                minimum and maximum duration.
-            </li>
-            <li>
-                <strong>Device Load Balance</strong>: the useful computation
-                time of each GPU, with the mean and the maximum.
-            </li>
-            <li>
-                <strong>Device Communication Efficiency</strong>: the useful
-                computation and the communication outside compute kernels of
-                each GPU, the GPU with the maximum of each, and the
-                operations or transfers that take the time.
-            </li>
-            <li>
-                <strong>Device Orchestration Efficiency</strong>: the idle
-                time of the GPUs and what the Host does during it: other work
-                (it does not feed the GPU), MPI, launches, synchronization or
-                memory calls. It says what happens at the same time, not what
-                causes it.
-            </li>
-            <li>
-                <strong>Offloading Efficiency</strong>: the time of the
-                Host in each group of GPU calls, with the call breakdown.
-            </li>
-            <li>
-                <strong>Device Computation Scalability</strong>: with two or
-                more executions, the kernels that add the time, and whether
-                they have more launches or longer ones.__COUNTERS__
-            </li>
-        </ol>
+        <p>
+            Each section has its own note <strong>How to read this
+            section</strong>, with the questions to answer and where to
+            look.
+        </p>
         <p>
             The values of the tables are indicators: higher is not
             necessarily better, so they are shown in one neutral colour.
         </p>
-    """.replace("__COUNTERS__", counters) + _build_metric_interaction_hint_html() + """
+    """ + _build_metric_interaction_hint_html() + """
     </details>
     """
 
@@ -3760,9 +3826,7 @@ def _build_host_offload_bar_html(factors, trace_list, trace_labels):
     fig.update_yaxes(autorange="reversed", automargin=True, zeroline=False,
                      tickmode="array", tickvals=positions,
                      ticktext=[html.escape(label) for label in labels])
-    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
-            "0 0'>Where does the Host time outside MPI go?</p>"
-            "<p class='trace-header-note'><strong>Blue</strong>: useful Host "
+    return (            "<p class='trace-header-note'><strong>Blue</strong>: useful Host "
             "computation; it is Offloading Efficiency. The other parts "
             "are its loss. <strong>Light green</strong>: the Host waits while "
             "the Device works, as expected when it has nothing else to do. "
@@ -3870,9 +3934,7 @@ def _build_host_calls_plot_html(breakdown, trace_list, trace_labels):
     for col in range(2, panels + 1):
         fig.update_yaxes(showticklabels=False, row=1, col=col)
     return (
-        "<p class='cm-plot-title' style='font-weight:600;margin:16px 0 0 "
-        "0'>GPU calls with the most Host time</p>"
-        "<p class='trace-header-note'>A call can take a large share because "
+                "<p class='trace-header-note'>A call can take a large share because "
         "the Host makes it many times (Calls), as the launches of short "
         "kernels, or because each call is long (Duration), as waiting for "
         "the Device. It is Host time, not the duration of the Device "
@@ -4166,9 +4228,7 @@ def _build_kernel_added_bar_html(kernels, trace_list, trace_labels):
         "together. In brackets, the change of the total from {0}.".format(
             labels[0], KERNEL_ADDED_ROWS) if shown else
         "No kernel takes more time than in {0}.".format(labels[0]))
-    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
-            "0 0'>Which kernels make the kernel time grow?</p>"
-            + _kernel_growth_sentence(kernels, shown, traces, labels) +
+    return (_kernel_growth_sentence(kernels, shown, traces, labels) +
             "<p class='trace-header-note'>Kernel time: the measured duration "
             "of the launches, added over all the GPUs. " + explain + "</p>"
             "<div class='cm-host-bar' role='img' aria-label='Kernel time of "
@@ -4270,9 +4330,7 @@ def _build_kernel_scaling_plot_html(kernels, trace_list, trace_labels):
                      tickfont=dict(family="monospace", size=12), **frame)
     for col in (2, 3):
         fig.update_yaxes(showticklabels=False, row=1, col=col)
-    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
-            "0 0'>Why does the time of these kernels grow?</p>"
-            "<p class='trace-header-note'>A kernel adds time when it has more "
+    return (            "<p class='trace-header-note'>A kernel adds time when it has more "
             "launches and their duration does not decrease in the same "
             "proportion, or when each launch is longer. Without a mark, the "
             "kernel is not launched in that execution.</p>"
@@ -4583,9 +4641,7 @@ def _build_kernel_config_plot_html(kernels, trace_list, trace_labels):
     fig.update_yaxes(showticklabels=False, row=1, col=2)
     fig.update_yaxes(showticklabels=False, row=1, col=3)
     return (
-        "<p class='cm-plot-title' style='font-weight:600;margin:12px 0 0 "
-        "0'>Kernels with the most kernel time</p>"
-        "<p class='trace-header-note'>Kernel time: the measured duration of "
+                "<p class='trace-header-note'>Kernel time: the measured duration of "
         "all the launches of a kernel, added up. A kernel can take a large "
         "share because it is launched many times (Launches) or because each "
         "launch is long (Duration).</p>"
@@ -4725,8 +4781,8 @@ def _build_kernel_time_profile_html(kernels, trace_list, trace_labels,
                        gridcolor="#e3e8ee", zeroline=False)
     right.update_yaxes(title_text="Kernel time (s)", row=1, col=1)
 
-    title = ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
-             "0 0'>Time of each kernel, in seconds</p>")
+    title = ("<p class='trace-header-note'>The time of each kernel, in "
+             "seconds, and the sum of the selected ones.</p>")
     selected_names = ", ".join(html.escape(ordered[k]["display"])
                                for k in selected)
     if printable:
@@ -4981,9 +5037,8 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
     fig.update_xaxes(**_gpu_name_axis(rows, shown), row=2, col=1)
     fig.update_yaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
                      rangemode="tozero")
-    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 0 0'>Each GPU: useful computation time "
-            "and kernel launches (dashed line: mean over the GPUs; dark bar: "
-            "busiest GPU)</p>"
+    return ("<p class='trace-header-note'>Dashed line: mean of the GPUs. Dark bar: "
+            "the busiest GPU.</p>"
             "<div class='cm-gpu-plot' role='img' aria-label='Kernel-active "
             "time and launches of each GPU (values in the tables below)'>"
             + _io_plot_html(fig) + "</div>")
@@ -5053,9 +5108,7 @@ def _build_gpu_imbalance_plot_html(imbalance, trace_list, trace_labels):
     fig.update_yaxes(autorange="reversed", automargin=True,
                      categoryorder="array", categoryarray=names,
                      tickfont=dict(family="monospace", size=12))
-    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
-            "0 0'>Which kernels make the busiest GPU different?</p>"
-            "<p class='trace-header-note'>Kernel time of the busiest GPU "
+    return (            "<p class='trace-header-note'>Kernel time of the busiest GPU "
             "minus the mean of the GPUs. To the right, the busiest GPU "
             "spends more time in the kernel; to the left, less. The first "
             "row is the sum of all the kernels: near zero, the differences "
@@ -5218,9 +5271,7 @@ def _build_gpu_idle_bar_html(rows, trace_list, trace_labels):
                      tickmode="array", ticktext=ticks, showgrid=False,
                      tickvals=[y for pair in zip(device_y, host_y)
                                for y in pair], zeroline=False)
-    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
-            "0 0'>What do the Device and the Host do during the execution?</p>"
-            "<p class='trace-header-note'><strong>Right of the dotted "
+    return (            "<p class='trace-header-note'><strong>Right of the dotted "
             "line</strong>: the Device is idle, and the Host bar shows what "
             "the Host does during that idle time. <strong>Left, in light "
             "colours</strong>: what the Host does while the Device works. "
@@ -5244,12 +5295,11 @@ GPU_IDLE_TABLE = [
 ]
 
 
-def _build_gpu_idle_table_html(rows, trace_list, trace_labels,
-                               printable=False):
+def _build_gpu_idle_table_html(rows, trace_list, trace_labels):
     """Idle time of each GPU in % of the execution time, split by what the
     Host does meanwhile: one table per execution, with the least idle GPU
     (the one of the factor) marked. rows: gpuassessment.create_gpu_time.
-    Folded in the interactive view, open in the printable report. Returns ""
+    Returns ""
     when no execution has several GPUs."""
 
     colours = {group: colour for group, _name, colour, _text in GPU_IDLE_BAR}
@@ -5314,13 +5364,11 @@ def _build_gpu_idle_table_html(rows, trace_list, trace_labels,
     if not blocks:
         return ""
     return (
-        "<details class='cm-gpu-distribution'{}><summary>Idle time of each "
-        "GPU</summary><p class='trace-header-note'>In % of the execution "
-        "time, with the colours of the plot above. Device Orchestration "
+        "<p class='trace-header-note'>In % of the execution "
+        "time, with the colours of the plot of the GPUs. Device Orchestration "
         "Efficiency is 100% minus the idle time of the least idle GPU. A GPU "
         "that is idle longer than that one also has less computation or "
-        "communication: see Device Load Balance.</p>{}</details>".format(
-            " open" if printable else "", "".join(blocks)))
+        "communication: see Device Load Balance.</p>{}".format("".join(blocks)))
 
 
 GPU_TIME_COMM_COLOUR = "#f47230"
@@ -5421,10 +5469,7 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
         "<tbody>" + "".join(body) + "</tbody></table></div></div>")
     if not any(len(rows[trace]) > 1 for trace, _label in shown):
         return table
-    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
-            "0 0'>Each GPU: useful computation and communication outside "
-            "compute kernels</p>"
-            "<p class='trace-header-note'><strong>Dark blue</strong>: the GPU "
+    return ("<p class='trace-header-note'><strong>Dark blue</strong>: the GPU "
             "with the maximum computation. <strong>Black border</strong>: the "
             "GPU with the maximum computation + communication. The factor is "
             "the first maximum divided by the second one.</p>"
@@ -5440,7 +5485,7 @@ CALL_BREAKDOWN_ROWS = 15
 
 def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
                                printable=False, paraver_views=None,
-                               extrae=False, opened=False):
+                               extrae=False):
     """Expandable table of the CUDA calls of the Host units with the largest
     share of the Host time: per execution, % of the Host time, number of
     calls and mean duration. paraver_views = {trace: (prv, cfg)} adds a
@@ -5531,17 +5576,15 @@ def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
                  + "</span>")
 
     return (
-        "<details class='cm-call-breakdown'{open}>"
-        "<summary>{what} breakdown ({shown} of {total} calls)</summary>"
-        "<p class='trace-header-note'>{note}</p>"
+        "<p class='trace-header-note'>{what} breakdown ({shown} of {total} "
+        "calls). {note}</p>"
         "<div class='metric-table-card gpu-assessment-card' "
         "data-export-name='complementary-call-breakdown'>"
         "<div class='efficiency-table-wrapper'>"
         "<table class='metric-table device-hwc-indicators "
         "gpu-assessment-indicators cm-call-table'>"
         "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
-        "<tbody>{body}</tbody></table></div></div></details>").format(
-            open=" open" if printable or opened else "",
+        "<tbody>{body}</tbody></table></div></div>").format(
             what="Call" if extrae else "CUDA call",
             shown=len(rows), total=len(breakdown), note=note,
             head1="".join(head1), head2="".join(head2),
@@ -5782,8 +5825,7 @@ def _kernel_duration_range_text(low, high):
     return "{0:,.1f}\u2013{1:,.1f}".format(low, high)
 
 
-def _build_kernel_config_html(kernels, trace_list, trace_labels,
-                              printable=False):
+def _build_kernel_config_html(kernels, trace_list, trace_labels):
     """Kernel Launch Configuration (Extrae GPU traces): the kernels with the
     largest share of the kernel time and, per execution, % of the kernel
     time, launches, mean duration, grid (blocks per grid) and block (threads
@@ -5841,22 +5883,18 @@ def _build_kernel_config_html(kernels, trace_list, trace_labels,
         "; {} more kernels are not listed".format(more) if more > 0 else "")
     return (
         "<p class='trace-header-note'>{note}</p>"
-        "<details class='cm-kernel-config'{open}><summary>Table of the "
-        "kernel launch configuration (launches, duration, grid and block of "
-        "each kernel)</summary>"
         "<div class='metric-table-card gpu-assessment-card' "
         "data-export-name='complementary-kernel-config'>"
         "<div class='efficiency-table-wrapper'>"
         "<table class='metric-table device-hwc-indicators "
         "gpu-assessment-indicators cm-call-table'>"
         "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
-        "<tbody>{body}</tbody></table></div></div></details>").format(
+        "<tbody>{body}</tbody></table></div></div>").format(
             note=note, head1="".join(head1), head2="".join(head2),
-            body="".join(body), open=" open" if printable else "")
+            body="".join(body))
 
 
-def _build_kernel_scaling_html(rows, kernels, trace_list, trace_labels,
-                               printable=False):
+def _build_kernel_scaling_html(rows, kernels, trace_list, trace_labels):
     """Table of the kernels whose time changes the most (two or more
     executions): per execution, the kernel time, the launches and the mean
     duration of one launch and, after the reference, the % of the change of
@@ -5912,30 +5950,26 @@ def _build_kernel_scaling_html(rows, kernels, trace_list, trace_labels,
         more="; {} more kernels are not listed".format(more)
         if more > 0 else "")
     return (
-        "<details class='cm-kernel-scaling'{open}><summary>Table of the "
-        "kernels whose time changes</summary>"
-        "<p class='trace-header-note'>{note}</p>"
+                "<p class='trace-header-note'>{note}</p>"
         "<div class='metric-table-card gpu-assessment-card' "
         "data-export-name='complementary-kernel-scaling'>"
         "<div class='efficiency-table-wrapper'>"
         "<table class='metric-table device-hwc-indicators "
         "gpu-assessment-indicators cm-call-table'>"
         "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
-        "<tbody>{body}</tbody></table></div></div></details>").format(
+        "<tbody>{body}</tbody></table></div></div>").format(
             note=note, head1="".join(head1), head2="".join(head2),
-            body="".join(body), open=" open" if printable else "")
+            body="".join(body))
 
 
 GPU_DISTRIBUTION_MAX_ROWS = 64
 
 
-def _build_gpu_distribution_html(rows, trace_list, trace_labels,
-                                 printable=False):
+def _build_gpu_distribution_html(rows, trace_list, trace_labels):
     """Work per GPU (Extrae GPU traces): for each execution, a table with
     one row per GPU (processes, kernel-active time with a bar in % of the
     busiest GPU, launches, mean kernel duration), from
-    gpuassessment.create_gpu_distribution. Folded in the interactive view
-    (the plot above shows them), open in the printable report. Returns ""
+    gpuassessment.create_gpu_distribution. Returns ""
     without rows."""
 
     blocks = []
@@ -5999,9 +6033,8 @@ def _build_gpu_distribution_html(rows, trace_list, trace_labels,
         "trace; with older Extrae versions every process can label its GPU "
         "as D1. All the GPUs are in <code>gpu_distribution.csv</code>.")
     return (
-        "<details class='cm-gpu-distribution'{}><summary>Values of each GPU"
-        "</summary><p class='trace-header-note'>{}</p>{}</details>".format(
-            " open" if printable else "", note, "".join(blocks)))
+        "<p class='trace-header-note'>{}</p>{}".format(
+            note, "".join(blocks)))
 
 
 def _has_kernel_profile(metrics_result):
@@ -6034,7 +6067,7 @@ HWC_WORK_NOTE = (
 HWC_ACTIVE_NOTE = (
     "<p class='trace-header-note'>The average of each counter while the "
     "compute engines of the GPU are active (GPU Active), the communication "
-    "kernels included. The plot above divides the same counters by the time "
+    "kernels included. The block relative to the kernel time divides the same counters by the time "
     "of the computation kernels. SM Utilization, also relative to GPU "
     "Active, is in the next part.</p>")
 
@@ -6123,12 +6156,12 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         # configuration and the Host time split.
         cards["kernel_config"] = _build_kernel_config_html(
             metrics_result.get("kernel_launch_config") or [],
-            trace_list, trace_labels, printable=printable)
+            trace_list, trace_labels)
         if cards["kernel_config"]:
-            cards["kernel_config"] = _slide_figure(
+            cards["kernel_plot"] = _slide_figure(
                 "characterization", _build_kernel_config_plot_html(
                     metrics_result.get("kernel_launch_config") or [],
-                    trace_list, trace_labels)) + cards["kernel_config"]
+                    trace_list, trace_labels))
     multi = len(trace_list) > 1
     gpu_usage = metrics_result.get("gpu_usage_factors") or {}
 
@@ -6140,7 +6173,9 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         "characterization", spec["groups"], spec["table_label"])
 
     # Computation: the kernels whose time grows (two or more executions).
-    kernel_scaling = ""
+    for name in ("kernel_added", "kernel_growth", "kernel_scaling"):
+        # [(group of a comparison or "", html)].
+        cards[name] = []
     cards["kernel_profile"] = ""
     if multi and profile:
         kernels = metrics_result.get("kernel_launch_config") or []
@@ -6158,19 +6193,14 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                             for trace in group]
             group_kernels = [row for row in kernels if any(
                 trace in row["traces"] for trace in group)]
-            if name:
-                kernel_scaling += "<h4>{} traces</h4>".format(
-                    html.escape(name))
-            kernel_scaling += (
-                _slide_figure("computation", _build_kernel_added_bar_html(
-                    group_kernels, group, group_labels))
-                + _slide_figure(
-                    "computation", _build_kernel_scaling_plot_html(
-                        group_kernels, group, group_labels))
-                + _build_kernel_scaling_html(
-                    rows, group_kernels, group, group_labels,
-                    printable=printable))
-    cards["kernel_scaling"] = kernel_scaling
+            cards["kernel_added"].append((name, _slide_figure(
+                "computation", _build_kernel_added_bar_html(
+                    group_kernels, group, group_labels))))
+            cards["kernel_growth"].append((name, _slide_figure(
+                "computation", _build_kernel_scaling_plot_html(
+                    group_kernels, group, group_labels))))
+            cards["kernel_scaling"].append((name, _build_kernel_scaling_html(
+                rows, group_kernels, group, group_labels)))
 
     # Device Communication Efficiency.
     cards["gpu_time"] = _build_gpu_time_html(
@@ -6211,9 +6241,8 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             "orchestration", _build_gpu_idle_bar_html(
                 metrics_result.get("gpu_time") or {}, trace_list,
                 trace_labels)) + cards["idle"]
-        cards["idle"] += _build_gpu_idle_table_html(
-            metrics_result.get("gpu_time") or {}, trace_list, trace_labels,
-            printable=printable)
+        cards["idle_each"] = _build_gpu_idle_table_html(
+            metrics_result.get("gpu_time") or {}, trace_list, trace_labels)
     spec = COMPLEMENTARY_CARDS["streams"]
     cards["streams"] = card(
         "streams", spec["groups"], spec["table_label"]) if profile else ""
@@ -6256,8 +6285,8 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             metrics_result.get("kernel_pct_factors") or {},
             metrics_result.get("device_hwc_factors") or {},
             trace_list, trace_labels))
-    if cards["kernel_scaling"] and profile and not cards["counters"]:
-        cards["counters"] = COUNTERS_MISSING_NOTE
+    if cards["kernel_added"] and profile and not cards["counters"]:
+        cards["counters_missing"] = COUNTERS_MISSING_NOTE
 
     if profile:
         spec = COMPLEMENTARY_CARDS["gpu_distribution"]
@@ -6269,18 +6298,16 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                      if shared or row[0] != "dev_processes_per_gpu"])
             for label, rows in spec["extrae_groups"]], spec["table_label"])
         if distribution:
-            distribution = (
-                _slide_figure(
-                    "gpu_distribution", _build_gpu_distribution_plot_html(
-                        metrics_result.get("gpu_distribution") or {},
-                        trace_list, trace_labels))
-                + distribution
-                + _build_gpu_imbalance_plot_html(
-                    metrics_result.get("gpu_imbalance") or {}, trace_list,
-                    trace_labels))
-            distribution += _build_gpu_distribution_html(
+            cards["gpu_plot"] = _slide_figure(
+                "gpu_distribution", _build_gpu_distribution_plot_html(
+                    metrics_result.get("gpu_distribution") or {},
+                    trace_list, trace_labels))
+            cards["gpu_imbalance"] = _build_gpu_imbalance_plot_html(
+                metrics_result.get("gpu_imbalance") or {}, trace_list,
+                trace_labels)
+            cards["gpu_values"] = _build_gpu_distribution_html(
                 metrics_result.get("gpu_distribution") or {}, trace_list,
-                trace_labels, printable=printable)
+                trace_labels)
         cards["gpu_distribution"] = distribution
 
     cards["host_mpi"] = card(
@@ -6301,10 +6328,10 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         cards["host_offload"] = (
             _slide_figure("host_calls", _build_host_offload_bar_html(
                 offload, trace_list, trace_labels))
-            + cards["host_offload"]
-            + _build_host_calls_plot_html(
-                metrics_result.get("host_call_breakdown") or [], trace_list,
-                trace_labels))
+            + cards["host_offload"])
+        cards["host_calls_plot"] = _build_host_calls_plot_html(
+            metrics_result.get("host_call_breakdown") or [], trace_list,
+            trace_labels)
 
     spec = COMPLEMENTARY_CARDS["host_calls"]
     cards["host_calls"] = _build_indicator_card_html(
@@ -6327,41 +6354,44 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             ("" if cards["host_offload"] else _build_host_calls_bar_html(
                 metrics_result.get("host_calls_factors") or {},
                 trace_list, trace_labels))
-            + cards["host_calls"]
-            + _build_call_breakdown_html(
-                metrics_result.get("host_call_breakdown") or [],
-                trace_list, trace_labels, printable=printable,
-                paraver_views=paraver_views, extrae=extrae,
-                opened=bool(cards["host_offload"])))
+            + cards["host_calls"])
+        cards["call_breakdown"] = _build_call_breakdown_html(
+            metrics_result.get("host_call_breakdown") or [],
+            trace_list, trace_labels, printable=printable,
+            paraver_views=paraver_views, extrae=extrae)
     return cards, keys
 
 
-def _complementary_section_body(name, bodies, printable=False):
-    """Body of a section of COMPLEMENTARY_SECTIONS: its parts with content,
-    each with its subtitle (h4) when it has one, folded when the section says
-    so and it is not its only part; "" without content."""
+# The plots of a closed block take their width when it is opened.
+_CM_DETAILS = ("<details class='{}'{}ontoggle=\"window."
+               "dispatchEvent(new Event('resize'))\">")
 
-    parts = []
-    folded = COMPLEMENTARY_SECTIONS[name].get("folded", ())
-    if not any(bodies.get(part) for part, _subtitle
-               in _complementary_parts(name) if part not in folded):
-        folded = ()
-    for part, subtitle in _complementary_parts(name):
-        body = bodies.get(part)
-        if not body:
-            continue
-        if part in folded:
-            # The plots inside take their width when the part is opened.
-            body = ("<details class='cm-part'{}ontoggle=\"window."
-                    "dispatchEvent(new Event('resize'))\"><summary>{}"
-                    "</summary>".format(" open " if printable else " ",
-                                        html.escape(subtitle))
-                    + body + "</details>")
-        elif subtitle:
-            body = ("<h4 class='cm-part-heading'>{}</h4>".format(
-                html.escape(subtitle)) + body)
-        parts.append(body)
-    return "".join(parts)
+
+def _complementary_section_body(name, bodies, printable=False):
+    """Blocks of a section of COMPLEMENTARY_SECTIONS with content, each one
+    opens with its title (all open in the printable report; in the
+    interactive one, the first); "" without content. A body is its html, or
+    [(group of a comparison, html)]: one block per group."""
+
+    blocks = []
+    for part, title in COMPLEMENTARY_SECTIONS[name]["blocks"]:
+        body = bodies.get(part) or []
+        for group, content in ([("", body)] if isinstance(body, str)
+                               else body):
+            if not content:
+                continue
+            if title is None:
+                blocks.append(content)
+                continue
+            blocks.append(
+                _CM_DETAILS.format("cm-block", " open " if printable
+                                   or not blocks else " ")
+                + "<summary>{}{}</summary><div class='cm-block-body'>{}"
+                  "</div></details>".format(
+                      html.escape(title),
+                      ", {} traces".format(html.escape(group)) if group
+                      else "", content))
+    return "".join(blocks)
 
 
 def _complementary_section_numbers(bodies):
@@ -6375,56 +6405,51 @@ def _complementary_section_numbers(bodies):
     return numbers
 
 
-def _complementary_section_intros(metrics_result, trace_list, trace_labels):
-    """{section name: html} with the values of the factor that each section
-    explains, one per execution, so that the analysis starts from them."""
+def _complementary_reading_html(name, counters=False):
+    """How to read a section: its questions and where to look; counters:
+    also those of the GPU hardware counters."""
 
-    intros = {}
-    for name, spec in COMPLEMENTARY_SECTIONS.items():
-        key = spec.get("factor")
-        if not key:
-            continue
-        source = metrics_result.get(
-            "host_factors" if key == "dev_offload_eff"
-            else "device_factors") or {}
-        values = []
-        for trace, label in zip(trace_list, trace_labels):
-            value = _clean_value(_read_metric(source, key, trace))
-            if value is not None:
-                values.append("<span class='cm-factor-value'>{}: <strong>"
-                              "{:.2f}%</strong></span>".format(
-                                  html.escape(label), value))
-        if values:
-            intros[name] = "<p class='cm-factor'>{}</p>".format(
-                " ".join(values))
-    return intros
+    spec = COMPLEMENTARY_SECTIONS[name]
+    items = spec["reading"] + (
+        spec.get("reading_counters", []) if counters else [])
+    return ("<details class='analysis-guide-note cm-reading'><summary>How to "
+            "read this section</summary><ul>{}</ul></details>".format("".join(
+                "<li><strong>{}</strong> {}{}</li>".format(
+                    html.escape(question), html.escape(text[0].upper()),
+                    html.escape(text[1:]))
+                for question, text in items)))
 
 
-def _complementary_sections_html(bodies, id_prefix="device-hwc", intros=None):
+def _complementary_sections_html(bodies, id_prefix="device-hwc"):
     """Sections of the Complementary Metrics view, in the order of
-    COMPLEMENTARY_SECTIONS: title (the factor of the Heterogeneous Model it
-    explains), question of the analyst, values of the factor (intros) and
-    evidence; bodies = {body name: html}, empty ones are left out. Each
-    section has the anchor <id_prefix>-cm-<name> (links of the Metric
-    Details)."""
+    COMPLEMENTARY_SECTIONS: closed, with their title (the factor of the
+    Heterogeneous Model they explain) and question; inside, how to read them
+    and their blocks. The printable report has them open and without the
+    reading guide. bodies = {body name: html}, empty ones are left out. Each
+    section has the anchor <id_prefix>-cm-<name> (links from the
+    Heterogeneous Model and the Metric Details)."""
 
-    intros = intros or {}
+    printable = id_prefix.startswith("print-")
+    counters = any(bodies.get(part) for part in ("counters", "sm"))
     parts = []
     for name in _complementary_section_numbers(bodies):
         spec = COMPLEMENTARY_SECTIONS[name]
         parts.append(
-            "<div class='cm-section' id='{prefix}-cm-{name}' "
-            "data-cm-section='{name}'>"
-            "<h3 class='gpu-assessment-heading'>{title}</h3>"
-            "<p class='cm-question'>{question}</p>{intro}{body}</div>"
+            (_CM_DETAILS.format("cm-section", " open " if printable else " ")
+             + "<summary><h3 class='gpu-assessment-heading'>{title}</h3>"
+               "<span class='cm-question'>{question}</span></summary>"
+               "<div class='cm-section-body'>{reading}{body}</div></details>")
+            .replace("<details ", "<details id='{prefix}-cm-{name}' "
+                     "data-cm-section='{name}' ", 1)
             .format(prefix=id_prefix, name=name,
                     title=html.escape(spec["title"]),
                     question=html.escape(spec["question"]),
-                    intro=intros.get(name, ""),
+                    reading="" if printable else _complementary_reading_html(
+                        name, counters=counters),
                     body=_complementary_section_body(
-                        name, bodies,
-                        printable=id_prefix.startswith("print-"))))
-    return "\n".join(parts)
+                        name, bodies, printable=printable)))
+    return "<div class='cm-sections'>{}</div>".format("\n".join(parts)) \
+        if parts else ""
 
 
 # From the Heterogeneous Model to the Complementary Metrics: for each factor,
@@ -6528,11 +6553,11 @@ def _complementary_evidence(numbers, extrae=False):
     return evidence
 
 
-def _evidence_and_sections(bodies, id_prefix, evidence=True, extrae=False,
-                           intros=None):
+def _evidence_and_sections(bodies, id_prefix, evidence=True, extrae=False):
     """Numbered sections of the Complementary Metrics view. In the
     interactive view (id_prefix device-hwc) it also publishes the evidence
-    for the Metric Details of the factors (window.complementaryEvidence);
+    for the Metric Details of the factors (window.complementaryEvidence) and
+    the section of each factor, linked from the Heterogeneous Model table;
     extrae: the view of Extrae GPU traces."""
 
     script = ""
@@ -6541,9 +6566,13 @@ def _evidence_and_sections(bodies, id_prefix, evidence=True, extrae=False,
             _complementary_section_numbers(bodies), extrae=extrae)
         if evidence:
             script = ("<script>window.complementaryEvidence = {};</script>"
-                      .format(json.dumps(evidence)))
-    return script + _complementary_sections_html(bodies, id_prefix=id_prefix,
-                                                 intros=intros)
+                      "<script>window.complementaryFactorSections = {};</script>"
+                      .format(json.dumps(evidence), json.dumps({
+                          spec["factor"]: name for name, spec
+                          in COMPLEMENTARY_SECTIONS.items() if "factor" in spec
+                          and name in _complementary_section_numbers(bodies)
+                      })))
+    return script + _complementary_sections_html(bodies, id_prefix=id_prefix)
 
 
 def _has_complementary_metrics(metrics_result, trace_list, trace_mode=None):
@@ -6768,39 +6797,75 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         .device-hwc-analysis .device-hwc-indicators td:first-child {{
             font-size: var(--metric-font-size, clamp(15px, 0.9vw, 18px));
         }}
-        /* Sections of the view: title, question, values of the factor. */
-        .device-hwc-analysis .cm-question {{
-            margin: 2px 0 6px;
-            font-style: italic;
-            color: #4a5563;
-        }}
-        .device-hwc-analysis .cm-factor {{
-            margin: 0 0 8px;
-        }}
-        .device-hwc-analysis .cm-factor-value {{
-            margin-right: 18px;
-            white-space: nowrap;
+        /* First screen: the sections closed, title and question in two
+           columns. */
+        .device-hwc-analysis .cm-sections {{
+            margin-top: 14px;
+            border-top: 1px solid #ccd6e2;
         }}
         .device-hwc-analysis .cm-section {{
-            margin-bottom: 26px;
+            border-bottom: 1px solid #ccd6e2;
         }}
-        /* The two tables of the counters, side by side when they fit. */
-        .device-hwc-analysis .cm-call-breakdown,
-        .device-hwc-analysis .cm-part {{
-            margin-top: 10px;
-        }}
-        .device-hwc-analysis .cm-part > summary,
-        .device-hwc-analysis .cm-call-breakdown > summary {{
+        .device-hwc-analysis .cm-section > summary {{
+            display: grid;
+            grid-template-columns: 14px minmax(220px, 320px) 1fr;
+            gap: 10px;
+            align-items: baseline;
+            padding: 12px 8px;
             cursor: pointer;
-            font-weight: 700;
-            color: #245887;
-            padding: 4px 0;
+            list-style: none;
         }}
-        .device-hwc-analysis .cm-part-heading,
-        .device-hwc-analysis .scaling-factor-trends-header h4 {{
-            margin: 12px 0 4px;
-            font-size: 15px;
+        .device-hwc-analysis .cm-section > summary::-webkit-details-marker,
+        .device-hwc-analysis .cm-block > summary::-webkit-details-marker {{
+            display: none;
+        }}
+        .device-hwc-analysis .cm-section > summary::before,
+        .device-hwc-analysis .cm-block > summary::before {{
+            content: "\\25B8";
             color: #245887;
+        }}
+        .device-hwc-analysis .cm-section[open] > summary::before,
+        .device-hwc-analysis .cm-block[open] > summary::before {{
+            content: "\\25BE";
+        }}
+        .device-hwc-analysis .cm-section > summary:hover,
+        .device-hwc-analysis .cm-block > summary:hover {{
+            background: #f0f5fb;
+        }}
+        .device-hwc-analysis .cm-section[open] > summary {{
+            background: #eef3f9;
+        }}
+        .device-hwc-analysis .cm-section > summary h3 {{
+            margin: 0;
+        }}
+        .device-hwc-analysis .cm-question {{
+            color: #4a5563;
+        }}
+        /* Its blocks, indented, all with the same look. */
+        .device-hwc-analysis .cm-section-body {{
+            margin: 10px 0 18px 11px;
+            padding-left: 22px;
+            border-left: 2px solid #ccd6e2;
+        }}
+        .device-hwc-analysis .cm-block > summary {{
+            display: flex;
+            gap: 8px;
+            padding: 8px 6px;
+            cursor: pointer;
+            list-style: none;
+            font-weight: 600;
+            color: #245887;
+        }}
+        .device-hwc-analysis .cm-block-body {{
+            padding: 0 0 12px 22px;
+        }}
+        @media (max-width: 800px) {{
+            .device-hwc-analysis .cm-section > summary {{
+                grid-template-columns: 14px 1fr;
+            }}
+            .device-hwc-analysis .cm-question {{
+                grid-column: 2;
+            }}
         }}
         .device-hwc-analysis .cm-paraver-buttons {{
             display: flex;
@@ -6967,15 +7032,10 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         </script>
 
         {sections_html}
-
-        {efficiency_scale_html}
-
-        {scope_note_html}
     </section>
     """.format(
         info_json=info_json,
-        guidance_html=_build_complementary_guidance_html(
-            extrae=_is_extrae_complementary(metrics_result)),
+        guidance_html=_build_complementary_guidance_html(),
         trace_header_note=trace_header_note,
         trace_column_description=html.escape(
             trace_column_description,
@@ -6997,19 +7057,13 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
                     columns=html.escape(trace_column_description, quote=True),
                     table=table_html,
                 ) if table_html else ""), cards.get("sm_context", ""), metrics_result, trace_list,
-                    trace_labels) + _build_device_hwc_patterns_html()
+                    trace_labels) + _build_efficiency_scale_html()
+                + _build_device_hwc_patterns_html()
+                + _build_device_hwc_scope_note_html()
                 if has_hwc else ""
             ),
         ), id_prefix="device-hwc",
-            extrae=_is_extrae_complementary(metrics_result),
-            intros=_complementary_section_intros(
-                metrics_result, trace_list, trace_labels)),
-        efficiency_scale_html=(
-            _build_efficiency_scale_html() if has_hwc else ""
-        ),
-        scope_note_html=(
-            _build_device_hwc_scope_note_html() if has_hwc else ""
-        ),
+            extrae=_is_extrae_complementary(metrics_result)),
     )
 
 
@@ -7095,9 +7149,7 @@ def _build_printable_device_hwc_section(metrics_result, trace_list,
                     metrics_result, trace_list, trace_labels)
                 + _build_device_hwc_patterns_html(printable=True)
                 if has_hwc else ""),
-        ), id_prefix="print-device-hwc", evidence=False,
-            intros=_complementary_section_intros(
-                metrics_result, trace_list, trace_labels)),
+        ), id_prefix="print-device-hwc", evidence=False),
     )
 
 
@@ -9678,6 +9730,14 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
         .gpu-assessment-indicators td:first-child {{
             text-align: left;
             padding-right: 24px;
+        }}
+        .cm-factor-link {{
+            margin-left: 8px;
+            text-decoration: none;
+            color: #257de0;
+        }}
+        .cm-factor-link::after {{
+            content: "\\2197";
         }}
         .gpu-assessment-heading {{
             margin: 18px 0 4px;
@@ -15836,10 +15896,8 @@ def _build_interactive_report_document(workspace_html,
             .basicanalysis-printable-report .cm-plot-title + p,
             .basicanalysis-printable-report
             .cm-plot-title + p + .trace-header-note,
-            .basicanalysis-printable-report .cm-part-heading,
             .basicanalysis-printable-report .gpu-assessment-heading,
             .basicanalysis-printable-report .cm-question,
-            .basicanalysis-printable-report .cm-factor,
             .basicanalysis-printable-report summary,
             .basicanalysis-printable-report
             .trace-header-note:has(+ .metric-table-card) {
@@ -17614,6 +17672,40 @@ def _build_interactive_report_document(workspace_html,
             });
         }
 
+        /* Arrow next to a factor of the Heterogeneous Model table: opens
+           its section of the Complementary Metrics. The arrow is drawn by
+           CSS, so it is not in the CSV files. */
+        document.addEventListener("DOMContentLoaded", function () {
+            const sections = window.complementaryFactorSections || {};
+            Object.keys(sections).forEach(function (key) {
+                document.querySelectorAll(
+                    ".efficiency-table .metric-value").forEach(
+                    function (value) {
+                    if (!(value.getAttribute("onclick") || "").includes(
+                            "'" + key + "'")) {
+                        return;
+                    }
+                    const name = value.closest("tr").cells[0];
+                    if (name.querySelector(".cm-factor-link")) {
+                        return;
+                    }
+                    const link = document.createElement("a");
+                    link.className = "cm-factor-link";
+                    link.href = "#device-hwc-cm-" + sections[key];
+                    link.title = "Open this section of the Complementary "
+                        + "Metrics";
+                    link.setAttribute("aria-label", link.title);
+                    link.setAttribute("data-html2canvas-ignore", "");
+                    link.addEventListener("click", function (event) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        goToComplementarySection(sections[key]);
+                    });
+                    name.appendChild(link);
+                });
+            });
+        });
+
         function goToComplementarySection(section) {
             closeMetricDetails();
             const tab = document.querySelector(
@@ -17627,6 +17719,7 @@ def _build_interactive_report_document(workspace_html,
                 if (!target) {
                     return;
                 }
+                target.open = true;
                 // The views scroll inside their panel, not the window.
                 let panel = target.parentElement;
                 while (panel && !/(auto|scroll)/.test(

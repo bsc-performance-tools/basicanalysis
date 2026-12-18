@@ -354,19 +354,18 @@ class HwcOutputTests(unittest.TestCase):
         # Active, SM utilization.
         headings = ["<h3 class='gpu-assessment-heading'>Offloading Efficiency<",
                     "<h3 class='gpu-assessment-heading'>Device Computation Scalability<",
-                    "<h4 class='cm-part-heading'>Computational resources or device memory?<",
-                    "<h4 class='cm-part-heading'>Counters while the GPU is active<",
-                    "<h4 class='cm-part-heading'>Computational resource utilization<"]
+                    "<summary>Computational resources and device memory (relative to the kernel time)<",
+                    "<summary>Computational resources and device memory (relative to GPU Active)<",
+                    "<summary>SM utilization<"]
         positions = [body.index(text) for text in headings]
         self.assertEqual(positions, sorted(positions))
         # Each section has its question, without numbers.
-        self.assertEqual(body.count("<p class='cm-question'>"),
+        self.assertEqual(body.count("<span class='cm-question'>"),
                          body.count("<h3 class='gpu-assessment-heading'>"))
         self.assertNotIn(H + "1. ", body)
         # No Read: lines: the Metric Details explain each value.
         self.assertNotIn('<strong>Read:</strong>', body)
         # The main evidence of the counters is open: one plot.
-        self.assertIn('Computational resources or device memory?<', body)
         self.assertIn('<b>Device memory</b>: DRAM Read',
                       body.replace('\\u003c', '<').replace('\\u003e', '>')
                       .replace('\\u002f', '/'))
@@ -443,8 +442,8 @@ class HwcOutputTests(unittest.TestCase):
         }
         html = _build_printable_device_hwc_section(
             metrics_result, ['b1', 'b2'], ['T1', 'T2'], '', 5)
-        self.assertLess(html.index("Counters while the GPU is active<"),
-                        html.index("<h4 class='cm-part-heading'>Computational resource utilization<"))
+        self.assertLess(html.index("(relative to GPU Active)<"),
+                        html.index("<summary>SM utilization<"))
         self.assertNotIn('cm-switch', html)
         self.assertNotIn("'dev_dram_read_kernel_pct'", html)
         self.assertIn("'dev_hwc_dram_read'", html)
@@ -511,7 +510,6 @@ class HwcOutputTests(unittest.TestCase):
                                'mean_us': 3.8}}},
         ]
         html = _build_call_breakdown_html(rows, ['b1', 'b2'], ['T1', 'T2'])
-        self.assertIn("<details class='cm-call-breakdown'>", html)
         self.assertIn('CUDA call breakdown (2 of 2 calls)', html)
         self.assertLess(html.index('cudaEventSynchronize'),
                         html.index('cudaLaunchKernel'))
@@ -521,9 +519,6 @@ class HwcOutputTests(unittest.TestCase):
         self.assertIn('host_cuda_call_breakdown.csv', html)
         # Warning about the timeline at full zoom.
         self.assertIn('frequent short calls fill the timeline', html)
-        printable = _build_call_breakdown_html(rows, ['b1', 'b2'],
-                                               ['T1', 'T2'], printable=True)
-        self.assertIn("<details class='cm-call-breakdown' open>", printable)
         self.assertEqual(_build_call_breakdown_html([], ['b1'], ['T1']), '')
         # Paraver command of each execution with its view (not printed).
         views = {'b2': ('/t/b2.prv', '/o/cfgs-report/b2.cuda_calls_by_name.cfg')}

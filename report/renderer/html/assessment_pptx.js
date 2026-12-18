@@ -190,10 +190,8 @@
         return Array.prototype.map.call(
             holder.querySelectorAll("[data-slide-figure]"),
             function (figure) {
-                var part = figure.previousElementSibling;
-                var title = figure.querySelector(".cm-plot-title")
-                    || (part && part.matches(".cm-part-heading")
-                        ? part : null);
+                var title = figure.closest(".cm-block").querySelector(
+                    "summary");
                 var notes = question ? [text(question)] : [];
                 figure.querySelectorAll("p").forEach(function (p) {
                     if (p !== title && !p.closest(".js-plotly-plot, table")) {
