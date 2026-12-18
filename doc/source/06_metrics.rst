@@ -2927,12 +2927,13 @@ metrics and with knowledge of the application.
 
 **GPU Active**
 
-``GPU Active`` measures the average fraction of the execution during which
-the Graphics/Compute Engines are active, considering only the devices with
-sampled hardware counters. The activity of the copy engines is not included.
-It is an activity indicator rather than an efficiency
-metric. Unlike the values relative to GPU Active (the table *Counters while
-the GPU is active* of the report), it is averaged over the execution time.
+``GPU Active`` measures the average fraction of the execution during which the
+Graphics/Compute Engines are active, considering only the devices with sampled
+hardware counters. The activity of the copy engines is not included. It is an
+activity indicator rather than an efficiency metric. Unlike the values
+relative to GPU Active (the block *Computational resources and device memory
+(relative to GPU Active)* of the report), it is averaged over the execution
+time.
 
 It can be compared with the fraction of the execution covered by GPU kernels
 as a consistency check between the sampled hardware counters and the
@@ -3290,15 +3291,15 @@ three different bases, each answering a different question:
      - integral / GR Active integral
      - How are the GPU resources used while the GPU is active?
 
-In the report (see :ref:`complementary-metrics-view`), they are in the
-section **Device Computation Scalability**, one part per base:
+In the report (see :ref:`complementary-metrics-view`), they are in the section
+**Device Computation Scalability**, by base:
 
-* **How much work do the kernels do?**: the integrals, as the seconds at full
-  use, next to the kernel time.
-* **Computational resources or device memory?**: the percentages over kernel
-  time.
-* **Counters while the GPU is active** and **Computational resource
-  utilization**: the values relative to GPU Active.
+* **Work of the kernels (GPU counters, in seconds)**: the integrals, as the
+  seconds at full use, next to the kernel time.
+* **Computational resources and device memory (relative to the kernel time)**:
+  the percentages over kernel time.
+* **Computational resources and device memory (relative to GPU Active)** and
+  **SM utilization**: the values relative to GPU Active.
 
 The scalabilities of the counters and the estimates during compute kernels
 only are in the CSV files and in the standard output, not in the report. The
@@ -3434,15 +3435,15 @@ the CUDA call event in the ``.pcf``):
      - the other CUDA calls (events, streams, kernel attributes...)
 
 The six parts add up to 100%. In Extrae traces, the MPI calls are one more
-part. In the report, the split is in the closed part *All the calls of the
-Host* of the section Offloading Efficiency. The time outside CUDA calls is
-:math:`UsefulHost_h` of the Host metrics, so in traces without MPI its
-share equals the Host Parallel Efficiency, and the five groups of
-CUDA calls split its loss. With a low Device Orchestration
-Efficiency, a large share outside CUDA calls means that the devices wait for the host
-to launch the next kernels (for example, 87.5% outside CUDA calls and 11.3% in
-launch calls for a vLLM inference with batch size 1), whereas a large
-synchronization share means that the host waits for the devices.
+part. In the report, the split is in the block *Whole Host time (MPI
+included)* of the section Offloading Efficiency. The time outside CUDA calls
+is :math:`UsefulHost_h` of the Host metrics, so in traces without MPI its
+share equals the Host Parallel Efficiency, and the five groups of CUDA calls
+split its loss. With a low Device Orchestration Efficiency, a large share
+outside CUDA calls means that the devices wait for the host to launch the next
+kernels (for example, 87.5% outside CUDA calls and 11.3% in launch calls for a
+vLLM inference with batch size 1), whereas a large synchronization share means
+that the host waits for the devices.
 
 **Parts of the Host time outside MPI.** Offloading Efficiency has the Host
 time outside MPI as its base, so the report splits that time, not the whole

@@ -1383,9 +1383,9 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("kernel_growth",
              "Kernel profile (number of launches and duration)"),
             ("kernel_scaling", "Kernel profile (change of the time)"),
+            ("hwc_work", "Work of the kernels (GPU counters, in seconds)"),
             ("counters", "Computational resources and device memory "
                          "(relative to the kernel time)"),
-            ("hwc_work", "Work of the kernels (GPU counters, in seconds)"),
             ("hwc_active", "Computational resources and device memory "
                            "(relative to GPU Active)"),
             ("sm", "SM utilization"),
@@ -6069,7 +6069,7 @@ HWC_ACTIVE_NOTE = (
     "compute engines of the GPU are active (GPU Active), the communication "
     "kernels included. The block relative to the kernel time divides the same counters by the time "
     "of the computation kernels. SM Utilization, also relative to GPU "
-    "Active, is in the next part.</p>")
+    "Active, is in the next block.</p>")
 
 
 def _slide_figure(section, body):
@@ -15887,6 +15887,22 @@ def _build_interactive_report_document(workspace_html,
                 break-after: avoid-page;
             }
 
+            /* Complementary Metrics: title, question and blocks, open. */
+            .basicanalysis-printable-report .cm-section > summary,
+            .basicanalysis-printable-report .cm-block > summary {
+                list-style: none;
+            }
+            .basicanalysis-printable-report .cm-section {
+                margin-top: 18px;
+            }
+            .basicanalysis-printable-report .cm-section .cm-question {
+                font-weight: 400;
+                font-style: italic;
+            }
+            .basicanalysis-printable-report .cm-block {
+                margin-top: 10px;
+            }
+
             /* A plot is not split, and stays with its title and note. */
             .basicanalysis-printable-report .js-plotly-plot {
                 break-inside: avoid-page;
@@ -15899,6 +15915,7 @@ def _build_interactive_report_document(workspace_html,
             .basicanalysis-printable-report .gpu-assessment-heading,
             .basicanalysis-printable-report .cm-question,
             .basicanalysis-printable-report summary,
+            .basicanalysis-printable-report .cm-block-body p:has(+ div),
             .basicanalysis-printable-report
             .trace-header-note:has(+ .metric-table-card) {
                 break-inside: avoid-page;

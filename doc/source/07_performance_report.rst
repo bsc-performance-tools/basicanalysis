@@ -415,8 +415,7 @@ the time of the compute kernels.
      - Extrae
      - *nsys2prv*
    * - Kernel Time Distribution
-     - Which kernels take the useful computation time, and how long does each
-       launch run?
+     - Which kernels take the time, and how long does each launch run?
      - ✓
      - ✓ (no grid and block sizes)
    * - Device Load Balance
@@ -424,30 +423,50 @@ the time of the compute kernels.
      - ✓
      - ✓
    * - Device Communication Efficiency
-     - How much time do the GPUs communicate without computing, and in which
+     - How much do the GPUs communicate without computing, and in which
        operations?
      - ✓
      - ✓
    * - Device Orchestration Efficiency
-     - Are the GPUs idle, and what does the Host do meanwhile: feed them or
-       other work?
+     - Are the GPUs idle, and what does the Host do meanwhile?
      - ✓
      - ✓
    * - Offloading Efficiency
-     - Which GPU calls take the time of the Host: waiting for the Device, or
-       launching and managing its work?
+     - Which GPU calls take the time of the Host?
      - ✓
      - ✓
    * - Device Computation Scalability
-     - Why does the useful computation take more or less time across the
-       executions: more work, or kernels that use the GPU differently?
+     - Why does the kernel time change: more work, or a different use of the
+       GPU?
      - kernels
      - kernels and GPU counters
 
-Below its question, each section shows the value of its factor in every
-execution. Only the sections and parts with values are shown. The parts that
-only complete the evidence are closed: click their title to open them. The
-printable report has the same sections, with the closed parts open.
+The view starts with the sections closed, each with its question
+(:numref:`fig-report-complementary-overview`). Click a section to open it, or
+go to it from the Heterogeneous Model: the small arrow next to a factor in the
+Device and Host tables opens the section of that factor. The values of the
+factors are in those tables and are not repeated here.
+
+.. _fig-report-complementary-overview:
+
+.. figure:: images/report-complementary-overview.png
+   :width: 90%
+   :align: center
+   :alt: BasicAnalysis Complementary Metrics view: the six sections closed
+
+   Complementary Metrics: the sections and their questions.
+
+Each section has:
+
+* **How to read this section**: the questions to answer, in order, and where
+  to look for each one;
+* its **blocks**, with the plots and tables
+  (:numref:`fig-report-gpu-hardware-counters`). Click the title of a block to
+  open or close it. The first one is open.
+
+Only the sections and blocks with values are shown. When Extrae and *nsys2prv*
+traces are compared, the blocks that match the kernels by name are separate
+for each tool. The printable report has all the sections and blocks open.
 
 .. _fig-report-gpu-hardware-counters:
 
@@ -456,9 +475,8 @@ printable report has the same sections, with the closed parts open.
    :align: center
    :alt: BasicAnalysis Complementary Metrics view: Kernel Time Distribution
 
-   Complementary Metrics (vLLM Llama-3.1-Minitron-4B Width, batch size 1
-   and 256, ``--workload 1,256``, *nsys2prv* traces): Kernel Time
-   Distribution.
+   Complementary Metrics (vLLM Llama-3.1-Minitron-4B Width, batch size 1 [T1]
+   and 256 [T2], *nsys2prv* traces): Kernel Time Distribution.
 
 .. _fig-report-complementary-sm-host:
 
@@ -467,30 +485,32 @@ printable report has the same sections, with the closed parts open.
    :align: center
    :alt: BasicAnalysis Complementary Metrics view: Offloading Efficiency
 
-   Complementary Metrics (same executions): Offloading Efficiency.
+   Complementary Metrics (same executions): Offloading Efficiency, with **How
+   to read this section** open.
 
 
 Kernel Time Distribution
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-The plot (:numref:`fig-report-gpu-hardware-counters`) shows the kernels with
-the most kernel time, in three panels with the same kernels: the **share** of
-the kernel time, the number of **launches**, and the **duration of one
-launch** (mean, and a line from the minimum to the maximum, in logarithmic
-scale). The kernel time is the measured duration of all the launches of a
-kernel, added up. A kernel can take a large share because it is launched many
-times or because each launch is long.
+**Kernel profile (share, launches and duration)**
+(:numref:`fig-report-gpu-hardware-counters`) shows the kernels with the most
+kernel time, in three panels with the same kernels: the **share** of the
+kernel time, the number of **launches**, and the **duration of one launch**
+(mean, and a line from the minimum to the maximum, in logarithmic scale). The
+kernel time is the measured duration of all the launches of a kernel, added
+up. A kernel can take a large share because it is launched many times or
+because each launch is long.
 
 * Many launches of a few microseconds point to launch overhead: the GPU gets
   little work per launch.
 * A wide range next to the mean shows launches of very different length.
 
-The table below has the same values and, in Extrae traces, the **grid**
-(blocks per grid) and the **block** (threads per block). A grid with fewer
-blocks than the GPU has SMs leaves SMs idle. All the kernels are in
-``kernel_launch_config.csv``. With several executions, **Explore the time of
-each kernel** (closed) shows the time in seconds of the kernels selected in a
-list.
+**Kernel profile (launch configuration)** is a table with the same values and,
+in Extrae traces, the **grid** (blocks per grid) and the **block** (threads
+per block). A grid with fewer blocks than the GPU has SMs leaves SMs idle. All
+the kernels are in ``kernel_launch_config.csv``. With several executions,
+**Kernel profile (selected kernels)** shows the time in seconds of the kernels
+selected in a list.
 
 Long kernel names are shortened in the plots; hover a name to see it
 complete. In *nsys2prv* traces, the launches are read from the kernel events
@@ -502,25 +522,25 @@ of its stream.
 Device Load Balance
 ~~~~~~~~~~~~~~~~~~~
 
-The first plot shows the useful computation time and the kernel launches of
-each GPU, with a dashed line at the mean and the busiest GPU in a darker
-colour. Device Load Balance is the mean divided by the maximum of the
-computation time. With several executions, buttons select the execution.
+**Useful computation time and launches of each GPU** is a plot with a dashed
+line at the mean and the busiest GPU in a darker colour. Device Load Balance
+is the mean divided by the maximum of the computation time. With several
+executions, buttons select the execution.
 
-The table says why the busiest GPU has more time: its launches compared with
-the mean, and its mean kernel duration compared with all the GPUs. More
-launches point to the distribution of the work; longer kernels, to the size
-of the problem in that GPU or to a slower GPU. **Which kernels make the
-busiest GPU different?** gives the difference kernel by kernel
-(``gpu_imbalance_kernels.csv``), and **Values of each GPU** the complete
-table (``gpu_distribution.csv``).
+**Busiest GPU and mean of the GPUs** says why the busiest GPU has more time:
+its launches compared with the mean, and its mean kernel duration compared
+with all the GPUs. More launches point to the distribution of the work; longer
+kernels, to the size of the problem in that GPU or to a slower GPU. **Kernel
+profile (busiest GPU minus the mean)** gives the difference kernel by kernel
+(``gpu_imbalance_kernels.csv``), and **Values of each GPU** the complete table
+(``gpu_distribution.csv``).
 
 
 Device Communication Efficiency
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The first plot shows, for each GPU, the useful computation and the
-**communication outside compute kernels**: the communication time in which
+**Computation and communication of each GPU** shows the useful computation and
+the **communication outside compute kernels**: the communication time in which
 the GPU runs no compute kernel. The factor is the maximum computation divided
 by the maximum of both added, and the plot marks the two GPUs that give these
 maximums.
@@ -542,20 +562,22 @@ the copies between GPUs. They need the size of the copies in the trace (the
 *Memcopy size* event); without it, only the number is shown. The NCCL kernels
 and memset are not copies and are not counted here.
 
-**Weight of the communication** (closed) gives the communication time outside
-compute kernels :math:`D` relative to the GPU time, to the GPU busy time and
-to the compute kernel time. A communication that is a small part of the
-elapsed time can still be large next to the computation, and that is what
-lowers the factor. For example, in a ring benchmark (*nsys2prv*, 4, 8 and 16
-GPUs) it is 70.8%, 505% and 644% of the compute kernel time, and Device
-Communication Efficiency is 59.1%, 16.7% and 13.6%.
+**Communication time relative to the GPU time, busy time and kernel time**
+gives the communication time outside compute kernels :math:`D` relative to the
+GPU time, to the GPU busy time and to the compute kernel time. A communication
+that is a small part of the elapsed time can still be large next to the
+computation, and that is what lowers the factor. For example, in a ring
+benchmark (*nsys2prv*, 4, 8 and 16 GPUs) it is 70.8%, 505% and 644% of the
+compute kernel time, and Device Communication Efficiency is 59.1%, 16.7% and
+13.6%.
 
 
 Device Orchestration Efficiency
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The plot has two bars per execution, one for the **Device** and one for the
-**Host**, in % of the execution time or in seconds:
+The plot of **Time of the GPUs and Host activity** has two bars per execution,
+one for the **Device** and one for the **Host**, in % of the execution time or
+in seconds:
 
 * to the left of the dotted line, the Device works (compute kernels or
   communication), and the Host bar shows in light colours what the Host does
@@ -578,7 +600,7 @@ least idle GPU; the table gives the mean, the least and the most idle GPU.
   although no work runs on its GPU.
 
 The plot says what happens at the same time, not what causes the idle time.
-**Idle time of each GPU** has the same split for every GPU. Two closed parts
+**Idle time of each GPU** has the same split for every GPU. Two more blocks
 complete the section: **Streams of each process**, with the streams that run
 kernels and how often two or more run at once, and **Kernels running during
 Host MPI** (Extrae traces with MPI).
@@ -587,10 +609,10 @@ Host MPI** (Extrae traces with MPI).
 Offloading Efficiency
 ~~~~~~~~~~~~~~~~~~~~~
 
-**Where does the Host time outside MPI go?**
-(:numref:`fig-report-complementary-sm-host`) splits the Host time outside MPI,
-the base of the factor, into parts that add up to 100%. The useful Host
-computation is the Offloading Efficiency, and the other parts are its loss:
+**Host time outside MPI** (:numref:`fig-report-complementary-sm-host`) splits
+the Host time outside MPI, the base of the factor, into parts that add up to
+100%. The useful Host computation is the Offloading Efficiency, and the other
+parts are its loss:
 
 * **Synchronization while the Device works**: the Host waits for the kernels.
   It is expected when the Host has nothing else to do.
@@ -599,23 +621,23 @@ computation is the Offloading Efficiency, and the other parts are its loss:
 * **Kernel launch**, **memory** and **other GPU calls**: the cost of managing
   the Device. It matters when the kernels are short.
 
-The values are in ``device_offload_breakdown.csv``. **GPU calls with the most
-Host time** shows, for each call, its share, the number of calls per Host
-process and the mean duration. A call takes a large share because it is made
-many times, as the launches of short kernels, or because each one is long, as
-waiting for the Device. It is Host time, not the duration of the operation on
-the Device.
+The values are in ``device_offload_breakdown.csv``. **GPU call profile (share,
+calls and duration)** shows, for each call, its share, the number of calls per
+Host process and the mean duration. A call takes a large share because it is
+made many times, as the launches of short kernels, or because each one is
+long, as waiting for the Device. It is Host time, not the duration of the
+operation on the Device.
 
-**All the calls of the Host** (closed) splits the whole Host time, with MPI
-in Extrae traces, and contains the **call breakdown**
-(``host_cuda_call_breakdown.csv``). In *nsys2prv* traces, its buttons copy
-the command that opens each trace in Paraver with the view
-``cfgs-report/<trace>.cuda_calls_by_name.cfg``: a timeline of the Host
-threads with one colour per call, and the table of the time in each call. At
-full zoom, each pixel covers milliseconds and takes the colour of any call
-inside it, so frequent short calls seem to fill the timeline: zoom in to see
-the gaps, and read the time in the table. The Host threads that are not Host
-units are not shown in the report; they are listed in the standard output.
+**Whole Host time (MPI included)** splits the whole Host time, with the MPI
+calls when the trace has them. **GPU call profile (all the values)** is the
+table of the calls (``host_cuda_call_breakdown.csv``). In *nsys2prv* traces,
+its buttons copy the command that opens each trace in Paraver with the view
+``cfgs-report/<trace>.cuda_calls_by_name.cfg``: a timeline of the Host threads
+with one colour per call, and the table of the time in each call. At full
+zoom, each pixel covers milliseconds and takes the colour of any call inside
+it, so frequent short calls seem to fill the timeline: zoom in to see the
+gaps, and read the time in the table. The Host threads that are not Host units
+are not shown in the report; they are listed in the standard output.
 
 
 Device Computation Scalability
@@ -624,40 +646,43 @@ Device Computation Scalability
 With several executions, the section starts with the kernels that change the
 kernel time:
 
-* **Which kernels make the kernel time grow?** The kernel time of each
-  execution in seconds, with the kernels that grow the most in colour (at
-  most 8) and the others in grey. They are not always the kernels that take
-  the most time, which are in Kernel Time Distribution; the sentence above the
-  plot says how much of the time and of the increase they explain.
-* **Why does the time of these kernels grow?** Their kernel time, launches and
-  duration of one launch. A kernel adds time when it has more launches and
-  their duration does not decrease in the same proportion, or when each launch
-  is longer. All the kernels are in ``kernel_scaling.csv``.
+* **Kernel profile (total time)**: the kernel time of each execution in
+  seconds, with the kernels that grow the most in colour (at most 8) and the
+  others in grey. They are not always the kernels that take the most time,
+  which are in Kernel Time Distribution; the sentence above the plot says how
+  much of the time and of the increase they explain.
+* **Kernel profile (number of launches and duration)**: their kernel time,
+  launches and duration of one launch. A kernel adds time when it has more
+  launches and their duration does not decrease in the same proportion, or
+  when each launch is longer.
+* **Kernel profile (change of the time)**: the table of the kernels whose time
+  changes the most. All the kernels are in ``kernel_scaling.csv``.
 
-With GPU hardware counters (*nsys2prv* traces with GPU metrics), four parts
+With GPU hardware counters (*nsys2prv* traces with GPU metrics), four blocks
 show how the kernels use the GPU. Each one has a different base (see
 :ref:`gpu-assessment-indicators`):
 
-* **How much work do the kernels do?** The work of the SM Issue, Tensor Core,
-  DRAM Read and DRAM Write counters, as the **seconds at full use**: the time
-  that the same work would take with the resource at 100%. Compare its growth
-  with the growth of the kernel time, in the first row. Similar growth points
-  to more work; when the kernel time grows more than all of them, the kernels
-  use the GPU less.
-* **Computational resources or device memory?** The same counters in % of the
-  kernel time. High memory activity with low computation points to kernels
-  limited by the device memory; low values of both, to kernels that do not
-  use the GPU fully. The GPC Clock is below the plot, as context.
-* **Counters while the GPU is active**: Tensor Core Activity, Achieved
-  Occupancy and DRAM bandwidth relative to GPU Active. GPU Active includes the
-  communication kernels, and the kernel time of the plot does not, so the two
-  bases give different values when the application uses NCCL. In the ring with
-  16 GPUs, Tensor Core Activity is 59.4% of the kernel time, but 7.97% while
-  the GPU is active.
-* **Computational resource utilization**: SM Utilization and its factors, SM
-  Coverage (are the available SMs given work?) and SM Issue Efficiency (do the
-  active SMs issue instructions, or do their warps wait?). It is the only
-  table of the section with the colours of the efficiencies.
+* **Work of the kernels (GPU counters, in seconds)**: the work of the SM
+  Issue, Tensor Core, DRAM Read and DRAM Write counters, as the **seconds at
+  full use**: the time that the same work would take with the resource at
+  100%. Compare its growth with the growth of the kernel time, in the first
+  row. Similar growth points to more work; when the kernel time grows more
+  than all of them, the kernels use the GPU less.
+* **Computational resources and device memory (relative to the kernel time)**:
+  the same counters in % of the kernel time. High memory activity with low
+  computation points to kernels limited by the device memory; low values of
+  both, to kernels that do not use the GPU fully. The GPC Clock is below the
+  plot, as context.
+* **Computational resources and device memory (relative to GPU Active)**:
+  Tensor Core Activity, Achieved Occupancy and DRAM bandwidth relative to GPU
+  Active. GPU Active includes the communication kernels, and the kernel time
+  of the plot does not, so the two bases give different values when the
+  application uses NCCL. In the ring with 16 GPUs, Tensor Core Activity is
+  59.4% of the kernel time, but 7.97% while the GPU is active.
+* **SM utilization**: SM Utilization and its factors, SM Coverage (are the
+  available SMs given work?) and SM Issue Efficiency (do the active SMs issue
+  instructions, or do their warps wait?). It is the only table of the section
+  with the colours of the efficiencies.
 
 All these values describe the whole execution; they are not valid for one
 kernel. See :ref:`gpu-hardware-counter-metrics` for their definitions.
@@ -679,19 +704,21 @@ DRAM values above 100% can come from copies made while no kernel runs.
 Extrae traces do not have GPU hardware counters: for them, this section shows
 which kernels add time and whether they have more launches or longer ones.
 
-At the end of the view, the **Diagnostic path** summarizes the workflow of
-:ref:`gpu-hardware-counter-metrics`, and the **Analysis focus** how the
-counters are sampled and normalized. Both are closed until they are clicked.
+At the end of the SM utilization block, the **Diagnostic path** summarizes the
+workflow of :ref:`gpu-hardware-counter-metrics`, and the **Analysis focus**
+how the counters are sampled and normalized. Both are closed until they are
+clicked.
 
 
 Links with the Heterogeneous Model
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The Metric Details of Host Parallel Efficiency, Offloading Efficiency,
-Device Load Balance, Device Orchestration Efficiency, Device Communication
-Efficiency and Device Computation Scalability end with **Complementary
-evidence**: links to the sections of this view with the evidence of the
-factor, and what to look for there.
+In the Device and Host tables, the small arrow next to a factor opens its section
+of this view. The Metric Details of Host Parallel Efficiency, Offloading
+Efficiency, Device Load Balance, Device Orchestration Efficiency, Device
+Communication Efficiency and Device Computation Scalability end with
+**Complementary evidence**: links to the sections of this view with the
+evidence of the factor, and what to look for there.
 
 Click any value of the tables to open its Metric Details. Except for the SM
 Utilization Efficiency, the values have a single neutral colour, because a

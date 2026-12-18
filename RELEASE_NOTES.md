@@ -55,8 +55,11 @@
   the row must use the new one.
 - **Complementary Metrics view** (formerly *GPU Hardware Counters*), for
   Extrae and *nsys2prv* GPU traces: the evidence that explains the factors of
-  the Heterogeneous Model. It has one section per factor, with the question to
-  answer, the value of the factor in each execution, and plots and tables:
+  the Heterogeneous Model. It starts with one closed section per factor, with
+  the question to answer. Inside, *How to read this section* says where to
+  look, and each plot or table opens with its title. An arrow next to each
+  factor of the Heterogeneous Model table opens its section. The printed
+  report has everything open. The sections are:
   - **Kernel Time Distribution**: the kernels with the most kernel time
     (share, launches, duration of one launch), with the grid and block sizes
     in Extrae traces (`kernel_launch_config.csv`).
@@ -624,6 +627,8 @@
 
 ### Fixes
 
+- Printed report: a plot with a long legend no longer covers the title and the
+  text of the next one.
 - **Host and Device Speedup and Efficiency in traces with GPUs.** Efficiency and
   the ideal Speedup counted every row of the trace as a resource, including the
   GPU streams, so they depended on the number of streams (SIESTA, from 4 to 8

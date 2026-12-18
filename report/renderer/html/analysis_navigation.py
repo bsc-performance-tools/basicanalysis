@@ -1576,6 +1576,9 @@ def _render_navigation_script() -> str:
                         || !(legend.y > 1)) {
                     return null;
                 }
+                // The element keeps its height: without this, the plot covers
+                // the text below it.
+                plot.style.height = (layout.height + 2 * hidden) + "px";
                 return window.Plotly.relayout(plot, {
                     height: layout.height + 2 * hidden,
                     "margin.t": layout.margin.t + 2 * hidden
