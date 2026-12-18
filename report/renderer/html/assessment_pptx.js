@@ -648,7 +648,7 @@
 
     async function build() {
         if (typeof window.JSZip === "undefined") {
-            throw new Error("the ZIP library could not be loaded.");
+            throw new Error("the ZIP library could not be loaded. Open the report with internet access.");
         }
         var zip = await loadTemplate();
         var layouts = await layoutsByName(zip);

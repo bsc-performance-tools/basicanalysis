@@ -12,6 +12,7 @@ import html
 from collections import OrderedDict
 
 import plotly.graph_objects as go
+from plotly.offline import get_plotlyjs
 from plotly.subplots import make_subplots
 
 from configuration import (
@@ -818,6 +819,26 @@ _TABLE_CSV_SCRIPT = """
 })();
 </script>
 """
+
+
+# Libraries used only by the PNG (html2canvas) and ZIP and slides (JSZip)
+# exports. They are loaded from internet in the background: without it, the
+# report works and these exports show a message.
+EXPORT_LIBRARIES = (
+    "https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js",
+    "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js",
+)
+
+
+def _report_libraries_html():
+    """Scripts with the libraries of the report. The library of the plots is
+    the one of the plotly Python package that makes them, written in the
+    report, so the plots do not need internet."""
+    return "\n".join(
+        ["<script>{}</script>".format(
+            get_plotlyjs().replace("</script", "<\\/script"))]
+        + ['<script async src="{}"></script>'.format(address)
+           for address in EXPORT_LIBRARIES])
 
 
 # Assessment slides (Export menu): the script fills the layouts of the slide
@@ -12210,9 +12231,7 @@ def _build_interactive_report_document(workspace_html,
             content="width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=5.0, user-scalable=yes"
         >
         <title>BasicAnalysis Interactive Report</title>
-        <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
-        <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>        
-        <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+        {report_libraries}
         <style>
 
 
@@ -17767,6 +17786,8 @@ def _build_interactive_report_document(workspace_html,
          .replace('{threshold_script}', _threshold_script(),)
          .replace('{table_csv_script}', _TABLE_CSV_SCRIPT,)
          .replace('{report_pptx_script}', _assessment_pptx_script(),)
+         # Last: the code of Plotly is not searched for other fields.
+         .replace('{report_libraries}', _report_libraries_html())
       )
 
 

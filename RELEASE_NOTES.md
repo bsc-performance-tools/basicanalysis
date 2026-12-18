@@ -163,6 +163,11 @@
 - Print / Save as PDF: the tables and plots are fitted to the width of the
   page, and a table with too many columns is printed in parts that repeat its
   first column.
+- The plots of the interactive report work without internet. The report now
+  contains the Plotly library of the installed `plotly` Python package (about
+  4 MB; before, it was loaded from internet, and without it the plots were
+  empty). The PNG, ZIP and assessment slides exports still need internet, and
+  show a message without it.
 - CSV export of the report tables. Each table of the interactive report has
   a small download icon at its top right, and the export menu has
   **All tables (CSV, ZIP)**, which saves every table in one ZIP archive, one

@@ -3,5 +3,5 @@ scipy
 pandas
 seaborn
 matplotlib
-plotly
+plotly>=5.12
 PyYAML

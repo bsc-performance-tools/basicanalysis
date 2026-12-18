@@ -1715,7 +1715,7 @@ def _render_navigation_script() -> str:
                 ) {
                     throw new Error(
                         "PNG export is not available because "
-                        + "html2canvas could not be loaded."
+                        + "html2canvas could not be loaded. Open the report with internet access."
                     );
                 }
 
@@ -1792,6 +1792,9 @@ def _render_navigation_script() -> str:
                     window.alert(
                         "The efficiency table could not "
                         + "be exported as PNG."
+                        + (typeof window.html2canvas === "undefined"
+                            ? " Open the report with internet access."
+                            : "")
                     );
                 }
             }
@@ -2706,7 +2709,7 @@ def _render_navigation_script() -> str:
                 ) {
                     window.alert(
                         "CSV export is not available because "
-                        + "the ZIP library could not be loaded."
+                        + "the ZIP library could not be loaded. Open the report with internet access."
                     );
 
                     return;
@@ -2757,7 +2760,7 @@ def _render_navigation_script() -> str:
                 ) {
                     window.alert(
                         "ZIP export is not available because "
-                        + "the ZIP library could not be loaded."
+                        + "the ZIP library could not be loaded. Open the report with internet access."
                     );
 
                     return;

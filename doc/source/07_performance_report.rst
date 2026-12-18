@@ -50,6 +50,12 @@ analysis views, shown when they apply to the analyzed traces:
 * **I/O Analysis**
 * **Scaling**
 
+The report is one HTML file, which can be copied or sent by e-mail and opened
+with any recent browser. The tables, the plots, the CSV file of each table and
+the printable report work without internet. The PNG images, the ZIP files and
+the assessment slides of the export menu need internet access, because the
+browser loads two libraries for them.
+
 Use the navigation bar shown in
 :numref:`fig-report-report-main-navigation` to move between the different
 report views.
