@@ -44,7 +44,7 @@ __copyright__ = "Copyright 2019, Barcelona Supercomputing Center (BSC)"
 
 # Version YY.MM for the first release of a month, YY.MM.1, YY.MM.2, ... for
 # the next releases of the same month; YY.MM.dev between releases.
-__version__ = "26.11.dev"
+__version__ = "26.12.dev"
 
 # Commit of the code. git archive writes it in place of the placeholder
 # (export-subst in .gitattributes); in a git clone it is read with git.
@@ -114,6 +114,15 @@ def build_argument_parser():
                              '"name = code" or "name = label" line per event (kernel, memcpy, nccl, '
                              'cuda_calls, and the GPU hardware counters). Only needed when an event '
                              'is not found in the .pcf of the traces')
+    parser.add_argument("--comm-kernels", metavar="FILE", type=_comm_kernels_argument,
+                        default=None,
+                        help='GPU traces (Extrae and nsys2prv): file with the names of kernels '
+                             'to count as Device communication instead of useful time, one '
+                             'pattern per line (a part of the name or a regular expression, case '
+                             'ignored; lines starting with # are comments). For communication '
+                             'kernels that are not memory transfers, e.g. the kernels that pack '
+                             'and unpack the buffers of an MPI exchange, or the all-reduce kernels '
+                             'of a framework. The names are searched in the .pcf of each trace')
     parser.add_argument("--nsys2prv-whole-trace", action="store_true",
                         help='nsys2prv traces with MPI events: analyze the whole trace. By default '
                              'the region analyzed goes from the end of MPI_Init to the start of '
@@ -182,6 +191,33 @@ def add_sort_arguments(parser, workload_options=True):
     parser.add_argument('-ord', '--order_traces', dest='order_traces', choices=['yes', 'not'],
                         action=_DeprecatedOrderAction,
                         help='deprecated: use --no-sort instead of "-ord not"')
+
+
+def read_comm_kernels(path):
+    """Patterns of --comm-kernels: [(text, compiled regex)], one per line."""
+    import re
+    patterns = []
+    with open(path) as pattern_file:
+        for number, raw_line in enumerate(pattern_file, 1):
+            text = raw_line.strip()
+            if not text or text.startswith('#'):
+                continue
+            try:
+                patterns.append((text, re.compile(text, re.IGNORECASE)))
+            except re.error as error:
+                raise ValueError('{}, line {}: {!r} is not a valid pattern ({})'.format(
+                    path, number, text, error))
+    if not patterns:
+        raise ValueError('{}: no kernel name patterns'.format(path))
+    return patterns
+
+
+def _comm_kernels_argument(path):
+    """argparse type of --comm-kernels: the patterns, read once."""
+    try:
+        return read_comm_kernels(path)
+    except (OSError, ValueError) as error:
+        raise argparse.ArgumentTypeError(str(error))
 
 
 def _nsys2prv_events_argument(path):

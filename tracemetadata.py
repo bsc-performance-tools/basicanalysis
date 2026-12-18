@@ -47,6 +47,12 @@ RX_PTHREADS = re.compile(rb'\n2:\w+:\w+:[1-3]:[1-3]:\w+:610000\w\w:')
 RX_OMPSS = re.compile(rb'\n2:\w+:\w+:[1-3]:[1-3]:\w+:9200001:')
 RX_OPENCL = re.compile(rb'\n2:\w+:\w+:[1-3]:[1-3]:\w+:64\w\w\w\w\w\w:')
 RX_HIP = re.compile(rb'\n2:\w+:\w+:[1-3]:[1-3]:\w+:635\w{5}:')
+# The same runtimes (MPI, OpenMP, CUDA, Pthreads, OmpSs, OpenCL, HIP) in any
+# task and thread.
+RX_ANY_THREAD = tuple(
+    re.compile(rb'\n2:\w+:\w+:\w+:\w+:\w+:(?:\w+:\w+:)*?' + code + rb':')
+    for code in (rb'50000\w\w\w', rb'60000018', rb'63[0-2]\w{5}',
+                 rb'610000\w\w', rb'9200001', rb'64\w{6}', rb'635\w{5}'))
 
 
 def get_traces_from_args(cmdl_args):
@@ -226,6 +232,16 @@ def parse_trace_header(prv_file):
         'threads_per_task': [int(t[0]) for t in task_entries],
         'node_per_task': [int(t[1]) for t in task_entries],
     }
+
+
+def threads_per_task_uniform(prv_file):
+    """Whether all the tasks (MPI ranks) of the trace header have the same
+    number of threads. True when the header cannot be read."""
+    try:
+        threads = parse_trace_header(prv_file)['threads_per_task']
+    except (OSError, ValueError):
+        return True
+    return len(set(threads)) <= 1
 
 
 def get_num_processes(prv_file, cmdl_args):
@@ -733,12 +749,9 @@ def get_execution_mapping(prv_file, trace_mode):
 # 50000001-50000005), the MPI+CUDA model.
 # --------------------------------------------------------------
 
+# First part of the trace mode, as 'Detailed' or 'Burst' in Extrae traces.
+NSYS2PRV_TOOL = 'nsys2prv'
 NSYS2PRV_MPI_MODE = 'nsys2prv+MPI+CUDA'
-
-NSYS2PRV_MODES = (
-    'nsys2prv+CUDA',
-    NSYS2PRV_MPI_MODE,
-)
 
 HOST_GPU_MODES = (
     'Detailed+CUDA',
@@ -783,7 +796,7 @@ def is_host_gpu_mode(mode):
 
 def is_nsys2prv_mode(mode):
     """Return True for traces generated with nsys2prv."""
-    return mode in NSYS2PRV_MODES
+    return str(mode).split('+')[0] == NSYS2PRV_TOOL
 
 
 # Programming models without a performance model in BasicAnalysis: a GPU
@@ -823,8 +836,11 @@ def check_supported_models(trace_list, trace_mode):
     sys.exit(1)
 
 
-# nsys2prv traces are CUDA traces: the trace mode names only the tool.
-NSYS2PRV_DISPLAY_MODE = 'nsys2prv'
+def nsys2prv_display_mode(mode):
+    """Trace mode shown for an nsys2prv trace: only the tool when CUDA is the
+    only runtime (nsys2prv traces are CUDA traces), and the tool with all the
+    runtimes when there are more (nsys2prv+MPI+CUDA)."""
+    return NSYS2PRV_TOOL if mode == 'nsys2prv+CUDA' else str(mode)
 
 
 def print_trace_mode_header(line_trace_mode, trace_mode_labels):
@@ -1034,27 +1050,38 @@ def _detect_mode_from_pcf(file_pcf, base_mode):
     'Detailed+MPI+CUDA'
     'Burst+MPI+OpenMP'
     """
-    mode_trace = base_mode
+    if base_mode == NSYS2PRV_TOOL:
+        # The spaces before the event code change between nsys2prv versions
+        # ("0 63000000", "0   63000000"): the codes, written as in Extrae.
+        from nsys2prvevents import parse_pcf_event_types
+        types = b''.join(b'\n0    %d ' % code
+                         for code, _label in parse_pcf_event_types(file_pcf))
+        return _runtimes_of_event_types(types, base_mode)
 
     with open(file_pcf, 'rb', 0) as file_obj, \
             mmap.mmap(file_obj.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+        return _runtimes_of_event_types(mm, base_mode)
 
-        if mm.find(PCF_SAMPLING) != -1:
-            return 'Sampling'
 
-        has_mpi = mm.find(PCF_MPI) != -1
-        has_pthreads = mm.find(PCF_PTHREADS) != -1
-        has_omp = (mm.find(PCF_OMP) != -1 and
-                   mm.find(PCF_OMP_EXCLUDE) != mm.find(PCF_OMP))
-        has_cuda = (mm.find(PCF_CUDA_1) != -1 or
-                    mm.find(PCF_CUDA_2) != -1 or
-                    mm.find(PCF_CUDA_3) != -1)
-        has_hip = mm.find(PCF_HIP) != -1
-        has_ompss = mm.find(PCF_OMPSS) != -1
-        has_opencl = (mm.find(PCF_OPENCL_1) != -1 or
-                      mm.find(PCF_OPENCL_2) != -1 or
-                      mm.find(PCF_OPENCL_3) != -1)
-        
+def _runtimes_of_event_types(mm, base_mode):
+    """Trace mode from the event types of a .pcf (bytes or mmap)."""
+    mode_trace = base_mode
+
+    if base_mode != NSYS2PRV_TOOL and mm.find(PCF_SAMPLING) != -1:
+        return 'Sampling'
+
+    has_mpi = mm.find(PCF_MPI) != -1
+    has_pthreads = mm.find(PCF_PTHREADS) != -1
+    has_omp = (mm.find(PCF_OMP) != -1 and
+               mm.find(PCF_OMP_EXCLUDE) != mm.find(PCF_OMP))
+    has_cuda = (mm.find(PCF_CUDA_1) != -1 or
+                mm.find(PCF_CUDA_2) != -1 or
+                mm.find(PCF_CUDA_3) != -1)
+    has_hip = mm.find(PCF_HIP) != -1
+    has_ompss = mm.find(PCF_OMPSS) != -1
+    has_opencl = (mm.find(PCF_OPENCL_1) != -1 or
+                  mm.find(PCF_OPENCL_2) != -1 or
+                  mm.find(PCF_OPENCL_3) != -1)
 
     if has_mpi:
         mode_trace += '+MPI'
@@ -1075,11 +1102,18 @@ def _detect_mode_from_pcf(file_pcf, base_mode):
     return mode_trace
 
 
-def _detect_mode_from_trace_streaming(prv_file, base_mode, chunk_size=8 * 1024 * 1024, overlap=1024):
+def _detect_mode_from_trace_streaming(prv_file, base_mode, chunk_size=8 * 1024 * 1024, overlap=1024,
+                                      any_thread=False):
     """
     Fallback detection from the trace itself.
     Reads .prv/.prv.gz in chunks instead of loading the whole file.
+    any_thread: the events can be in any task and thread (nsys2prv: MPI and
+    CUDA are called from threads with any number).
     """
+    rx_mpi, rx_omp, rx_cuda, rx_pthreads, rx_ompss, rx_opencl, rx_hip = (
+        RX_ANY_THREAD if any_thread else
+        (RX_MPI, RX_OMP, RX_CUDA, RX_PTHREADS, RX_OMPSS, RX_OPENCL, RX_HIP))
+
     mode_trace = base_mode
 
     found_mpi = False
@@ -1100,19 +1134,19 @@ def _detect_mode_from_trace_streaming(prv_file, base_mode, chunk_size=8 * 1024 *
 
             data = tail + chunk
 
-            if not found_mpi and RX_MPI.search(data):
+            if not found_mpi and rx_mpi.search(data):
                 found_mpi = True
-            if not found_omp and RX_OMP.search(data):
+            if not found_omp and rx_omp.search(data):
                 found_omp = True
-            if not found_cuda and RX_CUDA.search(data):
+            if not found_cuda and rx_cuda.search(data):
                 found_cuda = True
-            if not found_pthreads and RX_PTHREADS.search(data):
+            if not found_pthreads and rx_pthreads.search(data):
                 found_pthreads = True
-            if not found_ompss and RX_OMPSS.search(data):
+            if not found_ompss and rx_ompss.search(data):
                 found_ompss = True
-            if not found_opencl and RX_OPENCL.search(data):
+            if not found_opencl and rx_opencl.search(data):
                 found_opencl = True
-            if not found_hip and RX_HIP.search(data):
+            if not found_hip and rx_hip.search(data):
                 found_hip = True
 
             if (found_mpi and found_omp and found_cuda and found_pthreads and
@@ -1146,17 +1180,6 @@ NSYS2PRV_PCF_LABELS = (
     b'CUDA memcpy kernel',
     b'NCCL kernel',
 )
-
-
-def pcf_has_mpi_events(file_pcf):
-    """Return True if the .pcf declares the MPI event types (50000001-5)."""
-    with open(file_pcf, errors='replace') as pcf:
-        for line in pcf:
-            fields = line.split()
-            if len(fields) >= 2 and fields[1] in (
-                    '50000001', '50000002', '50000003', '50000004', '50000005'):
-                return True
-    return False
 
 
 def is_nsys2prv_pcf(file_pcf):
@@ -1201,16 +1224,20 @@ def get_trace_mode(prv_file, cmdl_args, trace_mode):
     else:
         raise ValueError(f"Unsupported trace format: {prv_file}")
 
-    if os.path.exists(file_pcf) and is_nsys2prv_pcf(file_pcf):
-        trace_mode[prv_file] = (NSYS2PRV_MPI_MODE if pcf_has_mpi_events(file_pcf)
-                                else 'nsys2prv+CUDA')
-        return
-
-    base_mode = _detect_burst_mode(prv_file)
+    # The tool changes how the trace is measured, not how the parallel
+    # runtimes are found: the same detection for Extrae and nsys2prv.
+    nsys2prv = os.path.exists(file_pcf) and is_nsys2prv_pcf(file_pcf)
+    base_mode = NSYS2PRV_TOOL if nsys2prv else _detect_burst_mode(prv_file)
 
     if os.path.exists(file_pcf) and cmdl_args.trace_mode_detection == 'pcf':
         mode_trace = _detect_mode_from_pcf(file_pcf, base_mode)
     else:
-        mode_trace = _detect_mode_from_trace_streaming(prv_file, base_mode)
+        mode_trace = _detect_mode_from_trace_streaming(
+            prv_file, base_mode, any_thread=nsys2prv)
+
+    if nsys2prv and not any(
+            runtime in _GPU_RUNTIMES for runtime in mode_trace.split('+')):
+        # Nsight Systems traces are GPU traces, also without a kernel.
+        mode_trace += '+CUDA'
 
     trace_mode[prv_file] = mode_trace

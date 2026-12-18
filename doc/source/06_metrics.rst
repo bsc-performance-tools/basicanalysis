@@ -303,6 +303,10 @@ the measured and idealized execution times:
 
 where :math:`T` is the measured application execution time.
 
+For traces cut inside a computation phase, BasicAnalysis makes *Dimemas* draw
+the first computation burst of each process, so that the ideal useful time
+includes it (see :ref:`cut-traces-simulation`).
+
 A lower Transfer Efficiency indicates increasing communication-transfer cost
 relative to the idealized execution.
 
@@ -1245,12 +1249,12 @@ to account for both the Host and accelerator components of the execution.
 
 The analysis provides two complementary views:
 
-* the **Parallel Runtime Model**, which separates the contributions of the MPI
+* the **Runtime Model**, which separates the contributions of the MPI
   and CUDA/HIP runtimes to the hybrid application-level efficiency; and
 
-* the **Host/Device Execution Domains**, which characterize where
-  accelerator-related inefficiency manifests in the physical execution
-  domains.
+* the **Heterogeneous Model**, which characterizes where
+  accelerator-related inefficiency manifests: in the Host or in the Device
+  execution domain.
 
 The construction of the GPU-related application-level and execution-domain
 quantities relies on the correct association of GPU stream activity with the
@@ -1263,7 +1267,27 @@ Stream-to-device activity aggregation
 GPU traces may contain several execution streams associated with the same
 physical accelerator. BasicAnalysis therefore does not treat individual GPU
 streams as independent physical execution resources when constructing the
-MPI+GPU metrics.
+metrics of GPU traces.
+
+This applies to every GPU trace (MPI+GPU and GPU without MPI, traced with
+Extrae or converted with *nsys2prv*) and to every model and option
+(``-m simple`` or ``hybrid``, ``-pop-model classic`` or ``talp``): the
+Application level uses the Host units and the physical devices as parallel
+units, and the Device model uses the physical devices. The *Useful duration
+(total, average, maximum)* rows of ``rawdata.csv`` give these values for GPU
+traces. When the Host or Device measures are not available (for example
+without the ``.row`` file), the Application-level Load Balance,
+Communication Efficiency, Parallel Efficiency, and Computation Scalability
+are *Non-Avail*: BasicAnalysis does not fall back to counting each stream
+as a unit.
+
+When no kernel time is recorded on any device of a trace (device useful
+time 0, for example OpenACC traced with an Extrae without the offload
+support, which writes the GPU stream rows but no kernels), the device
+activity was not traced. The Application-level factors and the Device
+factors of the Heterogeneous Model are then *Non-Avail*, not 50 % or 0 %,
+and the standard output prints a warning. A trace where only some devices
+have kernels is not affected: an idle device is a Load Balance loss.
 
 Instead, GPU stream activity is first mapped to the corresponding physical
 devices using the device information available in the Paraver trace
@@ -1327,6 +1351,15 @@ Extrae versions, and applies to both CUDA and HIP. The *Memory transfer*
 state can also appear on host threads, representing the host side of a
 synchronous copy; these intervals are not device activity and are not
 considered.
+
+NCCL kernels are communication by definition, so their time is also part of the
+memory-transfer activity and not of the useful time. Extrae records the kernels
+in the *Running* state, which does not tell which kernel runs. BasicAnalysis
+therefore identifies the NCCL kernels with the events of the trace: the NCCL
+kernel event (``NCCL kernel execution``) or, when they are recorded with the
+event of the other kernels, their names (``ncclKernel_...``,
+``ncclDevKernel_...``). When a trace has NCCL kernels, the standard output shows
+their time.
 
 For each physical device, memory-transfer intervals from all associated GPU
 streams are collected and flattened. BasicAnalysis then removes any portion
@@ -1449,13 +1482,13 @@ application-level model. In particular, GPU streams are not counted as
 independent Device resources; the Device contribution is represented by the
 number of physical devices.
 
-Within the Parallel Runtime Model, Computation Scalability is reported as a
+Within the Runtime Model, Computation Scalability is reported as a
 single factor for the complete MPI+GPU execution. Unlike the CPU-based hybrid
 model, BasicAnalysis does not decompose it into IPC, Instruction, and
 Frequency scalability submetrics.
 
-The Host/Device Execution Domains provide a complementary execution-domain
-view of Computation Scalability. In that view, Host Computation Scalability
+The Heterogeneous Model provides a complementary execution-domain
+view of Computation Scalability. In that model, Host Computation Scalability
 and Device Computation Scalability are computed independently using the
 parallel units associated with each physical execution domain: Host
 execution units for the Host domain and physical devices for the Device
@@ -1529,13 +1562,13 @@ decomposition:
    Hybrid\_LB\_Eff \cdot Hybrid\_Comm\_Eff
 
 These quantities characterize the complete MPI+GPU execution and provide the
-application-level reference used by the Parallel Runtime Model.
+application-level reference used by the Runtime Model.
 
 
-MPI+GPU Parallel Runtime Model
+MPI+GPU Runtime Model
 ------------------------------
 
-The Parallel Runtime Model separates the contribution of the outer MPI
+The Runtime Model separates the contribution of the outer MPI
 runtime from that of the accelerator runtime. In the report, it is shown in
 the **Runtime Model** view as *Hybrid (MPI+CUDA)* or *Hybrid (MPI+HIP)*,
 with the levels **Outer (MPI)** and **Inner (CUDA)** or **Inner (HIP)**.
@@ -1623,28 +1656,29 @@ CPU-based hybrid model. They are not independent measurements of a CUDA-only
 or HIP-only execution and are therefore not mathematically restricted to
 100%.
 
-The runtime contributions must not be confused with the metrics of the Device
-Execution Domain. The Parallel Runtime Model attributes efficiency losses to
-the MPI and CUDA/HIP runtime contributions, whereas the Host/Device analysis
+The runtime contributions must not be confused with the Device metrics of the
+Heterogeneous Model. The Runtime Model attributes efficiency losses to
+the MPI and CUDA/HIP runtime contributions, whereas the Heterogeneous Model
 characterizes where accelerator-related inefficiency manifests in the
 physical execution domains.
 
 
-Host and Device Execution Domains
----------------------------------
+Heterogeneous Model
+-------------------
 
 For MPI+CUDA and MPI+HIP applications, BasicAnalysis provides an additional
-Host/Device decomposition.
+Host/Device decomposition, the **Heterogeneous Model** (formerly *Host/Device
+Model*).
 
-This view is complementary to the Parallel Runtime Model. The Parallel Runtime
+This model is complementary to the Runtime Model. The Runtime
 Model attributes efficiency losses to the MPI and CUDA/HIP runtime
-contributions, while the execution-domain analysis identifies whether
+contributions, while the Heterogeneous Model identifies whether
 accelerator-related inefficiency manifests in the Host or Device execution
 domain.
 
 
-Host Execution Domain
-~~~~~~~~~~~~~~~~~~~~~
+Host Metrics
+~~~~~~~~~~~~
 
 The Host domain characterizes useful Host computation and the Host-side
 interaction with the accelerator.
@@ -1676,10 +1710,10 @@ and, when the required MPI-ideal simulation is available:
    MPI\_Ser\_Eff \cdot MPI\_Transfer\_Eff
 
 
-Device Offload Efficiency
-^^^^^^^^^^^^^^^^^^^^^^^^^
+Offloading Efficiency
+^^^^^^^^^^^^^^^^^^^^^
 
-**Device Offload Efficiency** characterizes the fraction of the time outside
+**Offloading Efficiency** characterizes the fraction of the time outside
 MPI that corresponds to useful Host computation.
 
 Let :math:`UsefulHost` denote the accumulated useful Host-computation time and
@@ -1696,16 +1730,16 @@ BasicAnalysis computes:
       OutsideMPI
    }
 
-A low Device Offload Efficiency indicates that a significant fraction of the
+A low Offloading Efficiency indicates that a significant fraction of the
 Host execution outside MPI does not correspond to useful Host computation.
 
 This time can include accelerator-runtime activity such as kernel launches,
 synchronization, memory-management operations, or other Host-side activity
 associated with supplying and coordinating work on the accelerator.
 
-Device Offload Efficiency does not measure the efficiency of GPU kernel
+Offloading Efficiency does not measure the efficiency of GPU kernel
 execution itself. Device-side behavior is characterized separately by the
-Device Execution Domain.
+Device metrics of the Heterogeneous Model.
 
 
 Host Parallel Efficiency
@@ -1958,8 +1992,8 @@ evaluated relative to another execution configuration, BasicAnalysis reports:
    Host\_Par\_Eff
 
 
-Device Execution Domain
-~~~~~~~~~~~~~~~~~~~~~~~
+Device Metrics
+~~~~~~~~~~~~~~
 
 The Device domain evaluates useful accelerator activity after all GPU streams
 have been mapped and flattened to their corresponding physical devices.
@@ -2015,7 +2049,8 @@ Device Communication Efficiency
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 **Device Communication Efficiency** characterizes the additional active device
-time associated with memory transfers that do not overlap useful computation.
+time associated with memory transfers and NCCL kernels that do not overlap
+useful computation.
 
 BasicAnalysis computes:
 
@@ -2153,6 +2188,15 @@ Under ideal weak scaling, aggregate useful device computation grows
 proportionally with the number of physical devices, resulting in a value
 close to 100%.
 
+With a user-defined workload (``--workload`` or ``--device-workload``), the
+ratio :math:`D_n/D_0` is replaced by the workload ratio :math:`w(n)`. The
+Heterogeneous Model then shows two Device tables: **Device (traditional)**,
+with the strong-scaling formula above (ratio 1, measured device time only),
+and **Device (workload-adjusted)**, with :math:`w(n)`. Only Device
+Computation Scalability and, through the product below, Device Global
+Efficiency differ between them; the other Device factors do not use the
+workload. The workload-adjusted values are those of ``modelfactors.csv``.
+
 
 Device Global Efficiency
 ^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2190,7 +2234,7 @@ evaluated relative to another execution configuration, BasicAnalysis reports:
 Interpretation of Host and Device Metrics
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The Host and Device execution-domain metrics are complementary views of an
+The Host and Device metrics of the Heterogeneous Model are complementary views of an
 MPI+GPU execution and should be interpreted together with the application-
 level and runtime-specific metrics.
 
@@ -2201,11 +2245,11 @@ different parallel resources and different aspects of the heterogeneous
 execution.
 
 The application-level metrics identify the overall performance loss. The
-Parallel Runtime Model identifies the runtime contribution associated with
-parallel inefficiency, while the Host and Device execution-domain metrics
-localize where accelerator-related inefficiency manifests.
+Runtime Model identifies the runtime contribution associated with
+parallel inefficiency, while the Host and Device metrics of the
+Heterogeneous Model localize where accelerator-related inefficiency manifests.
 
-Within the Host domain, Device Offload Efficiency helps distinguish useful
+Within the Host domain, Offloading Efficiency helps distinguish useful
 Host computation from Host-side accelerator interaction, while the Host
 Computation Scalability factors characterize changes in the computational
 behavior of useful Host work.
@@ -2238,8 +2282,8 @@ Transfer Efficiency.
 
 For MPI+GPU applications, these MPI communication submetrics are used wherever
 the MPI contribution is represented in the analysis. This includes both the
-MPI contribution of the Parallel Runtime Model and the MPI component of the
-Host execution-domain hierarchy.
+MPI contribution of the Runtime Model and the MPI component of the
+Host hierarchy of the Heterogeneous Model.
 
 BasicAnalysis currently applies this simulation methodology to MPI+CUDA
 applications. MPI+HIP is treated differently because the current
@@ -2303,8 +2347,8 @@ submetrics for HIP executions. These metrics are therefore reported as
 
 This limitation affects only the simulation-derived MPI communication
 submetrics. Metrics computed directly from the measured MPI+HIP trace,
-including the available Parallel Runtime Model factors and the Host and Device
-execution-domain metrics, remain available when their required trace
+including the available Runtime Model factors and the Heterogeneous
+Model metrics, remain available when their required trace
 information is present.
 
 
@@ -2331,6 +2375,16 @@ applications without MPI in Extrae traces; with MPI events, the formulas of
 MPI+CUDA Extrae traces. Only the definition of useful time and communication changes,
 because it must be obtained from events instead of states. The assumptions
 of these definitions are summarized in :doc:`09_limitations`.
+
+For *nsys2prv* traces, the report presents the **Heterogeneous Model**
+(Host and Device) as the performance model and does not show the Runtime
+Model. The Application Efficiency of the Runtime Model combines the Host
+units and the devices in a single Load Balance and Global Efficiency, which
+differ from the Host and Device Global Efficiency and are easily read as a
+third, conflicting result; the Heterogeneous Model describes the same
+execution through Offloading and Device Orchestration Efficiency. The Runtime
+Model values are still written to ``modelfactors.csv`` and to the static
+``efficiency_matplot`` table.
 
 
 .. _nsys2prv-execution-units:
@@ -2371,10 +2425,9 @@ BasicAnalysis classifies the threads of the trace from the ``.row`` file:
   Host units, either because their process has no GPU streams (for example,
   a driver or front-end process that only queries or synchronizes the GPU)
   or because another thread drives the GPUs of their process. Their time is
-  not in the Host metrics. They are listed, with
-  their time in CUDA calls and the reason, in the standard output and in the
-  *Host threads not analyzed* note of the Heterogeneous Model view, below
-  the Host table. Threads that never call CUDA are not listed, and the
+  not in the Host metrics or in the Host time split. They are listed, with
+  their time in CUDA calls and the reason, in the standard output only; the
+  report shows only the Host units. Threads that never call CUDA are not listed, and the
   threads with less than 1 % of the runtime each in CUDA calls (helper
   threads that only initialize or query the GPU) are counted in one
   sentence, with their total time in CUDA calls, instead of one line each.
@@ -2466,7 +2519,7 @@ With :math:`H` Host units, BasicAnalysis computes:
    }
 
 Without MPI events there is no MPI level, so Host Parallel Efficiency equals
-Device Offload Efficiency. For traces with MPI events, :math:`W_h` also
+Offloading Efficiency. For traces with MPI events, :math:`W_h` also
 includes the time in MPI calls, and the MPI level is computed (see `nsys2prv
 traces with MPI events`_). Host Computation Scalability and Host Global Efficiency are
 computed from :math:`UsefulHost` as for Extrae traces. IPC, Instruction, and
@@ -2522,16 +2575,20 @@ trace, MPI Load Balance and MPI Communication Efficiency were 94.9 % and
 default (17.5 s), they were 99.2 % and 96.5 %.
 
 
-Parallel Runtime Model
-----------------------
+Runtime Model
+-------------
 
-The Parallel Runtime Model is the single-runtime model (CUDA Parallel Runtime
-Model) over all execution units, as for GPU applications without MPI in
-Extrae traces. The useful time of a Host unit is :math:`UsefulHost_h`, and
-the useful time of a GPU stream is the time of its own kernels (the *Running*
-state of each stream in Extrae traces). Parallel Efficiency, Load Balance, and
-Communication Efficiency are computed with the Simple Metrics formulas.
-Serialization and Transfer Efficiency do not apply without MPI.
+The Runtime Model is the single-runtime model (CUDA runtime), as for GPU
+applications without MPI in Extrae traces. Its units are
+the Host units and the physical devices, as in MPI+GPU applications (see
+`Hybrid Load Balance`_): the useful time of a Host unit is
+:math:`UsefulHost_h`, and the useful time of a device is the flattened time
+of the kernels of all its streams, so a device with several streams counts
+once. Load Balance is :math:`(UsefulHost + UsefulDevice) / ((H+D) \cdot
+Useful_{max})` and Communication Efficiency is :math:`Useful_{max} / T`.
+Serialization and Transfer Efficiency do not apply without MPI. The report
+does not show this model for *nsys2prv* traces (see above); its values are
+written to ``modelfactors.csv``.
 
 
 .. _gpu-hardware-counter-metrics:
@@ -2626,17 +2683,27 @@ more Graphics/Compute Engine activity contribute proportionally more to the
 execution-level metric, while periods in which ``GR Active`` is zero do not
 contribute to metrics normalized by GPU-active time.
 
-For sampled quantities that are not themselves nested within ``GR Active``,
-such as DRAM bandwidth and GPC clock frequency, BasicAnalysis first weights
-the sampled value by ``GR Active``. For example:
+The DRAM bandwidth is computed in the same way:
 
 .. math::
 
    DRAM\ Read =
-   \frac{\int DRAM^{Read}(t)\,GR^{Active}(t)\,dt}
+   \frac{I_{DRAM}^{Read}}{I_{GR\,Active}} =
+   \frac{\int DRAM^{Read}(t)\,dt}
         {\int GR^{Active}(t)\,dt}
 
-and:
+Each sample is an average over its period (100 µs by default). In a sample
+where the GPU is busy a fraction :math:`f` of the time, both the DRAM
+bandwidth and ``GR Active`` are diluted by :math:`f`, so the ratio of the
+integrals is the bandwidth while the GPU is active, whatever the duration of
+the kernels and of the gaps between them. (Weighting the DRAM samples by
+``GR Active`` as well would count :math:`f` twice and underestimate the
+bandwidth when many samples are partly busy, as with short kernels.) The
+average over the whole execution, :math:`I_{DRAM}/T`, is this value
+multiplied by GPU Active.
+
+The GPC clock frequency is a level, not a rate diluted by the idle part of a
+sample, so it is weighted by ``GR Active``:
 
 .. math::
 
@@ -2644,13 +2711,12 @@ and:
    \frac{\int f_{GPC}(t)\,GR^{Active}(t)\,dt}
         {\int GR^{Active}(t)\,dt}
 
-These quantities therefore represent activity-weighted execution averages
-during Graphics/Compute Engine activity.
+These quantities therefore represent averages during Graphics/Compute Engine
+activity.
 
-``rawdata.csv`` also contains the integrals of the DRAM read and write
-bandwidth without the ``GR Active`` weighting, :math:`I_{DRAM}^{Read}` and
-:math:`I_{DRAM}^{Write}` (``hwc_dram_read_unweighted.cfg`` and
-``hwc_dram_write_unweighted.cfg``). The metrics do not use them. Because the
+The DRAM integrals :math:`I_{DRAM}^{Read}` and :math:`I_{DRAM}^{Write}`
+(``hwc_dram_read_unweighted.cfg`` and ``hwc_dram_write_unweighted.cfg``) are
+also written to ``rawdata.csv``. Because the
 counters are percentages of the peak DRAM bandwidth, these integrals are
 proportional to the amount of data read and written: the amount in bytes is
 :math:`I_{DRAM}/100`, converted from nanoseconds to seconds, multiplied by the
@@ -2704,13 +2770,14 @@ The metrics are summarized below:
 
    * - SM Utilization
      - :math:`I_{SM\,Issue} / I_{GR\,Active}`
-     - Fraction of GPU-active time during which the SMs are issuing
-       instructions.
+     - Utilization of the available SM instruction-issue capacity during
+       Graphics/Compute Engine activity: SM Coverage × SM Issue
+       Efficiency.
 
    * - -- SM Coverage
      - :math:`I_{SMs\,Active} / I_{GR\,Active}`
-     - Fraction of the GPU's SM capacity that is active while the
-       Graphics/Compute Engine is active.
+     - Average fraction of the available SMs that are active (at least one
+       warp in flight) during Graphics/Compute Engine activity.
 
    * - -- SM Issue Efficiency
      - :math:`I_{SM\,Issue} / I_{SMs\,Active}`
@@ -2719,34 +2786,35 @@ The metrics are summarized below:
 
    * - GPU Active (HW counters)
      - :math:`I_{GR\,Active} / (N \cdot T)`
-     - Average fraction of execution time during which the
-       Graphics/Compute Engine is active across the devices with sampled
-       hardware counters.
+     - Average fraction of the execution time during which the
+       Graphics/Compute Engines are active, considering only the devices
+       with sampled hardware counters. Copy-engine activity is not
+       included.
 
    * - Achieved Occupancy (run average)
      - :math:`I_{Warps\,in\,Flight} / I_{SMs\,Active}`
-     - Average fraction of the maximum warp capacity occupied by resident
-       compute warps while the SMs are active.
+     - Average ratio of resident compute warps to the maximum resident
+       warps of an SM, considering only active SMs.
 
    * - Tensor Core Activity
      - :math:`I_{Tensor\,Active} / I_{GR\,Active}`
-     - Fraction of GPU-active time during which the Tensor Core pipelines
-       are active.
+     - Average activity of the Tensor Core pipelines during
+       Graphics/Compute Engine activity.
 
    * - DRAM Read Bandwidth
-     - :math:`I_{DRAM\,Read \times GR} / I_{GR\,Active}`
-     - Average DRAM read bandwidth during GPU-active periods, as a
-       percentage of the peak sustained rate.
+     - :math:`I_{DRAM\,Read} / I_{GR\,Active}`
+     - DRAM read bandwidth as a percentage of the peak sustained rate,
+       normalized by Graphics/Compute Engine activity.
 
    * - DRAM Write Bandwidth
-     - :math:`I_{DRAM\,Write \times GR} / I_{GR\,Active}`
-     - Average DRAM write bandwidth during GPU-active periods, as a
-       percentage of the peak sustained rate.
+     - :math:`I_{DRAM\,Write} / I_{GR\,Active}`
+     - DRAM write bandwidth as a percentage of the peak sustained rate,
+       normalized by Graphics/Compute Engine activity.
 
    * - GPC Clock
      - :math:`I_{Clock \times GR} / I_{GR\,Active}`
-     - Average Graphics Processing Cluster clock frequency during
-       GPU-active periods.
+     - Average Graphics Processing Cluster clock frequency, weighted by
+       Graphics/Compute Engine activity.
 
 where :math:`N` is the number of devices with sampled hardware counters and
 :math:`T` is the application execution time.
@@ -2780,6 +2848,9 @@ The sampled SM counters follow the relationship:
 where ``GR Active`` represents Graphics/Compute Engine activity,
 ``SMs Active`` represents SM activity with at least one warp in flight, and
 ``SM Issue`` represents instruction-issue activity within the active SMs.
+``SMs Active`` is averaged over all the SMs of the GPU and ``SM Issue`` over
+all the SM sub-partitions, and the three counters are recorded in the same
+samples, so they have the same sampling period.
 
 BasicAnalysis uses these quantities to distinguish two complementary aspects
 of SM utilization:
@@ -2857,9 +2928,11 @@ metrics and with knowledge of the application.
 **GPU Active**
 
 ``GPU Active`` measures the average fraction of the execution during which
-the Graphics/Compute Engine is active across the devices with sampled
-hardware counters. It is an activity indicator rather than an efficiency
-metric.
+the Graphics/Compute Engines are active, considering only the devices with
+sampled hardware counters. The activity of the copy engines is not included.
+It is an activity indicator rather than an efficiency
+metric. Unlike the values relative to GPU Active (the table *Counters while
+the GPU is active* of the report), it is averaged over the execution time.
 
 It can be compared with the fraction of the execution covered by GPU kernels
 as a consistency check between the sampled hardware counters and the
@@ -2870,8 +2943,9 @@ of the Heterogeneous Model.
 
 **Achieved Occupancy (run average)**
 
-``Achieved Occupancy`` measures the average fraction of the maximum warp
-capacity occupied by resident compute warps while the SMs are active.
+``Achieved Occupancy`` measures the average ratio of resident compute warps
+to the maximum number of resident warps of an SM, considering only active
+SMs.
 It complements SM Issue Efficiency by indicating how many warps are
 available on the active SMs to help hide execution and memory latency.
 
@@ -2890,8 +2964,8 @@ should it be interpreted as the achieved occupancy of an individual kernel.
 
 **Tensor Core Activity**
 
-``Tensor Core Activity`` measures the fraction of GPU-active time during
-which the Tensor Core pipelines are active.
+``Tensor Core Activity`` measures the average activity of the Tensor Core
+pipelines during Graphics/Compute Engine activity.
 
 Its interpretation is workload dependent. Low Tensor Core activity is
 expected for applications that do not use Tensor Core operations. For
@@ -2906,7 +2980,8 @@ execution is a performance bottleneck.
 **DRAM Read and Write Bandwidth**
 
 ``DRAM Read Bandwidth`` and ``DRAM Write Bandwidth`` characterize the use of
-the device DRAM memory system during GPU-active periods.
+the device DRAM memory system, as a percentage of the peak sustained rate and
+normalized by Graphics/Compute Engine activity.
 
 These indicators are workload dependent. High DRAM bandwidth indicates
 intensive use of the device-memory system, but does not by itself demonstrate
@@ -2916,11 +2991,16 @@ the GPU caches, perform little memory traffic, or be limited by another part
 of the execution. DRAM bandwidth is most informative together with SM Issue
 Efficiency (step 4 of the `Diagnostic workflow`_).
 
+Values above 100% may result from DRAM traffic outside Graphics/Compute
+Engine activity, including transfers performed by the independent copy
+engines. Such values do not imply that the peak sustained DRAM bandwidth has
+been exceeded.
+
 
 **GPC Clock**
 
-``GPC Clock`` reports the average Graphics Processing Cluster clock frequency
-during GPU-active periods. As an operating condition, its absolute value is
+``GPC Clock`` reports the average Graphics Processing Cluster clock frequency,
+weighted by Graphics/Compute Engine activity. As an operating condition, its absolute value is
 not good or bad on its own. It is most useful when comparing executions on
 the same GPU model under comparable system conditions: an unexpectedly lower
 clock may contribute to a performance difference, but it does not explain why
@@ -3034,16 +3114,20 @@ overlap on different streams. The dominant kernels can then be profiled with
 Nsight Compute to confirm the cause.
 
 
-Example: combining Device metrics and GPU hardware counters
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Example: combining Device metrics and the Complementary Metrics
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The GPU hardware-counter metrics complement the Device metrics of the
+The Complementary Metrics complement the Device metrics of the
 Heterogeneous Model. The Device metrics first identify where efficiency is
-being lost, while the hardware counters provide additional information about
-how the GPU resources are exercised during Graphics/Compute Engine activity.
+being lost, while the Complementary Metrics show how the GPU resources are
+exercised, how the work grows with the workload, and where the Host time
+goes.
 
-The following example compares two vLLM executions on the same GPU
-configuration: T1 uses batch size 1 and T2 uses batch size 256.
+The following example compares two vLLM executions (Llama-3.1-Minitron-4B
+Width, one NVTX request region ``rep0_full``) on the same GPU: T1 uses batch
+size 1 and T2 batch size 256, analyzed with ``--workload 1,256``. The same
+executions are shown in the report figures of :ref:`chapter 7
+<fig-report-gpu-hardware-counters>`.
 
 The Device metrics reported by BasicAnalysis are shown in
 :numref:`fig-device-global-efficiency`.
@@ -3057,85 +3141,87 @@ The Device metrics reported by BasicAnalysis are shown in
 
    Device metrics of the Heterogeneous Model.
 
-T1 shows very low Device Parallel Efficiency (12.55%). Device Load Balance
-is 100%, while Device Communication Efficiency is 47.16% and Device
-Orchestration Efficiency is only 26.62%. The main loss on the device side is
-therefore associated with keeping the device supplied with useful
-computation rather than with imbalance between devices.
+T1 has a Device Parallel Efficiency of 55.89%. Device Load Balance is 100%
+and Device Communication Efficiency 99.90%, so the loss is in Device
+Orchestration Efficiency (55.95%): the GPU waits for work during almost half
+of the execution. In T2, Device Orchestration Efficiency rises to 98.46% and
+Device Parallel Efficiency to 98.41%: the larger batch keeps the GPU
+supplied with work.
 
-In T2, Device Parallel Efficiency improves substantially to 54.56%.
-Device Communication Efficiency increases to 88.09% and Device
-Orchestration Efficiency to 61.94%, while Device Load Balance remains at
-100%. The larger batch therefore keeps the device supplied with useful
-computation more effectively.
+Device Computation Scalability is 3672% in T2: T2 processes 256 times the
+workload of T1 with 6.97 times its kernel time (12.259 s instead of
+1.759 s), so each unit of workload needs about 36.7 times less device time.
+The unscaled value, 14.34%, is the ratio of the kernel times. With the
+workload correction, Device Global Efficiency also exceeds 100% (3614%); see
+:ref:`gpu-assessment-indicators` for how the work grows.
 
-However, Device Global Efficiency decreases from 12.55% to 6.46%, because
-Device Computation Scalability falls from 100% in the reference execution T1
-to 11.85% in T2: T2 spends about 8.4 times more useful device computation
-time than T1. The two executions use the same resources but different problem
-sizes, so this value compares amounts of work rather than measuring a scaling
-experiment. It does not by itself indicate a loss of efficiency; it shows
-that the device computation time grows with the batch size, and the hardware
-counters can be used to characterize how the GPU resources are exercised
-during this computation.
+.. _fig-report-cm-usage-intensity:
 
-.. _fig-gpu-hw-sms-utilization:
+.. figure:: images/report-cm-usage-intensity.png
+   :width: 85%
+   :align: center
+   :alt: Work of the kernels, GPU counters relative to kernel time and relative to GPU Active for two vLLM executions
 
-.. figure:: images/efficiency_table_device_hwc_matplot.png
-   :width: 65%
+   Complementary Metrics, Device Computation Scalability: the work of the
+   kernels in seconds at full use, the counters relative to the kernel time,
+   and the counters while the GPU is active.
+
+.. _fig-report-cm-sm-utilization:
+
+.. figure:: images/report-cm-sm-utilization.png
+   :width: 85%
    :align: center
    :alt: SM Utilization, SM Coverage, and SM Issue Efficiency for two vLLM executions
 
-   SM Utilization and its decomposition.
+   Complementary Metrics, Device Computation Scalability: SM Utilization
+   Efficiency.
 
-.. _fig-gpu-indicators:
+:numref:`fig-report-cm-usage-intensity` shows how the kernels use the GPU.
+There are no communication kernels in these executions, so the values
+relative to the kernel time and relative to GPU Active are similar. As a
+consistency check, GPU Active (60.08% and
+99.74%) is close to the GPU Busy time over the elapsed time (1.759 s of
+3.146 s, 55.9%, in T1) and moves in the same direction as Device
+Orchestration Efficiency, although the two metrics are measured differently.
 
-.. figure:: images/table_device_hwc_indicators_matplot.png
-   :width: 75%
-   :align: center
-   :alt: GPU hardware-counter performance indicators for two vLLM executions
+:numref:`fig-report-cm-sm-utilization` shows SM Utilization and its
+decomposition. SM Utilization increases from 2.57% to 10.16%, with both
+factors improving. Following the `Diagnostic workflow`_, with the values
+relative to GPU Active:
 
-   Complementary GPU hardware-counter performance indicators.
-
-:numref:`fig-gpu-hw-sms-utilization` shows SM Utilization and its
-decomposition, and :numref:`fig-gpu-indicators` the complementary
-indicators. As a consistency check, GPU Active increases from 15.10% to
-55.72%, in the same direction as Device Parallel Efficiency, although the two
-metrics characterize different aspects of the execution.
-
-SM Utilization increases from 2.56% to 10.80%, with both factors improving.
-Following the `Diagnostic workflow`_:
-
-**1. SM Coverage.** SM Coverage increases from 46.43% to 94.42%. In T1, about
+**1. SM Coverage.** SM Coverage increases from 48.41% to 95.12%. In T1, about
 half of the SM capacity is inactive while the Graphics/Compute Engine is
 active, which suggests that the kernels of batch size 1 do not expose enough
 parallel work for the available SMs. In T2, the work is distributed over
 almost all the SM capacity, so SM Coverage no longer limits SM Utilization.
 
-**2. SM Issue Efficiency.** SM Issue Efficiency increases from 5.51% to
-11.44%, but remains low in both executions. In T2, the work is broadly
+**2. SM Issue Efficiency.** SM Issue Efficiency increases from 5.31% to
+10.69%, but remains low in both executions. In T2, the work is broadly
 distributed while the active SMs spend most of their activity without
 issuing instructions, so the next steps investigate why.
 
 **3. Achieved Occupancy.** Achieved Occupancy increases only moderately,
-from 14.97% to 19.51%. Low occupancy together with low SM Issue Efficiency
+from 14.34% to 18.21%. Low occupancy together with low SM Issue Efficiency
 suggests that the active SMs may not contain enough resident warps to hide
 execution or memory latency. The grid and block dimensions, registers per
 thread, and shared memory per block of the dominant kernels should be
 inspected to determine what limits the number of resident warps.
 
-**4. DRAM activity.** DRAM Read Bandwidth increases from 54.12% to 71.56%,
-and DRAM Write Bandwidth from 1.55% to 8.25%. The device-memory system is
-used intensively during GPU-active periods, so device-memory behavior is also
-a relevant hypothesis for the limited instruction issue. It does not by
-itself demonstrate that the execution is memory-bandwidth bound.
+**4. DRAM activity.** DRAM Read Bandwidth is already high in T1 (70.00%) and
+increases only slightly in T2 (75.79%), while DRAM Write Bandwidth increases
+from 1.61% to 6.86%. What grows with the batch size is the time during which
+the GPU is active (GPU Active), not the read bandwidth during that time. The
+device-memory system is used intensively during GPU-active periods in both
+executions, so device-memory behavior is also a relevant hypothesis for the
+limited instruction issue. It does not by itself demonstrate that the
+execution is memory-bandwidth bound.
 
-**5. Tensor Core Activity.** Tensor Core Activity increases from 2.30% to
-34.28%. Batch size 1 makes little use of the Tensor Core pipelines, whereas
+**5. Tensor Core Activity.** Tensor Core Activity increases from 1.98% to
+29.85%. Batch size 1 makes little use of the Tensor Core pipelines, whereas
 batch size 256 uses them substantially, which is consistent with the larger
 matrix operations of a larger batch.
 
-**6. GPC Clock.** The average GPC Clock decreases from 1905 MHz to 1734 MHz.
+**6. GPC Clock.** The average GPC Clock decreases from 1930 MHz to 1760 MHz.
 The executions use the same GPU model, so the lower frequency may contribute
 to the performance of T2, but it does not by itself demonstrate power or
 thermal throttling.
@@ -3144,10 +3230,273 @@ The workflow therefore leads to two hypotheses for T2: too few resident warps
 to hide latency, and intensive device-memory activity. Both should be
 investigated for the dominant kernels.
 
+Three other parts of the view complete the picture:
+
+* **How much work do the kernels do?** The kernel time grows 6.97 times, from
+  1.759 s to 12.259 s, while the workload grows 256 times. The DRAM read work
+  grows as the kernel time (7.12 times, from 1.323 s to 9.417 s at peak rate),
+  and it is the closest to it: 76.8% of the kernel time in T2. The Tensor Core
+  work grows much more (98.9 times, from 0.038 s to 3.709 s), but it is still
+  30.3% of the kernel time. This suggests that the reads of the device memory
+  weigh more in the kernel time than the matrix operations.
+* **Device Orchestration Efficiency** explains the idle time of T1: the GPU
+  is idle 44.05% of the time, and during 38.30% of the time it is idle while
+  the Host does other work outside the CUDA calls. The Host does not submit
+  work fast enough.
+* **Offloading Efficiency** (:numref:`fig-report-complementary-sm-host`)
+  decreases from 86.16% to 31.86%. In T2, 63.47% of the Host time is
+  synchronization while the Device works (mostly ``cudaEventSynchronize``):
+  the Host waits for a GPU that is busy, so this loss is expected.
+
 As the last step of the `Diagnostic workflow`_, the dominant kernels of T2
 can be located in Paraver by correlating their execution intervals with the
 sampled SM, occupancy, Tensor Core, DRAM, and clock activity, and then
 profiled with Nsight Compute to confirm these hypotheses.
+
+
+.. _gpu-assessment-indicators:
+
+Scaling Work, Percentages over Kernel Time, and Host Time Split
+---------------------------------------------------------------
+
+Three tables of indicators complete the Heterogeneous Model of GPU traces,
+with the quantities that POP assessments of GPU applications (for example AI
+inference frameworks) compute next to the Device and Host metrics. They are
+shown in the **Complementary Metrics** view of the report (see
+:ref:`complementary-metrics-view`), in the standard output, and in
+``device_work_metrics.csv``, ``device_kernel_time_metrics.csv``, and
+``host_cuda_calls.csv``. They are indicators, **not** factors of the model.
+The report shows a part of them, in the section of the factor that they
+explain; the files have all of them.
+
+The GPU hardware counters are integrated over the execution and used with
+three different bases, each answering a different question:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 25 45
+
+   * - Group
+     - Base
+     - Question
+   * - Scaling Work
+     - the integral itself, over the whole execution
+     - How much work do the GPUs do, compared between executions?
+   * - Percentages over Kernel Time
+     - integral / kernel time :math:`G`
+     - How do the kernels use the GPU while they run?
+   * - Device Hardware Counter Metrics
+       (:ref:`gpu-hardware-counter-metrics`)
+     - integral / GR Active integral
+     - How are the GPU resources used while the GPU is active?
+
+In the report (see :ref:`complementary-metrics-view`), they are in the
+section **Device Computation Scalability**, one part per base:
+
+* **How much work do the kernels do?**: the integrals, as the seconds at full
+  use, next to the kernel time.
+* **Computational resources or device memory?**: the percentages over kernel
+  time.
+* **Counters while the GPU is active** and **Computational resource
+  utilization**: the values relative to GPU Active.
+
+The scalabilities of the counters and the estimates during compute kernels
+only are in the CSV files and in the standard output, not in the report. The
+values of the counters can be compared only when all the executions ran on
+the same GPU model.
+
+The CSV files and the standard output keep the three groups by base
+(scalabilities, percentages over kernel time, averages while the GPU is
+active).
+
+The three are related: the average over the whole execution
+(:math:`I_X / T`) is the average while the GPU is active multiplied by GPU
+Active; the average over kernel time is close to the average while the GPU
+is active when GR Active and the kernel events cover the same time.
+
+**Scaling Work.** With :math:`G` the kernel time of all the devices (the
+Device useful time), :math:`I_X` the integral of the counter :math:`X` over
+the trace (added over the devices), and :math:`W / W_{ref}` the workload
+ratio of the Device Computation Scalability (the ``--workload`` ratio, the
+device ratio with weak scaling, or 1 with strong scaling):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Indicator
+     - Definition
+   * - Kernel Time (s)
+     - :math:`G`; available for every GPU trace.
+   * - Device Computation Scalability (unscaled)
+     - :math:`G_{ref} / G`; only when the Device Computation Scalability is
+       scaled (user-defined workload or weak scaling).
+   * - Tensor Core Activity Scalability
+     - :math:`\frac{I_{Tensor,ref}}{I_{Tensor}} \cdot \frac{W}{W_{ref}}`,
+       with the Tensor Active counter (the time with the Tensor Core pipes
+       active; proportional to their active cycles with the same GPU model
+       and clock).
+   * - DRAM Read Volume Scalability
+     - :math:`\frac{I_{Read,ref}}{I_{Read}} \cdot \frac{W}{W_{ref}}`, with
+       the DRAM Read Bandwidth counter (proportional to the bytes read).
+   * - DRAM Write Volume Scalability
+     - The same with the DRAM Write Bandwidth counter.
+   * - SM Issue Activity Scalability
+     - The same with the SM Issue counter (proportional to the instructions
+       issued with the same GPU model and clock).
+   * - SM Issue and Tensor Core Time at Full Use (s)
+     - :math:`I_X / 100`, with the integral in % × seconds: the time that the
+       work of the counter takes with the unit active in every cycle, added
+       over the GPUs.
+   * - DRAM Read and Write Time at Peak Rate (s)
+     - The same for the DRAM counters: the time that the bytes take at the
+       peak sustained rate.
+
+The seconds at full use are an amount of work, not a measured duration.
+Divided by the kernel time, they give the percentage over kernel time of the
+same counter. They need one trace; the counter scalabilities need two or more
+traces with GPU hardware counters (*nsys2prv* traces with GPU metrics). As the Device Computation Scalability,
+100% means that the work grows exactly as the workload; below 100% the
+execution needs more of that work per unit of workload than the reference,
+and above 100% less. The plain ratio of the counts,
+:math:`I_X / I_{X,ref}`, is the workload ratio divided by the scalability. Comparing them with the Device Computation Scalability shows
+whether a change of the kernel time comes with a change of the work (more
+operations or memory traffic per unit of workload) or of the rate at which
+the kernels execute it.
+
+**Percentages over Kernel Time** (traces with GPU hardware counters, one
+trace is enough). The average of each counter during the kernels:
+
+.. math::
+
+   X_{kernels} = \frac{I_X}{G}
+
+for Tensor Core activity (Tensor Active), DRAM read and write bandwidth, and
+SM issue activity, in % as the counter. The counters are sampled for the
+whole GPU and are about 0 while it is idle, so the integral over the trace is
+the integral during the kernels; the samples do not need to be attributed to
+kernels. Copies by the copy engines outside kernels add DRAM traffic and raise
+the DRAM values. Because the integral also counts the counter outside the
+kernel events and the kernel time does not, a value above 100% means that the
+counter was active for a significant time outside the kernels. In the vLLM Width traces (NVTX range ``rep0_full``), DRAM
+read bandwidth relative to kernel time is 75.24% at batch size 1 and 76.81% at batch
+size 256: the kernels read close to the same bandwidth while they run, and
+the larger batch mainly keeps the GPU busy for longer.
+
+**Estimate during compute kernels only.** The counters also count the
+communication kernels (NCCL, ``--comm-kernels``), and the kernel time does not
+include them. For each counter, ``device_kernel_time_metrics.csv`` also gives
+an estimate that keeps only the counter samples (100 µs by default) in which
+compute kernels take at least 95% of the kernel-busy time, and divides the
+counter by GR Active in those samples. It also gives the share of the compute
+kernel time that these samples hold. The estimate is Non-Avail when that share
+is below 10%, or when GR Active and the kernel-busy time of the samples differ
+by more than 10 points on average. Without communication kernels, it equals
+the value relative to GPU Active. For example, in the ring with 4 GPUs, SM
+Issue Activity is 13.5% relative to kernel time, 7.8% relative to GPU Active,
+and 14.2% during compute kernels only (41% of the compute kernel time).
+
+**SM Utilization by type of kernel.** Each counter sample is assigned to the
+kernels that run in it: only computation kernels, only communication kernels,
+both, or none. The file ``sm_utilization_by_kernel_type.csv`` gives the share
+of the samples of each group and the SM Utilization, SM Coverage and SM Issue
+Efficiency of each one. In the ring with 4 GPUs, SM Coverage is 95.96% with
+only computation kernels and 5.85% with only NCCL kernels: the communication
+keeps the GPU active, but on very few SMs. A group with less than 20 samples
+has no values. The communication kernels do not use the Tensor Cores, so when
+their samples show Tensor Core activity, the counters and the kernel events
+are out of step: BasicAnalysis then does not separate the groups.
+
+**Host time split**. The time of the Host units (see
+`Execution units`_) is split into the time outside CUDA calls (the application, the interpreter,
+the inference engine) and the
+time in each group of CUDA runtime and driver calls, in % of
+:math:`H \cdot T`. The calls are grouped by their name (the value labels of
+the CUDA call event in the ``.pcf``):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Group
+     - Calls
+   * - Kernel launch
+     - names with *launch* (``cudaLaunchKernel``, ``cuLaunchKernelEx``,
+       ``cudaGraphLaunch``...)
+   * - Synchronization
+     - *synchronize* and *query* calls (waiting for the devices)
+   * - CUDA memory
+     - copies, memset, allocation and release, host memory registration
+   * - CUDA graph management
+     - graph management (capture, instantiation, update, destruction); the
+       graph launches are launch calls
+   * - Other
+     - the other CUDA calls (events, streams, kernel attributes...)
+
+The six parts add up to 100%. In Extrae traces, the MPI calls are one more
+part. In the report, the split is in the closed part *All the calls of the
+Host* of the section Offloading Efficiency. The time outside CUDA calls is
+:math:`UsefulHost_h` of the Host metrics, so in traces without MPI its
+share equals the Host Parallel Efficiency, and the five groups of
+CUDA calls split its loss. With a low Device Orchestration
+Efficiency, a large share outside CUDA calls means that the devices wait for the host
+to launch the next kernels (for example, 87.5% outside CUDA calls and 11.3% in
+launch calls for a vLLM inference with batch size 1), whereas a large
+synchronization share means that the host waits for the devices.
+
+**Parts of the Host time outside MPI.** Offloading Efficiency has the Host
+time outside MPI as its base, so the report splits that time, not the whole
+Host time: the useful computation (the factor), the synchronization calls
+while the Device works, the synchronization calls while the Device is idle,
+the kernel launches, the memory calls, the graph management and the other GPU
+calls. In Extrae traces, there can also be time outside all the calls that is
+not useful computation (I/O, or time without *Running* state). The parts add
+up to 100% and are written to ``device_offload_breakdown.csv``.
+
+**CUDA call breakdown**. For each CUDA call name, the
+time of the Host units in it (in % of :math:`H \cdot T`, as the groups),
+the number of calls, and the mean duration (time / calls), from
+``cfgs/nsys2prv/cuda_calls_by_name_host.cfg`` (time) and
+``cfgs/nsys2prv/cuda_call_count_by_name_host.cfg`` (number of bursts of each
+call). It shows which calls make up a group: many calls with a short mean
+duration point to launch or API overhead, few long calls to waiting or
+transfers. In the vLLM Width traces (NVTX range ``rep0_full``), batch size
+256 spends 64.2% of the Host time in 293 calls of
+``cudaEventSynchronize`` of 27.3 ms on average, whereas batch size 1 makes
+52,256 calls of ``cudaLaunchKernel`` of 3.8 µs (6.3% of the Host time). The
+time in a call is Host time, not the duration of the device operation. All
+the calls are written to ``host_cuda_call_breakdown.csv``; the report lists
+the 15 with the largest share, with a button per execution that copies the
+Paraver command to open the trace with
+``cfgs-report/<trace>.cuda_calls_by_name.cfg`` (the same view with the event
+code of the trace, timeline and table).
+
+**Device communication breakdown**. For each operation
+that the Heterogeneous Model counts as Device communication, by name: the
+NCCL kernels (event ``63000007``, one name per collective and algorithm,
+from ``cfgs/nsys2prv/nccl_values_streams.cfg``), the memory copies and
+memset (``63000001``, from ``memcpy_streams.cfg``) and the kernels given
+with ``--comm-kernels`` (``kernel_values_streams.cfg``). For each trace:
+
+* operations per GPU = number of operations on the GPU streams / GPUs;
+* mean duration = time of the operations / number of operations;
+* % of the GPU time = time of the operations / (GPUs × elapsed time).
+
+The operations can overlap with kernels of other streams (for example, a
+ring that overlaps the exchange with the computation), so the shares do not
+add up to the loss of the Device Communication Efficiency: they tell which
+operations take the communication time and how they change between
+executions. Two causes lower the factor: more operations per GPU than the
+work they serve, or slower operations. In the ring traces of
+:ref:`sec:comm-kernels` (one GEMM after each send/recv, overlap, ``--workload
+1,16``), each GPU makes 30 ``ncclDevKernel_SendRecv`` with 4 GPUs and 150
+with 16 GPUs (N-1 steps per iteration, 5× for 4× the GEMMs per GPU, as the
+ring does), and the mean duration of a step grows from 404 µs to 1,963 µs
+when the ring crosses four nodes: the second cause explains most of the drop
+of the Device Communication Efficiency (45.0% to 10.5%). All the operations
+are written to ``device_communication_breakdown.csv`` and to the standard
+output; the report shows them in the Complementary Metrics view, and the
+Metric Details of the Device Communication Efficiency link to them.
 
 
 OpenMP Runtime-Specific Metrics
@@ -3159,7 +3508,7 @@ on the OpenMP efficiency model introduced by TALP and provide an isolated
 view of the OpenMP execution.
 
 These metrics must not be confused with the derived OpenMP contribution of
-the Parallel Runtime Model described in `MPI+OpenMP Runtime Contribution`_.
+the Runtime Model described in `MPI+OpenMP Runtime Contribution`_.
 That contribution quantifies the multiplicative contribution of OpenMP to
 the application-level efficiency decomposition.
 
@@ -3539,10 +3888,10 @@ OpenMP-related efficiency loss:
   factors are limiting the efficiency of the OpenMP execution.
 
 For MPI+OpenMP applications, this runtime-specific view complements the
-OpenMP contribution reported by the Parallel Runtime Model. The two views
+OpenMP contribution reported by the Runtime Model. The two views
 address different performance questions:
 
-* The **Parallel Runtime Model** quantifies the OpenMP contribution within
+* The **Runtime Model** quantifies the OpenMP contribution within
   the application-level multiplicative efficiency decomposition.
 
 * The **OpenMP Runtime-Specific Analysis** characterizes the OpenMP execution
@@ -3723,19 +4072,19 @@ the thresholds of every metric, these included (see
 The metrics are reported as ``Non-Avail`` when no File I/O is detected.
 
 
-I/O Critical-Path Efficiency and I/O Load Balance
--------------------------------------------------
+Global I/O Efficiency and I/O Load Balance
+------------------------------------------
 
 I/O Efficiency uses the average I/O time per unit. When the units
 synchronize after their I/O (for example, in read and write phases separated
 by barriers or collectives), the time paid is that of the slowest unit, and
-the other units wait for it. **I/O Critical-Path Efficiency** measures the
+the other units wait for it. **Global I/O Efficiency** measures the
 cost of File I/O on the critical path of the execution, when each kind of
 I/O call costs the time of the slowest unit:
 
 .. math::
 
-   IO\_CP\_Eff = \frac{U_{avg}}{U_{avg} + IO_{cp}},
+   Global\_IO\_Eff = \frac{U_{avg}}{U_{avg} + IO_{cp}},
    \qquad
    IO_{cp} = \sum_{op} \max_i IO_{op,i}
 
@@ -3746,7 +4095,7 @@ the product of I/O Efficiency and **I/O Load Balance**:
 
 .. math::
 
-   IO\_CP\_Eff = IO\_Eff \times IO\_LB,
+   Global\_IO\_Eff = IO\_Eff \times IO\_LB,
    \qquad
    IO\_LB = \frac{U_{avg} + IO_{avg}}{U_{avg} + IO_{cp}}
 
@@ -4142,6 +4491,12 @@ With a user-defined workload ratio :math:`w(n)`, BasicAnalysis computes:
 
 Both reduce to the strong-scaling formulas when :math:`w(n) = 1` and to the
 weak-scaling formulas when :math:`w(n) = P(n)/P(0)`.
+
+With a user-defined workload, the Execution Overview shows both versions:
+the traditional Speedup and Efficiency, computed with the strong-scaling
+formulas (elapsed times and resources only), and the workload-adjusted
+Speedup and Efficiency above. The workload-adjusted values are those used in
+the Scaling view and in ``other_metrics.csv``.
 
 For both scaling models, a value of 1 represents ideal scaling behavior
 relative to the reference execution. Values below 1 indicate increasing loss

@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -26,8 +27,6 @@ B1_INTEGRALS = {
     'tensor_active': 18640608063.0,
     'warps_in_flight': 56296122509.0,
     'unallocated_warps': 320784319318.0,
-    'dram_read': 43845990694445.0,
-    'dram_write': 1253583392686.0,
     'gpc_clock': 1543387258012957147136.0,
     'dram_read_unweighted': 537330952012.0,
     'dram_write_unweighted': 23523783757.0,
@@ -103,8 +102,8 @@ class HwcFactorsTests(unittest.TestCase):
             'dev_hwc_sm_issue_eff': 5.51,
             'dev_hwc_achieved_occupancy': 14.97,
             'dev_hwc_tensor_activity': 2.30,
-            'dev_hwc_dram_read': 54.12,
-            'dev_hwc_dram_write': 1.55,
+            'dev_hwc_dram_read': 66.33,
+            'dev_hwc_dram_write': 2.90,
             'dev_hwc_gpc_clock': 1905.14,
         }
         self.assertEqual(list(factors), list(mod_device_hwc_factors_doc))
@@ -137,12 +136,40 @@ class HwcFactorsTests(unittest.TestCase):
         factors = compute_device_hwc_factors(_raw_data('t', integrals), 't')
         self.assertAlmostEqual(factors['dev_hwc_gpc_clock'], 1905.0)
 
-    def test_metrics_do_not_need_the_unweighted_dram_integrals(self):
-        # Results saved before these integrals existed still give the metrics.
+    def test_results_saved_without_the_dram_integrals(self):
+        # Results saved before these integrals existed: only the DRAM
+        # metrics are Non-Avail.
         integrals = dict(B1_INTEGRALS)
         del integrals['dram_read_unweighted'], integrals['dram_write_unweighted']
         factors = compute_device_hwc_factors(_raw_data('b1', integrals), 'b1')
-        self.assertAlmostEqual(factors['dev_hwc_dram_read'], 54.12, places=2)
+        self.assertEqual(factors['dev_hwc_dram_read'], 'Non-Avail')
+        self.assertEqual(factors['dev_hwc_dram_write'], 'Non-Avail')
+        self.assertAlmostEqual(factors['dev_hwc_tensor_activity'], 2.30, places=2)
+
+    def test_dram_in_partly_busy_samples(self):
+        # Two 100 us samples: busy all the time at 80 % of the peak DRAM
+        # bandwidth, then busy half the time at the same bandwidth, so the
+        # sample reports GR Active 50 % and DRAM 40 %. While active the
+        # bandwidth is 80 %; weighting DRAM by GR Active would give 66.7 %.
+        period = 100000.0
+        integrals = {key: 1.0 for key in HWC_KEYS}
+        integrals['gr_active'] = (100.0 + 50.0) * period
+        integrals['dram_read_unweighted'] = (80.0 + 40.0) * period
+        integrals['dram_write_unweighted'] = 0.0
+        factors = compute_device_hwc_factors(
+            _raw_data('t', integrals, runtime=200.0), 't')
+        self.assertAlmostEqual(factors['dev_hwc_dram_read'], 80.0)
+        self.assertEqual(factors['dev_hwc_dram_write'], 0.0)
+        self.assertAlmostEqual(factors['dev_hwc_gpu_active'], 75.0)
+
+    def test_dram_times_gpu_active_is_the_average_over_the_run(self):
+        # The average over the whole run (integral / elapsed time) is the
+        # average while active times GPU Active.
+        factors = compute_device_hwc_factors(_raw_data('b1', B1_INTEGRALS), 'b1')
+        run_average = B1_INTEGRALS['dram_read_unweighted'] / (B1_RUNTIME_US * 1000.0)
+        self.assertAlmostEqual(
+            factors['dev_hwc_dram_read'] * factors['dev_hwc_gpu_active'] / 100.0,
+            run_average)
 
     def test_without_counters(self):
         raw_data = {'runtime': {'t': 10.0}}
@@ -210,6 +237,9 @@ class HwcRawDataTests(unittest.TestCase):
         raw_data, _io, _mpi = merge_trace_results([result], ['t'])
         for key in hwc_raw_data_doc:
             self.assertEqual(raw_data[key]['t'], 'Non-Avail')
+
+
+H = "<h3 class='gpu-assessment-heading'>"
 
 
 class HwcOutputTests(unittest.TestCase):
@@ -288,8 +318,254 @@ class HwcOutputTests(unittest.TestCase):
         html = _build_device_hwc_section(
             metrics_result, ['b1'], ['T1'], trace_header_note='')
         self.assertIn('SM Utilization', html)
-        self.assertIn('1905\u00a0MHz', html)
         self.assertIn('46.43%', html)
+
+    def test_complementary_metrics_layout(self):
+        """Numbered sections in the order of the analysis: GPU Execution
+        Characterization, ..., Device Computation Scalability (the counters:
+        the work in seconds, one plot relative to the kernel time and one
+        table relative to GPU Active)."""
+        from interactiveplots import (_build_device_hwc_section,
+                                      _build_execution_domains_section)
+        factors = {key: dict(values, b2=values['b1'])
+                   for key, values in self.factors.items()}
+        metrics_result = {
+            'device_hwc_factors': factors,
+            'device_factors': {'dev_comp_scale': {'b1': 100.0, 'b2': 125.0}},
+            'device_work_factors': {
+                'dev_kernel_time': {'b1': 1.76, 'b2': 2.82},
+                'dev_dram_read_scale': {'b1': 100.0, 'b2': 133.3}},
+            'work_ratio_factors': {
+                'dev_workload_ratio': {'b1': 1.0, 'b2': 2.0},
+                'dev_dram_read_ratio': {'b1': 1.0, 'b2': 1.5}},
+            'kernel_pct_factors': {
+                'dev_dram_read_kernel_pct': {'b1': 75.2, 'b2': 76.8},
+                'dev_tensor_kernel_pct': {'b1': 2.13, 'b2': 30.3}},
+            'host_calls_factors': {
+                'host_time_framework': {'b1': 86.2, 'b2': 31.9}},
+        }
+        html = _build_device_hwc_section(
+            metrics_result, ['b1', 'b2'], ['T1', 'T2'], trace_header_note='')
+        # The titles are also named in "How to read this view": look only at
+        # the blocks after it.
+        body = html[html.index('</details>'):]
+        # The GPU counters are evidence of the Device Computation
+        # Scalability, the last section: plot, values relative to GPU
+        # Active, SM utilization.
+        headings = ["<h3 class='gpu-assessment-heading'>Offloading Efficiency<",
+                    "<h3 class='gpu-assessment-heading'>Device Computation Scalability<",
+                    "<h4 class='cm-part-heading'>Computational resources or device memory?<",
+                    "<h4 class='cm-part-heading'>Counters while the GPU is active<",
+                    "<h4 class='cm-part-heading'>Computational resource utilization<"]
+        positions = [body.index(text) for text in headings]
+        self.assertEqual(positions, sorted(positions))
+        # Each section has its question, without numbers.
+        self.assertEqual(body.count("<p class='cm-question'>"),
+                         body.count("<h3 class='gpu-assessment-heading'>"))
+        self.assertNotIn(H + "1. ", body)
+        # No Read: lines: the Metric Details explain each value.
+        self.assertNotIn('<strong>Read:</strong>', body)
+        # The main evidence of the counters is open: one plot.
+        self.assertIn('Computational resources or device memory?<', body)
+        self.assertIn('<b>Device memory</b>: DRAM Read',
+                      body.replace('\\u003c', '<').replace('\\u003e', '>')
+                      .replace('\\u002f', '/'))
+        self.assertNotIn('2.00\u00d7', html)
+        self.assertIn('75.2%', html)
+        self.assertNotIn('>GPU Hardware Counters<', html)
+
+        # One table, relative to GPU Active: the values relative to the
+        # kernel time are only in the plot.
+        use = body[body.index(headings[3]):body.index(headings[4])]
+        rows = [use.index(key) for key in (
+            "'dev_hwc_tensor_activity'", "'dev_hwc_dram_read'")]
+        self.assertEqual(rows, sorted(rows))
+        self.assertNotIn("'dev_tensor_kernel_pct'", use)
+        self.assertNotIn("'dev_dram_read_kernel_pct'", use)
+        self.assertEqual(use.count('>Relative to GPU Active<'), 1)
+        self.assertNotIn('estimate', use)
+        self.assertNotIn('cm-switch', html)
+        # The work of the counters is only in the CSV files.
+        self.assertNotIn('Work measured by the GPU counters', body)
+        self.assertNotIn("'dev_dram_read_ratio'", body)
+        self.assertNotIn("'dev_dram_read_scale'", body)
+        # No trends plot: the SM Utilization Efficiency table has the values.
+        self.assertNotIn('SM Utilization Trends', body)
+
+        # The values open the Metric Details of this view.
+        self.assertIn("selectMetricCell(this, 'device-hwc', "
+                      "'dev_hwc_dram_read'", html)
+
+        # Evidence for the Metric Details of the factors (no box in the
+        # view), with the anchors of the sections.
+        self.assertNotIn('From the Heterogeneous Model', body)
+        self.assertIn("id='device-hwc-cm-host_calls'", body)
+        evidence = json.loads(html.split(
+            'window.complementaryEvidence = ')[1].split(';</script>')[0])
+        self.assertEqual(
+            [item['section'] for item in evidence['dev_comp_scale']],
+            ['characterization', 'computation'])
+        # Offloading Efficiency (Host domain): the Host time split.
+        self.assertEqual([item['section'] for item in evidence['dev_offload_eff']],
+                         ['host_calls'])
+        self.assertEqual(evidence['host_parallel_eff'][0]['title'],
+                         'Offloading Efficiency')
+
+        # One trace: the same counters.
+        single = _build_device_hwc_section(
+            metrics_result, ['b1'], ['T1'], trace_header_note='')
+        single_body = single[single.index('</details>'):]
+        self.assertIn("<h3 class='gpu-assessment-heading'>Offloading Efficiency<", single_body)
+        single_evidence = json.loads(single_body.split(
+            'window.complementaryEvidence = ')[1].split(';</script>')[0])
+        self.assertEqual(
+            [item['section'] for item in single_evidence['dev_comp_scale']],
+            ['characterization', 'computation'])
+
+        # They are not in the Heterogeneous Model view.
+        execution_html = _build_execution_domains_section(
+            [], [], {}, {}, ['b1'], ['T1'], '', metrics_result=metrics_result)
+        self.assertNotIn('cm-section', execution_html)
+
+    def test_printable_complementary_metrics(self):
+        """The printable report has the same sections with the SM table."""
+        from interactiveplots import _build_printable_device_hwc_section
+        factors = {key: dict(values, b2=values['b1'])
+                   for key, values in self.factors.items()}
+        metrics_result = {
+            'device_hwc_factors': factors,
+            'device_work_factors': {
+                'dev_dram_read_scale': {'b1': 100.0, 'b2': 133.3}},
+            'work_ratio_factors': {
+                'dev_workload_ratio': {'b1': 1.0, 'b2': 2.0}},
+            'kernel_pct_factors': {
+                'dev_dram_read_kernel_pct': {'b1': 75.2, 'b2': 76.8}},
+        }
+        html = _build_printable_device_hwc_section(
+            metrics_result, ['b1', 'b2'], ['T1', 'T2'], '', 5)
+        self.assertLess(html.index("Counters while the GPU is active<"),
+                        html.index("<h4 class='cm-part-heading'>Computational resource utilization<"))
+        self.assertNotIn('cm-switch', html)
+        self.assertNotIn("'dev_dram_read_kernel_pct'", html)
+        self.assertIn("'dev_hwc_dram_read'", html)
+        self.assertNotIn("'dev_workload_ratio'", html)
+        self.assertNotIn("'dev_dram_read_scale'", html)
+        self.assertNotIn('From the Heterogeneous Model', html)
+        self.assertNotIn('window.complementaryEvidence', html)
+
+    def test_host_calls_bar(self):
+        """Host Time Decomposition: a stacked bar per execution above the
+        table, labels only on the large segments, legend with the short
+        names in the fixed order."""
+        from interactiveplots import (_build_host_calls_bar_html,
+                                      _build_device_hwc_section)
+        factors = {
+            'host_time_framework': {'b1': 86.16, 'b2': 31.86},
+            'host_time_launch': {'b1': 12.87, 'b2': 3.28},
+            'host_time_sync': {'b1': 0.13, 'b2': 64.27},
+            'host_time_memory': {'b1': 0.27, 'b2': 0.22},
+            'host_time_graph': {'b1': 0.0, 'b2': 0.0},
+            'host_time_other': {'b1': 0.57, 'b2': 0.37},
+        }
+        bar = _build_host_calls_bar_html(factors, ['b1', 'b2'], ['T1', 'T2'])
+        self.assertIn("class='cm-host-bar'", bar)
+        names = [bar.index('"name":"{}"'.format(name)) for name in
+                 ('Outside CUDA', 'Launch', 'Sync', 'Memory', 'Other calls')]
+        self.assertEqual(names, sorted(names))
+        # A part that is 0 in every execution has no segment.
+        self.assertNotIn('"name":"Graph"', bar)
+        self.assertIn('"86.2%"', bar)
+        self.assertNotIn('"0.1%"', bar)
+        self.assertEqual(_build_host_calls_bar_html({}, ['b1'], ['T1']), '')
+
+        html = _build_device_hwc_section(
+            {'host_calls_factors': factors}, ['b1', 'b2'], ['T1', 'T2'],
+            trace_header_note='')
+        body = html[html.index('</details>'):]
+        self.assertLess(body.index("class='cm-host-bar'"),
+                        body.index("'host_time_framework'"))
+
+    def test_metric_details_ranged_texts(self):
+        """Interpretation of the indicators: texts that state their own
+        condition ("Below 1: ...") are shown without the "Low values:"
+        prefix, one per line. The script is in a Python string, so the
+        newline and the regex must reach the browser escaped."""
+        from interactiveplots import _build_interactive_report_document
+        html = _build_interactive_report_document("")
+        self.assertIn('return "\\n" + (/^(Below|Above)\\b/.test(text)', html)
+        self.assertIn('ranged("High values: ", info.high)', html)
+
+    def test_call_breakdown_card(self):
+        """Expandable CUDA call breakdown under the Host table: the calls
+        with the largest share first, a dash for a call missing in a trace,
+        open in the printable report."""
+        from interactiveplots import _build_call_breakdown_html
+        rows = [
+            {'call': 'cudaEventSynchronize', 'group': 'sync',
+             'traces': {'b2': {'time_us': 8e6, 'pct': 64.2, 'count': 293,
+                               'mean_us': 27302.5}}},
+            {'call': 'cudaLaunchKernel', 'group': 'launch',
+             'traces': {'b1': {'time_us': 2e5, 'pct': 6.3, 'count': 52256,
+                               'mean_us': 3.8},
+                        'b2': {'time_us': 2e5, 'pct': 1.8, 'count': 60988,
+                               'mean_us': 3.8}}},
+        ]
+        html = _build_call_breakdown_html(rows, ['b1', 'b2'], ['T1', 'T2'])
+        self.assertIn("<details class='cm-call-breakdown'>", html)
+        self.assertIn('CUDA call breakdown (2 of 2 calls)', html)
+        self.assertLess(html.index('cudaEventSynchronize'),
+                        html.index('cudaLaunchKernel'))
+        self.assertIn('52,256', html)
+        self.assertIn('27,302.5', html)
+        self.assertIn("<td colspan='3'>\u2013</td>", html)
+        self.assertIn('host_cuda_call_breakdown.csv', html)
+        # Warning about the timeline at full zoom.
+        self.assertIn('frequent short calls fill the timeline', html)
+        printable = _build_call_breakdown_html(rows, ['b1', 'b2'],
+                                               ['T1', 'T2'], printable=True)
+        self.assertIn("<details class='cm-call-breakdown' open>", printable)
+        self.assertEqual(_build_call_breakdown_html([], ['b1'], ['T1']), '')
+        # Paraver command of each execution with its view (not printed).
+        views = {'b2': ('/t/b2.prv', '/o/cfgs-report/b2.cuda_calls_by_name.cfg')}
+        html = _build_call_breakdown_html(rows, ['b1', 'b2'], ['T1', 'T2'],
+                                          paraver_views=views)
+        self.assertIn('Copy Paraver command: T2', html)
+        self.assertNotIn('Copy Paraver command: T1', html)
+        self.assertIn('wxparaver &quot;/t/b2.prv&quot; '
+                      '&quot;/o/cfgs-report/b2.cuda_calls_by_name.cfg&quot;',
+                      html)
+        self.assertNotIn('Copy Paraver command', _build_call_breakdown_html(
+            rows, ['b1', 'b2'], ['T1', 'T2'], printable=True,
+            paraver_views=views))
+
+    def test_view_without_counter_samples(self):
+        """Traces without GPU counters keep the indicators from events."""
+        from interactiveplots import (_build_device_hwc_section,
+                                      _has_complementary_metrics)
+        metrics_result = {
+            'device_work_factors': {'dev_kernel_time': {'b1': 1.76}},
+            'host_calls_factors': {'host_time_framework': {'b1': 86.2}},
+        }
+        self.assertTrue(_has_complementary_metrics(metrics_result, ['b1']))
+        self.assertFalse(_has_complementary_metrics({}, ['b1']))
+        # Only nsys2prv traces: Extrae GPU traces (kernel time from events)
+        # will get their own view.
+        self.assertTrue(_has_complementary_metrics(
+            metrics_result, ['b1'], {'b1': 'nsys2prv+CUDA'}))
+        self.assertFalse(_has_complementary_metrics(
+            metrics_result, ['b1'], {'b1': 'Detailed+MPI+CUDA'}))
+        html = _build_device_hwc_section(
+            metrics_result, ['b1'], ['T1'], trace_header_note='')
+        # Without counters: characterization (kernel time) and Host only
+        # (the titles are also listed in "How to read this view").
+        body = html[html.index('</details>'):]
+        self.assertIn("<h3 class='gpu-assessment-heading'>Kernel Time Distribution<", body)
+        self.assertIn("<h3 class='gpu-assessment-heading'>Offloading Efficiency<", body)
+        self.assertNotIn('data-export-name="device-hwc"', html)
+        self.assertNotIn('Counters while the GPU is active<', body)
+        self.assertNotIn('SM Issue Efficiency<', body)
+        self.assertNotIn('device-hwc-patterns', html)
+        self.assertNotIn('efficiency-scale-panel', html)
 
     def test_report_indicator_details(self):
         import json
@@ -301,7 +577,7 @@ class HwcOutputTests(unittest.TestCase):
 
         # Indicator values open the Metric Details of the view.
         self.assertIn(
-            "selectMetricCell(this, 'device-hwc', 'dev_hwc_gpc_clock'", html)
+            "selectMetricCell(this, 'device-hwc', 'dev_hwc_dram_read'", html)
 
         info = json.loads(re.search(
             r'window\["metricInfo_device-hwc"\] = (\{.*?\});\n', html).group(1))
@@ -310,7 +586,12 @@ class HwcOutputTests(unittest.TestCase):
         self.assertEqual(info['dev_hwc_dram_read']['unit'], '%')
         self.assertTrue(info['dev_hwc_dram_read']['action'])
         self.assertIn('SM Issue Efficiency', info['dev_hwc_dram_read']['reading'])
-        self.assertIn('Diagnostic path', html)
+        # Analysis focus collapsed in the view, with both normalizations.
+        self.assertIn('<details class="analysis-guide-note device-hwc-scope">', html)
+        self.assertIn('<em>Relative to kernel\n                time</em>', html)
+        # Diagnostic path collapsed in the view.
+        self.assertIn("<details class=\"analysis-guide-note device-hwc-patterns\">\n"
+                      "        <summary>Diagnostic path</summary>", html)
         self.assertIn('not sufficient evidence of power or', html)
         # The path follows the diagnostic workflow of the User Guide.
         self.assertLess(html.index('Low SM Coverage</strong>'),
@@ -321,5 +602,18 @@ class HwcOutputTests(unittest.TestCase):
         self.assertNotIn('indicator', info['dev_hwc_sm_utilization'])
 
 
+class ComplementaryEvidenceLinkTests(unittest.TestCase):
+    """Metric Details > Complementary evidence: the links are the section
+    titles, without a repeated "Complementary Metrics:" prefix (meeting
+    with the POP team, 2026-12-11)."""
+
+    def test_links_are_the_section_titles(self):
+        import interactiveplots as ip
+        document = ip._build_interactive_report_document("<p>views</p>")
+        self.assertIn("link.textContent = item.title;", document)
+        self.assertNotIn('"Complementary Metrics: " + item.title', document)
+
+
 if __name__ == '__main__':
     unittest.main()
+

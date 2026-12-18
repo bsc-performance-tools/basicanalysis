@@ -1,0 +1,399 @@
+"""Complementary Metrics view organised in the order of the analysis
+(meeting with the POP team 2026-12-11, SIESTA requirements addendum):
+times first (Extrae and nsys2prv), then the GPU hardware counters."""
+
+import unittest
+
+import interactiveplots as ip
+
+H = "<h3 class='gpu-assessment-heading'>"
+
+
+class SectionOrderTests(unittest.TestCase):
+
+    def test_order_and_titles(self):
+        self.assertEqual(
+            [spec["title"] for spec in ip.COMPLEMENTARY_SECTIONS.values()],
+            ["Kernel Time Distribution", "Device Load Balance",
+             "Device Communication Efficiency",
+             "Device Orchestration Efficiency", "Offloading Efficiency",
+             "Device Computation Scalability"])
+        for spec in ip.COMPLEMENTARY_SECTIONS.values():
+            self.assertTrue(spec["question"].endswith("?"))
+
+    def test_parts_go_in_one_section(self):
+        bodies = {"kernel_profile": "<p>K</p>", "kernel_config": "<p>C</p>",
+                  "transfers": "<p>T</p>", "gpu_time": "<p>G</p>",
+                  "hwc_active": "<p>A</p>", "sm": "<p>S</p>"}
+        html = ip._complementary_sections_html(bodies)
+        self.assertEqual(html.count(H), 3)
+        first = html[html.index(H + "Kernel Time"):
+                     html.index(H + "Device Communication")]
+        # The kernels first; what completes them is folded.
+        self.assertLess(first.index("<p>C</p>"),
+                        first.index("<details class='cm-part' "))
+        self.assertLess(first.index("<details class='cm-part' "),
+                        first.index("<p>K</p>"))
+        self.assertIn("id='device-hwc-cm-device_comm'", html)
+        last = html[html.index(H + "Device Computation"):]
+        self.assertLess(
+            last.index("Counters while the GPU is active</h4><p>A</p>"),
+            last.index("Computational resource utilization</h4><p>S</p>"))
+        with_plot = ip._complementary_sections_html(
+            dict(bodies, counters="<p>P</p>"))
+        self.assertLess(with_plot.index("<p>P</p>"),
+                        with_plot.index("<p>S</p>"))
+        printed = ip._complementary_sections_html(
+            bodies, id_prefix="print-device-hwc")
+        self.assertIn("<details class='cm-part' open ", printed)
+        self.assertEqual(
+            list(ip._complementary_section_numbers(bodies)),
+            ["characterization", "device_comm", "computation"])
+
+    def test_part_without_content_has_no_subtitle(self):
+        html = ip._complementary_sections_html({"characterization": "x"})
+        self.assertNotIn("Counters while the GPU is active", html)
+        # The only part of a section is not folded.
+        self.assertNotIn("<details", html)
+
+    def test_values_of_the_factor(self):
+        result = {"device_factors": {"dev_load_balance": {"a": 98.5}},
+                  "host_factors": {"dev_offload_eff": {"a": 40.0}}}
+        intros = ip._complementary_section_intros(result, ["a"], ["A"])
+        self.assertEqual(list(intros), ["gpu_distribution", "host_calls"])
+        self.assertIn("A: <strong>98.50%</strong>",
+                      intros["gpu_distribution"])
+        html = ip._complementary_sections_html({"host_calls": "x"},
+                                               intros=intros)
+        self.assertIn("40.00%", html)
+        self.assertNotIn("98.50%", html)
+
+
+class Nsys2prvTransfersTest(unittest.TestCase):
+
+    PRV = ("#Paraver (01/01/2026 at 00:00):100_ns:0:1:1(3:0)\n"
+           # The end of a copy has the value 0; memset (6) is not a copy.
+           "2:0:1:1:2:10:63000001:5:63000002:4096\n"
+           "2:0:1:1:2:20:63000001:0:63000002:0\n"
+           "2:0:1:1:2:30:63000001:5:63000002:100\n"
+           "2:0:1:1:2:40:63000001:6:63000002:8\n"
+           "2:0:1:1:3:50:63000001:3:63000002:2048\n"
+           # Not a GPU stream.
+           "2:0:1:1:1:60:63000001:5:63000002:7\n"
+           # Without size.
+           "2:0:1:1:2:70:63000001:4\n")
+
+    def test_scan_transfers(self):
+        import tempfile
+        from nsys2prvmetrics import scan_transfers
+        kinds = {"d2d": 3, "d2h": 4, "h2d": 5, "memset": 6}
+        with tempfile.NamedTemporaryFile("w", suffix=".prv") as prv:
+            prv.write(self.PRV)
+            prv.flush()
+            raw = scan_transfers(prv.name, 63000001, 63000002, kinds,
+                                 ["THREAD 1.1.2", "THREAD 1.1.3"])
+            self.assertEqual(scan_transfers(
+                prv.name, None, None, kinds, []), {})
+        self.assertEqual(raw, {
+            "transfer_h2d_count": 2.0, "transfer_h2d_bytes": 4196.0,
+            "transfer_h2d_large_count": 1.0,
+            "transfer_d2d_count": 1.0, "transfer_d2d_bytes": 2048.0,
+            "transfer_d2d_large_count": 1.0,
+            "transfer_d2h_count": 1.0})
+
+
+def _extrae_result(traditional=False):
+    traces = ["a", "b"]
+    usage = {
+        "dev_kernel_launches": {"a": 100, "b": 200},
+        "dev_kernel_mean": {"a": 10.0, "b": 5.0},
+        "dev_gpu_busy": {"a": 60.0, "b": 50.0},
+        "dev_transfer_time": {"a": 0.01, "b": 0.02},
+        "dev_h2d_transfers": {"a": 4, "b": 8},
+    }
+    result = {
+        "kernel_launch_config": [{
+            "kernel": "k", "display": "k",
+            "traces": {t: {"pct": 100.0, "launches": 1} for t in traces}}],
+        "gpu_usage_factors": usage,
+        "device_work_factors": {
+            "dev_kernel_time": {"a": 1.0, "b": 1.1},
+            "dev_comp_scale_unscaled": {"a": 100.0, "b": 90.0}},
+        "work_ratio_factors": {
+            "dev_workload_ratio": {"a": 1.0, "b": 2.0},
+            "dev_kernel_time_ratio": {"a": 1.0, "b": 1.1},
+            "dev_transfer_time_ratio": {"a": 1.0, "b": 2.0}},
+    }
+    if traditional:
+        result["device_factors"] = {
+            "dev_comp_scale_traditional": {"a": 100.0, "b": 90.0}}
+    return result, traces
+
+
+class ExtraeCardsTests(unittest.TestCase):
+
+    def test_transfers_in_device_communication(self):
+        result, traces = _extrae_result()
+        cards, _keys = ip._build_complementary_cards(
+            result, traces, ["A", "B"], "device-hwc")
+        self.assertNotIn("dev_h2d_transfers", cards["characterization"])
+        self.assertNotIn("dev_gpu_busy", cards["characterization"])
+        self.assertIn("'dev_h2d_transfers'", cards["transfers"])
+        self.assertNotIn("dev_d2d_transfers", cards["transfers"])
+        self.assertIn("'dev_transfer_time_ratio'", cards["comm_weight"])
+        self.assertNotIn("dev_transfer_time_ratio", cards["kernel_scaling"])
+
+    def test_kernel_time_change_without_ratios(self):
+        """Device Computation Scalability: what changes, with real values;
+        the time of all the kernels is in Kernel Time Distribution."""
+        result, traces = _extrae_result()
+        kernel = result["kernel_launch_config"][0]["traces"]
+        kernel["a"].update(time_us=1.0e6, mean_us=1.0e6)
+        kernel["b"].update(time_us=3.0e6, launches=3, mean_us=1.0e6)
+        cards, _keys = ip._build_complementary_cards(
+            result, traces, ["A", "B"], "device-hwc")
+        body = cards["kernel_scaling"]
+        self.assertIn("Which kernels make the kernel time grow?", body)
+        self.assertIn("Why does the time of these kernels grow?", body)
+        self.assertNotIn("_ratio'", body)
+        self.assertNotIn("\u00d7", body.replace("\\u00d7", "\u00d7"))
+        self.assertIn("cm-kernel-profile", cards["kernel_profile"])
+        self.assertEqual(ip.COMPLEMENTARY_PART_SECTION["kernel_profile"],
+                         "characterization")
+        # One execution: nothing changes.
+        cards, _keys = ip._build_complementary_cards(
+            result, traces[:1], ["A"], "device-hwc")
+        self.assertEqual(cards["kernel_scaling"], "")
+
+
+class Nsys2prvKernelProfileTests(unittest.TestCase):
+    """nsys2prv traces: the kernel profile from the kernel of each execution
+    on the GPU streams (kernel_values_streams.cfg)."""
+
+    def test_profile(self):
+        from nsys2prvmetrics import kernel_profile
+        s1, s2, s3 = "THREAD 1.1.2", "THREAD 1.1.3", "THREAD 1.2.2"
+        streams = {s1: "n1:D1", s2: "n1:D1", s3: "n1:D2"}
+        rows = [
+            (s1, 0.0, 5.0, 1.0),      # A, 5 us
+            (s1, 10.0, 2010.0, 2.0),  # B, 2 ms
+            (s2, 3.0, 8.0, 1.0),      # A, overlaps s1 for 2 us
+            (s3, 0.0, 50.0, 1.0),     # A, 50 us
+            (s3, 60.0, 70.0, 9.0),    # comm kernel: left out
+            ("THREAD 1.1.1", 0.0, 9.0, 1.0),  # Host thread: left out
+        ]
+        raw = kernel_profile(rows, {"1": "A", "2": "B", "9": "C"}, streams,
+                             comm_values=[9], useful_by_device={"n1:D1": 2008.0})
+        kernels = {k["name"]: k for k in raw["extrae_kernels"]}
+        self.assertEqual(list(kernels), ["B", "A"])
+        self.assertEqual(kernels["A"]["launches"], 3.0)
+        self.assertAlmostEqual(kernels["A"]["time_us"], 60.0)
+        self.assertEqual(kernels["A"]["duration_min"], 5.0)
+        self.assertEqual(kernels["A"]["duration_max"], 50.0)
+        self.assertIsNone(kernels["A"]["grid_min"])
+        self.assertAlmostEqual(raw["kernel_time_bin_lt10us"], 10.0)
+        self.assertAlmostEqual(raw["kernel_time_bin_10_100us"], 50.0)
+        self.assertAlmostEqual(raw["kernel_time_bin_ge1ms"], 2000.0)
+        # Process 1.1: two streams; 1.2: one stream.
+        self.assertEqual(raw["kernel_streams_total"], 3.0)
+        self.assertEqual(raw["kernel_stream_processes"], 2.0)
+        self.assertAlmostEqual(raw["stream_concurrent_time"], 2.0)
+        self.assertAlmostEqual(raw["stream_active_time"], 8.0 + 2000.0 + 50.0)
+        self.assertEqual(raw["stream_max_concurrent"], 2.0)
+        gpus = {g["device"]: g for g in raw["extrae_gpus"]}
+        self.assertEqual(gpus["n1:D1"]["active_us"], 2008.0)
+        self.assertEqual(gpus["n1:D1"]["launches"], 3.0)
+        self.assertEqual(gpus["n1:D2"]["active_us"], 50.0)
+        self.assertEqual(gpus["n1:D2"]["processes"], 1)
+        self.assertEqual(kernel_profile([], {}, streams), {})
+
+    def test_scan_pairs_starts_and_ends_in_file_order(self):
+        import os
+        import tempfile
+        from nsys2prvmetrics import scan_kernel_rows
+        # Kernel 7 ends at 2500 ns; kernel 8 starts at 2000 ns (record
+        # written later): both keep their full duration. Thread 1.1.1 is
+        # not a stream.
+        text = ("#Paraver (01/01/2026 at 00:00):9000_ns:0:1:1(3:0)\n"
+                "2:0:1:1:2:1000:63000006:7\n"
+                "2:0:1:1:2:2500:63000006:0\n"
+                "2:0:1:1:2:2000:63000006:8:9101:4\n"
+                "2:0:1:1:2:4000:63000006:0\n"
+                "2:0:1:1:1:1000:63000006:7\n"
+                "2:0:1:1:1:5000:63000006:0\n")
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "t.prv")
+            with open(path, "w") as handle:
+                handle.write(text)
+            rows = scan_kernel_rows(path, 63000006, {"THREAD 1.1.2"})
+        self.assertEqual(rows, [("THREAD 1.1.2", 1.0, 2.5, 7.0),
+                                ("THREAD 1.1.2", 2.0, 4.0, 8.0)])
+
+    def test_nsys2prv_profile_is_not_the_extrae_view(self):
+        result = {"kernel_launch_config": [{"kernel": "k"}],
+                  "nsys2prv": True}
+        self.assertTrue(ip._has_kernel_profile(result))
+        self.assertFalse(ip._is_extrae_complementary(result))
+        result["nsys2prv"] = False
+        self.assertTrue(ip._is_extrae_complementary(result))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class ComputeOnlyCountersTests(unittest.TestCase):
+    """Estimate of the GPU counters during the compute kernels only."""
+
+    def test_samples_without_communication_kernels(self):
+        from nsys2prvmetrics import compute_only_counters
+        # Samples of 100 us: [0,100) compute only, [100,200) NCCL only,
+        # [200,300) half compute half NCCL (not kept).
+        samples = {"THREAD 1.1.3": [
+            (0.0, {"gr_active": 100.0, "sm_issue": 20.0}),
+            (100.0, {"gr_active": 100.0, "sm_issue": 2.0}),
+            (200.0, {"gr_active": 100.0, "sm_issue": 11.0}),
+            (300.0, {"gr_active": 0.0, "sm_issue": 0.0}),
+        ]}
+        raw = compute_only_counters(
+            samples, {"THREAD 1.1.3": "node0:D0"},
+            [("node0:D0", 0.0, 100.0), ("node0:D0", 200.0, 250.0)],
+            [("node0:D0", 100.0, 200.0), ("node0:D0", 250.0, 300.0)])
+        self.assertEqual(raw["hwc_compute_only_time"], 100.0)
+        self.assertEqual(raw["hwc_compute_kernel_time"], 150.0)
+        self.assertEqual(raw["hwc_compute_only_sm_issue_int"], 20.0 * 100e3)
+        self.assertEqual(raw["hwc_compute_only_gr_active_int"], 100.0 * 100e3)
+        self.assertAlmostEqual(raw["hwc_busy_gr_gap"], 0.0)
+
+    def test_groups_of_samples(self):
+        from nsys2prvmetrics import sample_group
+        self.assertEqual(sample_group(0.0, 0.0, 0.0), "none")
+        self.assertEqual(sample_group(100.0, 0.0, 0.0), "compute")
+        self.assertEqual(sample_group(96.0, 4.0, 0.0), "compute")
+        self.assertEqual(sample_group(0.0, 30.0, 0.0), "comm")
+        self.assertEqual(sample_group(50.0, 50.0, 0.0), "both")
+        # All the computation with communication at the same time.
+        self.assertEqual(sample_group(100.0, 100.0, 100.0), "both")
+
+    def _sm_raw(self, comm_tensor=1.0, samples=50):
+        def group(time, coverage, issue, tensor, count=samples):
+            return {"time": time, "samples": count,
+                    "gr_active": 100.0 * time, "sms_active": coverage * time,
+                    "sm_issue": issue * time, "tensor_active": tensor * time}
+        return {"hwc_busy_gr_gap": {"t": 0.5}, "sm_groups": {"t": {
+            "compute": group(400.0, 95.0, 19.0, 60.0),
+            "comm": group(300.0, 6.0, 1.2, comm_tensor),
+            "both": group(200.0, 60.0, 9.0, 30.0),
+            "none": {"time": 100.0, "samples": samples}}}}
+
+    def test_sm_utilization_by_type_of_kernel(self):
+        import gpuassessment as ga
+        hwc = {"dev_hwc_gpu_active": {"t": 90.0},
+               "dev_hwc_sm_utilization": {"t": 10.0},
+               "dev_hwc_sm_coverage": {"t": 50.0},
+               "dev_hwc_sm_issue_eff": {"t": 20.0}}
+        raw = self._sm_raw()
+        self.assertEqual(ga.sm_group_state(raw, "t"), "separated")
+        factors = ga.create_sm_group_factors(raw, ["t"], hwc)
+        self.assertEqual(list(factors), list(ga.mod_sm_groups_doc))
+        for key, value in (("dev_sm_share_compute", 40.0),
+                           ("dev_sm_share_none", 10.0),
+                           ("dev_sm_compute_coverage", 95.0),
+                           ("dev_sm_compute_issue_eff", 20.0),
+                           ("dev_sm_compute_utilization", 19.0),
+                           ("dev_sm_comm_coverage", 6.0),
+                           ("dev_sm_both_utilization", 9.0),
+                           ("dev_sm_whole_use", 9.0)):
+            self.assertAlmostEqual(factors[key]["t"], value, msg=key)
+        # Tensor Core activity with communication only: out of step.
+        raw = self._sm_raw(comm_tensor=50.0)
+        self.assertEqual(ga.sm_group_state(raw, "t"), "unaligned")
+        factors = ga.create_sm_group_factors(raw, ["t"], hwc)
+        self.assertEqual(factors["dev_sm_compute_coverage"]["t"], "Non-Avail")
+        self.assertEqual(factors["dev_sm_share_comm"]["t"], "Non-Avail")
+        self.assertAlmostEqual(factors["dev_sm_whole_use"]["t"], 9.0)
+        # GR Active does not agree with the kernels.
+        raw = self._sm_raw()
+        raw["hwc_busy_gr_gap"]["t"] = 25.0
+        self.assertEqual(ga.sm_group_state(raw, "t"), "unaligned")
+        # Few samples: no values of the group.
+        factors = ga.create_sm_group_factors(
+            self._sm_raw(samples=5), ["t"], hwc)
+        self.assertEqual(factors["dev_sm_comm_coverage"]["t"], "Non-Avail")
+        # Without communication kernels: the values of the whole GPU.
+        raw = self._sm_raw()
+        raw["sm_groups"]["t"].update(comm={}, both={})
+        self.assertEqual(ga.sm_group_state(raw, "t"), "compute")
+        factors = ga.create_sm_group_factors(raw, ["t"], hwc)
+        self.assertEqual(factors["dev_sm_compute_coverage"]["t"], 50.0)
+        self.assertEqual(factors["dev_sm_comm_coverage"]["t"], "Non-Avail")
+
+    def test_sm_table_of_the_report(self):
+        import gpuassessment as ga
+        hwc = {"dev_hwc_gpu_active": {"t": 90.0},
+               "dev_hwc_sm_utilization": {"t": 10.0},
+               "dev_hwc_sm_coverage": {"t": 50.0},
+               "dev_hwc_sm_issue_eff": {"t": 20.0}}
+        def page(tensors):
+            raw = {"hwc_busy_gr_gap": {}, "sm_groups": {}}
+            for trace, tensor in tensors.items():
+                one = self._sm_raw(comm_tensor=tensor)
+                raw["hwc_busy_gr_gap"][trace] = 0.5
+                raw["sm_groups"][trace] = one["sm_groups"]["t"]
+            traces = list(tensors)
+            values = {key: {trace: value["t"] for trace in traces}
+                      for key, value in hwc.items()}
+            result = {
+                "device_hwc_factors": values,
+                "sm_groups_factors": ga.create_sm_group_factors(
+                    raw, traces, values),
+                "sm_group_states": {trace: ga.sm_group_state(raw, trace)
+                                    for trace in traces}}
+            return (ip._build_device_hwc_section(
+                        result, traces, traces, trace_header_note=""),
+                    ip._build_printable_device_hwc_section(
+                        result, traces, traces, "", 5))
+
+        coloured = "SM Utilization Efficiency, only computation kernels"
+        # Separated: colours for the computation, the rest as context.
+        for html in page({"t": 1.0}):
+            self.assertIn(coloured, html)
+            self.assertIn("'dev_sm_comm_coverage'", html)
+            self.assertNotIn("Not separated", html)
+        # Some execution not separated: it says so in the coloured table.
+        for html in page({"t": 1.0, "u": 50.0}):
+            self.assertIn(coloured, html)
+            self.assertGreaterEqual(html.count("Not separated"), 4)
+        # None separated: only the values of the whole GPU, no colours.
+        for html in page({"t": 50.0}):
+            self.assertNotIn(coloured, html)
+            self.assertNotIn("<table class='efficiency-table'>", html)
+            self.assertNotIn("'dev_sm_comm_coverage'", html)
+            self.assertIn("<strong>Not separated</strong>: t.", html)
+            for key in ("'dev_hwc_sm_utilization'", "'dev_hwc_sm_coverage'",
+                        "'dev_hwc_sm_issue_eff'", "'dev_sm_whole_use'"):
+                self.assertIn(key, html)
+
+    def test_factors_and_guards(self):
+        from collections import OrderedDict
+        import gpuassessment
+        raw = {"hwc_compute_only_time": {"t": 100.0},
+               "hwc_compute_kernel_time": {"t": 150.0},
+               "hwc_busy_gr_gap": {"t": 0.5},
+               "hwc_compute_only_gr_active_int": {"t": 1.0e7},
+               "hwc_compute_only_sm_issue_int": {"t": 2.0e6}}
+        factors = gpuassessment.create_kernel_pct_factors(raw, ["t"])
+        self.assertAlmostEqual(factors["dev_compute_only_coverage"]["t"],
+                               100.0 * 100 / 150)
+        self.assertAlmostEqual(factors["dev_sm_issue_compute_pct"]["t"], 20.0)
+        # Counters out of step with the kernels: no estimate.
+        raw["hwc_busy_gr_gap"] = {"t": 25.0}
+        factors = gpuassessment.create_kernel_pct_factors(raw, ["t"])
+        self.assertEqual(factors["dev_sm_issue_compute_pct"]["t"], "Non-Avail")
+        # Too little compute time in samples without communication kernels.
+        raw["hwc_busy_gr_gap"] = {"t": 0.5}
+        raw["hwc_compute_only_time"] = {"t": 5.0}
+        factors = gpuassessment.create_kernel_pct_factors(raw, ["t"])
+        self.assertEqual(factors["dev_sm_issue_compute_pct"]["t"], "Non-Avail")
+        self.assertAlmostEqual(factors["dev_compute_only_coverage"]["t"],
+                               100.0 * 5 / 150)

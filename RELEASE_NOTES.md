@@ -18,6 +18,10 @@
   this release.
 - The design notes in `doc/design/` are internal and are no longer included
   in the packages made with `git archive` (`export-ignore`).
+- The packages made with `git archive` include only the User Guide PDF
+  (`doc/BasicAnalysisDocumentation.pdf`), not the documentation sources
+  (`doc/source/`, `Makefile`, `make.bat`, `doc/README.md`). Some e-mail
+  servers rejected the packages because of `make.bat`.
 
 ### New Features
 
@@ -37,6 +41,147 @@
   has an MPI version (`cfgs-report/useful_duration_nsys2prv_mpi.cfg`).
   Serialization and Transfer are not available (no *Dimemas* simulation).
   nsys2prv traces without MPI events are analyzed as before.
+- **Same detection of the parallel runtimes for Extrae and nsys2prv traces.**
+  The trace mode of an *nsys2prv* trace is the tool with all the runtimes
+  found in the trace (`nsys2prv+MPI+CUDA`), with the same event types as for
+  Extrae traces and also with `--trace_mode_detection prv`. A combination
+  without a performance model (for example MPI+OpenMP+CUDA) stops with the
+  same message for both tools. The Complementary Metrics of *nsys2prv* traces
+  with MPI events also have the MPI calls: Host time split, GPU idle time with
+  the Host in MPI, and the time in each MPI call.
+- **Device Offload Efficiency** is now shown as **Offloading Efficiency** in
+  the report, the standard output, the CSV files and the User Guide. Its
+  value does not change. Scripts that read `talp_metrics.csv` by the name of
+  the row must use the new one.
+- **Complementary Metrics view** (formerly *GPU Hardware Counters*), for
+  Extrae and *nsys2prv* GPU traces: the evidence that explains the factors of
+  the Heterogeneous Model. It has one section per factor, with the question to
+  answer, the value of the factor in each execution, and plots and tables:
+  - **Kernel Time Distribution**: the kernels with the most kernel time
+    (share, launches, duration of one launch), with the grid and block sizes
+    in Extrae traces (`kernel_launch_config.csv`).
+  - **Device Load Balance**: useful computation time and launches of each
+    GPU, and the kernels that make the busiest GPU different
+    (`gpu_distribution.csv`, `gpu_imbalance_kernels.csv`).
+  - **Device Communication Efficiency**: computation and communication
+    outside compute kernels of each GPU; the communication operations by name
+    (NCCL kernels, memory copies, memset, `--comm-kernels`) with their calls
+    and mean duration (`device_communication_breakdown.csv`); the transfers
+    between the Host and the GPUs (number, size and volume; *nsys2prv* traces
+    need the size of the copies, *Memcopy size*); and the communication time
+    relative to the GPU time, the GPU busy time and the compute kernel time.
+  - **Device Orchestration Efficiency**: the idle time of the GPUs, split by
+    what the Host does meanwhile, for the mean and for each GPU; the streams
+    of each process and, in Extrae traces, the kernels that run during Host
+    MPI.
+  - **Offloading Efficiency**: the Host time outside MPI split into useful
+    computation and the causes of the loss (`device_offload_breakdown.csv`),
+    the GPU calls with the most Host time, and the split of the whole Host
+    time.
+  - **Device Computation Scalability**: the kernels that make the kernel time
+    grow, with their launches and duration (`kernel_scaling.csv`). With GPU
+    hardware counters, the work of the kernels as seconds at full use, the
+    counters relative to the kernel time and relative to GPU Active, and the
+    SM Utilization Efficiency.
+
+  The Device work and the Host time split move here from the Heterogeneous
+  Model view. The other values are in `gpu_usage_metrics.csv`. The host
+  threads that are not Host units are only in the standard output.
+- GPU hardware counters with three bases, each for a different question: the
+  whole execution (work, in `device_work_metrics.csv`: seconds at full use and
+  scalabilities), the kernel time (`device_kernel_time_metrics.csv`) and GPU
+  Active (`device_hwc_metrics.csv`, as before). The definitions explain what a
+  value above 100% means.
+- SM Utilization by type of kernel: the counters are sampled for the whole GPU
+  and also count the communication kernels (NCCL, `--comm-kernels`), so the SM
+  Utilization Efficiency has colours only for the samples with only
+  computation kernels. The samples with communication kernels and the whole
+  GPU are in a table without colours (`sm_utilization_by_kernel_type.csv`).
+  When the counters and the kernel events are out of step, the values are not
+  separated.
+- `device_kernel_time_metrics.csv` and the standard output also have an
+  estimate of SM Issue, Tensor Core and DRAM activity **during compute kernels
+  only**, with the share of the compute kernel time it is based on. Non-Avail
+  below 10%. In the ring with 4 GPUs, SM Issue is 14.2%, and 13.5% relative to
+  the kernel time.
+- The kernel executions of *nsys2prv* traces are read from the kernel events of
+  the GPU streams in the `.prv`, pairing each start with the next end of its
+  stream (the records are not always in time order and kernels of a stream can
+  overlap). Checked on vLLM: 111,830 kernels, as the launch calls of the Host.
+- The tooltip and the Metric Details of the Host metrics that use the
+  `--workload` ratio say how to change it (`--host-workload` or
+  `--device-workload`).
+- Heterogeneous Model with a user-defined workload: two Device tables,
+  **Device (traditional)** (Device Computation Scalability with ratio 1,
+  measured device time only, and the Device Global Efficiency with it) and
+  **Device (workload-adjusted)** (as before, with the warning marks). The
+  traditional table has no warning marks and its Metric Details say that the
+  ratio is 1. Also in the printable report, the PNG/CSV exports and the
+  assessment slides; `modelfactors.csv` is unchanged.
+- Extrae and nsys2prv traces can be analyzed together (before, BasicAnalysis
+  stopped with "some of them cannot be compared"). The report has an
+  **Extrae and nsys2prv Comparison** tab with all the traces and one tab per
+  tool with its complete analysis. The output explains the differences: in
+  nsys2prv traces without MPI events the time in MPI counts as Host useful
+  time, memset on the GPU is not recorded in Extrae traces, and
+  both tools can measure different durations for very short kernels and for the
+  CUDA calls. nsys2prv traces have no node information, so the output also
+  explains how their number of GPUs is obtained.
+- Exported table images (PNG, ZIP and assessment slides) are the tables as
+  shown in the report: the "Columns: ..." line is no longer drawn below the
+  table. It is written in the PNG metadata (Description, with the table
+  title in Title) and, in the assessment slides, in the speaker notes and
+  the alternative text of the image.
+- Assessment slides: **Assessment slides (PowerPoint)** in the export menu
+  saves `basicanalysis-assessment-slides.pptx` on the POP assessment template
+  (`assessment_templates/pop3.pptx`, included in the report): the template's
+  title, *We need your help* and closing slides, and new slides on its layouts
+  with the Background (programming model and traces), the Scalability plots,
+  the efficiency tables (images, as in the assessments), the Detailed
+  analysis and empty Conclusions slides. With GPU traces, the tables are those
+  of the Heterogeneous Model, and the Detailed analysis has the plots of the
+  Complementary Metrics for the factors that are not green. Made in the
+  browser from the report as shown.
+- Print / Save as PDF: the tables and plots are fitted to the width of the
+  page, and a table with too many columns is printed in parts that repeat its
+  first column.
+- CSV export of the report tables. Each table of the interactive report has
+  a **Download CSV** button at its top left, and the export menu has
+  **All tables (CSV, ZIP)**, which saves every table in one ZIP archive, one
+  file per table named after the view and the table. Efficiency values are written with six decimals; other
+  cells as shown in the report.
+- Execution Overview: the Trace configuration and Execution mapping tables
+  no longer repeat values that follow from the other columns (parallel units,
+  GPU streams, GPU streams/node). A value that is not the same for all the
+  processes, nodes or GPUs (e.g. Streams/process, Streams/GPU, MPI
+  ranks/node, Threads/rank from the trace header) shows the mean, marked "(mean)", instead of "Non-uniform". With `--workload`, the General metrics show the traditional
+  Efficiency and Speedup and the workload-adjusted ones. In GPU traces, IPC
+  and frequency are shown for the Host (CPU counters) and the Device (GPC
+  clock of the nsys2prv GPU metrics).
+- NCCL kernels are Device communication in Extrae traces too, as in nsys2prv
+  traces. Before, they counted as Device useful time, because the Running state
+  does not tell which kernel runs. They are found automatically by their event
+  ("NCCL kernel execution") or by their name (`ncclKernel_...`,
+  `ncclDevKernel_...`), and the standard output shows their time. Traces
+  without NCCL kernels give the same results as before.
+- `--comm-kernels FILE` for GPU traces (Extrae and nsys2prv): kernels
+  counted as Device communication instead of useful time, given by name (one
+  pattern per line, part of the name or regular expression), for
+  communication kernels that are not memory transfers, for example the
+  kernels that pack and unpack the buffers of an MPI halo exchange or
+  framework all-reduce kernels. The names are searched in the `.pcf` of each
+  trace (the kernel event of Extrae traces is found by its label: CUDA or
+  HIP). The standard output and the report (under the Device table of the
+  Heterogeneous Model view) list the kernels found and their time, and
+  `rawdata.csv` gives the time of these kernels and of all the kernels. In
+  Extrae traces the Runtime Model changes too. The kernel profile of the
+  Complementary Metrics leaves out the communication kernels (these and the
+  NCCL kernels) with both tools, and in nsys2prv traces the hardware counters
+  relative to Kernel Time keep the time of all the kernels. New cfgs
+  `cfgs/kernel_values_streams.cfg` (Extrae) and
+  `cfgs/nsys2prv/kernel_values_streams.cfg` (kernel of each burst), only run
+  with the option. Validated against the `.prv` on CloverLeaf (Extrae 5.1.3,
+  4/8/16 GPUs) and on ring traces (nsys2prv).
 - Useful Duration timeline for nsys2prv traces in **Validate in Paraver**.
   The Extrae `useful_duration.cfg` uses the Running state, which nsys2prv
   traces do not have, so Paraver showed an empty timeline. Each nsys2prv
@@ -50,11 +195,25 @@
 - Host threads not analyzed (nsys2prv traces): the host threads that call
   CUDA but are not Host units (their process has no GPU streams, or another
   thread drives its GPUs) are listed with their time in CUDA calls and the
-  reason, in the standard output and in a note below the Host table of the
-  Heterogeneous Model view. Before, only the number of processes without
+  reason, in the standard output (not in the report, as agreed with the POP
+  assessment team on 2026-11-30: the report shows only the Host units).
+  Before, only the number of processes without
   GPU streams was printed, while those threads appeared in the Useful
   Duration timeline. Threads with less than 1 % of the runtime each in CUDA calls
   are counted in one sentence (FOA ring: 8 threads listed instead of 88).
+- GPU assessment indicators in the Heterogeneous Model (from the POP
+  assessment of vLLM inference with nsys2prv traces). **Device work**: kernel
+  time, Device Computation Scalability (unscaled), and the scalability of the
+  Tensor Core activity and of the DRAM data read and written, from the integrals
+  of the GPU hardware counters, scaled by the workload ratio as the Device
+  Computation Scalability. **Host time split** (nsys2prv): time of the Host
+  units outside CUDA calls and in kernel launch, synchronization, CUDA
+  memory, CUDA graph management, and other CUDA calls, grouped by the call names of the
+  `.pcf`, with a new Paraver configuration
+  (`nsys2prv/cuda_calls_by_name_host.cfg`). Shown under the Device and Host
+  tables of the Heterogeneous Model view as two tables (with Metric
+  Details), in the standard output, and in the new `device_work_metrics.csv`
+  and `host_cuda_calls.csv`.
 - Adjustable efficiency thresholds. `--thresholds CRITICAL,ATTENTION`
   (default 60,85) sets the thresholds of every efficiency metric: the colors
   of the efficiency tables of the report and of the static heatmaps, the
@@ -72,7 +231,7 @@
   and write calls of every API) and **File Management** (open, close, seek,
   and control calls), and **I/O Efficiency** is decomposed as
   `I/O Efficiency = Data Access Efficiency x File Management Efficiency`.
-  **I/O Critical-Path Efficiency** = I/O Efficiency x **I/O Load Balance**
+  **Global I/O Efficiency** = I/O Efficiency x **I/O Load Balance**
   estimates the I/O cost when the units wait for the slowest one after each
   kind of I/O call (the critical-path I/O time adds, for each kind of call,
   the time of the unit that spends the most time in it).
@@ -241,6 +400,62 @@
 
 ### Changes
 
+- Reviewed definitions of the Complementary Metrics (Metric Details and User
+  Guide). SM Coverage and SM Issue Efficiency state that SMs Active is
+  averaged over all the SMs and SM Issue over all the SM sub-partitions, in
+  the same samples as GR Active (checked on the vLLM Width traces: the warps
+  in flight plus the unallocated warps equal SMs Active in every sample). The
+  DRAM read and write bandwidth explain that values above 100% may come from
+  DRAM traffic outside graphics/compute engine activity (copy engines) and do
+  not imply that the peak was exceeded. Names aligned with the definitions: Device Computation
+  Scalability (unscaled), Tensor Core Activity Scalability and Ratio, SM
+  Issue Activity Scalability and Ratio, DRAM Read/Write Volume Ratio,
+  percentages *relative to Kernel Time*, Host Time Outside CUDA Calls, in
+  CUDA Memory Calls and in CUDA Graph Management Calls.
+- CUDA call breakdown of the Host units (nsys2prv): for each CUDA call, the
+  % of the Host time, the number of calls and the mean duration, in the new
+  `host_cuda_call_breakdown.csv` and, for the 15 calls with the largest
+  share, in a closed part of the Offloading Efficiency section. The
+  number of calls comes from the new cfg
+  `nsys2prv/cuda_call_count_by_name_host.cfg`, run in the same paramedir
+  call as the others. vLLM Width `rep0_full`: the counts equal the call
+  events of the traces.
+- Navigation from the Heterogeneous Model to the Complementary Metrics: the
+  Metric Details of Host Parallel Efficiency, Offloading Efficiency, Device
+  Load Balance, Device Orchestration Efficiency, Device Communication
+  Efficiency and Device Computation Scalability end with Complementary evidence: the sections with their
+  evidence and what to look for, with links that open each section.
+- User Guide: the current model names are used throughout (Runtime Model
+  instead of Parallel Runtime Model; Heterogeneous Model instead of Host/Device
+  Execution Domains), and the GPU example of the Metrics chapter uses the
+  tables of the Complementary Metrics view, with the same vLLM executions as
+  the report screenshots (`rep0_full`, `--workload 1,256`).
+- Report: the Metric Details badge of the Host and Device metrics reads
+  *Heterogeneous Model* (was *Execution Domain*), and that of the I/O
+  metrics *I/O* (was *Io*); the Scaling view headings read *Heterogeneous
+  Model: Host* and *Heterogeneous Model: Device*. Internal names (keys,
+  view ids, files) are unchanged.
+- Shorter Metric Details for the 31 metrics of the Complementary Metrics
+  view: the interpretation (reading, low, high, above 100%) and the next
+  steps (1-2 per metric) in `metrics/definitions.yaml` say the same in less
+  than half the text; definitions and names unchanged. References updated
+  to Device Communication Efficiency and the CUDA call breakdown.
+- For each nsys2prv trace, `cfgs-report/<trace>.cuda_calls_by_name.cfg`
+  (timeline of the Host threads with one colour per CUDA call and the table
+  of the time per call, with the event code of the trace), with a button per
+  execution in the CUDA call breakdown that copies the Paraver command.
+  The note of the breakdown warns that at full zoom the timeline is filled
+  by frequent short calls even when most of the time is outside CUDA calls
+  (zoom in, or read the table of the view).
+- nsys2prv traces: the report no longer shows the Runtime Model (Application
+  Efficiency and the Hybrid levels), in the interactive views, the
+  printable report, and the Scaling view (Global and Parallel Efficiency
+  Analysis). Its Load Balance and Global Efficiency, computed over the
+  Host units and the devices together, conflicted with the Heterogeneous
+  Model, which is now the model of these reports. The values
+  are still written to `modelfactors.csv` (with a note in the standard
+  output) and to the static `efficiency_matplot` table. Extrae traces are
+  not affected.
 - GPU configurations are labelled as processes × GPUs per process
   (`4 × 1 GPU`) also in the standard output, the CSV files (column names of
   `talp_metrics.csv`, `device_hwc_metrics.csv`...), and the static plots, as
@@ -317,7 +532,7 @@
   the MPI-IO and POSIX/ANSI C contributions, the API-specific load balances
   by the per-operation load balances). In
   `other_metrics.csv`, the four rows are replaced by Data Access and File
-  Management Efficiency, I/O Load Balance, and I/O Critical-Path
+  Management Efficiency, I/O Load Balance, and Global I/O
   Efficiency. The
   other metrics do not change; in the standard output, the first column of
   the general-indicators table is narrower because its longest label was
@@ -344,6 +559,15 @@
 
 ### Improvements
 
+- Larger efficiency values in the interactive report, so that the number
+  fills the colored badge (asked by the POP assessment team, who use captures
+  of the report in their assessments). The values now have the size of the
+  metric names (15-18 px, depending on the window width;
+  `--metric-font-size`) in the efficiency tables, the Heterogeneous Model
+  view and the GPU counter indicators; before, the values were 14-17 px,
+  and 12 px in the Heterogeneous Model view. Badges with very long values
+  (such as `17485.41%`) grow slightly. The printable report does not
+  change.
 - Label the columns of the static plots (efficiency tables, Speedup and
   Efficiency) with the trace identifier of the interactive report (`[T1]`,
   `[T2]`, ...), so that each trace can be referenced in papers and slides,
@@ -374,6 +598,73 @@
 
 ### Fixes
 
+- **Print comparison** (comparison of programming models): the tables were cut
+  at the right margin in the PDF, so the last traces were missing. The
+  comparison is now printed in landscape pages, the tables fit the page width,
+  and with more than eight traces the metric tables are printed in parts.
+- GPU traces: the Application level now takes the Host units and the
+  physical devices as units, with the streams of a device flattened, for
+  every trace source (Extrae MPI+GPU, Extrae GPU without MPI, nsys2prv) and
+  every option (`-m simple`/`hybrid`, `-pop-model classic`/`talp`). Only
+  Extrae MPI+GPU with the default options did it before: each GPU stream
+  was counted as a unit otherwise, so a GPU with several streams lowered
+  the Load Balance (vLLM, 1 host thread and 1 GPU with 4 streams: 32.97 %
+  instead of 82.43 %). The *Useful duration (total, average, maximum)* rows
+  of `rawdata.csv` now hold these values for GPU traces. Without the Host or
+  Device measures, Load Balance, Communication, Parallel and Global
+  Efficiency and Computation Scalability are Non-Avail instead of being
+  computed per stream. The Heterogeneous Model (Host and Device) does not
+  change.
+- GPU traces with no kernel time recorded on the devices (OpenACC traced
+  with an Extrae without the offload support): the Application-level and
+  Device factors are Non-Avail, with a warning, instead of a Load Balance of
+  50 % (the GPU counted as an idle unit) and a Device Parallel Efficiency of
+  0 %.
+- `-m simple` and `-pop-model classic` stopped with an error on nsys2prv
+  traces when drawing the efficiency plots (Non-Avail scalability factors);
+  the plots now draw the values that are not numbers as 0.
+- **Serialization Efficiency too low and Transfer Efficiency too high on
+  traces cut inside a computation phase.** Dimemas draws a computation burst
+  as Running only after the first event of the thread, so in a cut trace the
+  first burst of each process (up to its first MPI call) was missing from the
+  ideal useful time; Transfer Efficiency could exceed 100% (`Warning!`).
+  BasicAnalysis now inserts, in the `.dim` file, one event (value 0, a type
+  that is not in the trace) before that burst, only for the threads whose
+  time before their first event is Running in the measured trace (a trace
+  cut inside an MPI call is left as it is). The simulated execution time,
+  communications and other events do not change, and a warning names the
+  threads, the longest burst and the event type. TLAB, 4 MPI processes, cut
+  inside one iteration: Serialization 95.33% → 99.96%, Transfer `Warning!` →
+  97.62%. Complete Extrae traces are not changed. See the User Guide,
+  chapter 9, "Cut Traces and the Ideal Simulation".
+- **DRAM Read and Write Bandwidth of nsys2prv traces were too low**, the
+  more so with short kernels. They were computed as
+  `∫(DRAM × GR Active) / ∫GR Active`, but each 100 µs sample already reports
+  the bandwidth diluted by the idle part of the sample, so the samples where
+  the GPU is busy only part of the time were discounted twice. They are now
+  `∫DRAM / ∫GR Active`, as Tensor Core Activity and the SM metrics: the
+  bandwidth while the GPU is active, whatever the kernel granularity, and
+  multiplied by GPU Active it gives the average over the whole execution.
+  In the vLLM Width bs=1 trace (chop1) DRAM Read goes from 54.12% to 66.33%
+  and DRAM Write from 1.55% to 2.90%. The GR-weighted DRAM cfgs are removed
+  (two paramedir analyzers fewer). Results saved by earlier versions without
+  the DRAM integrals (`hwc_dram_*_unweighted_int`) give the DRAM metrics as
+  Non-Avail. New limitation documented: copies by the copy engines outside
+  kernels raise the DRAM averages. The vLLM example of the User Guide
+  (chapter 6) and its figures are updated, and the report, the standard
+  output and the limitations now say that the counter values are averages
+  while the GPU is active.
+- **GPU hardware counters of nsys2prv traces with other metric sets were not
+  found**, and the GPU Hardware Counters view was empty. The lookup only knew
+  the counter names with their unit (`GR Active [Throughput %]`,
+  `GPC Clock Frequency [MHz]`) and `SMs Active`; other metric sets write
+  `GR Active`, `GPC Clock Frequency` and `SM Active`, with other codes (for
+  example the FOA ring traces: GR Active 9411, DRAM Read 9419). Each counter
+  is now found by its name with or without a unit in brackets; the whole name
+  must match, so similar counters (`SYS Clock Frequency`) are not taken.
+- The warning shown when the GPU hardware counters cannot be computed now
+  gives the reason: counters missing from the `.pcf`, or a trace whose `.pcf`
+  and `.row` declare the counters but that has no sample of them.
 - **Running BasicAnalysis from its own folder crashed at the end** with
   `shutil.SameFileError` while copying `cfgs-report/useful_duration.cfg`, and
   no report was written; the outputs were also mixed with the code.

@@ -101,4 +101,5 @@ modelfactors.py --help
 ```
 
 For detailed information about BasicAnalysis options, workflows, metrics, and
-generated output, see the BasicAnalysis User Guide in the `doc/` directory.
+generated output, see the BasicAnalysis User Guide,
+`doc/BasicAnalysisDocumentation.pdf`.

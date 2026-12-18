@@ -37,21 +37,27 @@ performance trends.
 Metric values in the report are interactive. Selecting a metric opens its
 definition, interpretation, and recommended next diagnostic steps.
 
-Efficiency tables can be exported from the report as PNG images. The report
-also provides export options for multiple tables and can be printed or saved as
-a PDF using the browser.
+Efficiency tables can be exported from the report as PNG images, and every
+table of the report can be saved as CSV, one table or all of them in a ZIP
+archive. The efficiency tables, the scaling plots and the plots that explain
+the factors with losses can be saved as assessment slides on the POP template
+(PowerPoint), and the report can be printed or saved
+as a PDF using the browser.
 
 The **Validate in Paraver** section of the Execution Overview copies, for
 each trace, the command that opens it in Paraver with the Useful Duration
 timeline (the duration of each useful computation burst). The cfgs are
 written to the ``cfgs-report/`` folder of the output directory:
 ``useful_duration.cfg`` for Extrae traces (based on the *Running* state),
-and ``<trace>.useful_duration.cfg`` for each *nsys2prv* trace. *nsys2prv*
+and ``<trace>.useful_duration.cfg`` for each *nsys2prv* trace, which also
+gets ``<trace>.cuda_calls_by_name.cfg`` (the view of the CUDA call breakdown
+of the Complementary Metrics, with the CUDA call event code of the trace).
+*nsys2prv*
 traces have no states, so their timeline is built from events: the CUDA
 kernels on the GPU streams, and the intervals outside CUDA calls on the host
 threads that call CUDA, with the event codes found in the ``.pcf`` of the
 trace. Its useful time is the useful time of BasicAnalysis (the Host useful
-time and the kernel time of the Host/Device model), and, as for Extrae
+time and the kernel time of the Heterogeneous Model), and, as for Extrae
 traces, the bursts are painted with a gradient where zero is not painted
 (*Not Null Gradient Color*). The interval before the first CUDA event of a
 thread has no duration in Paraver, so it is not painted, although it is
@@ -61,7 +67,7 @@ MPI calls (``cfgs-report/useful_duration_nsys2prv_mpi.cfg``, generated with
 region from the end of ``MPI_Init`` to the start of ``MPI_Finalize`` by
 default, so the useful time of the timeline also includes ``MPI_Init``
 time outside MPI calls. The host threads that call CUDA but are not Host units (see
-:ref:`nsys2prv-execution-units` and the *Host threads not analyzed* note)
+:ref:`gpu-assessment-indicators`; they are listed in the standard output)
 are also shown. The cfg is generated with
 ``cfgs/nsys2prv/generate_useful_duration_cfg.py``, which can also write a
 0/1 version with an analyzer to check it with paramedir.
@@ -139,11 +145,44 @@ The main files include:
 
 Additional model-specific CSV files may also be generated. For example,
 OpenMP analyses can generate ``omp_talp_metrics.csv``, while MPI+GPU analyses
-using the Host/Device execution-domain model can generate
+using the Heterogeneous Model can generate
 ``talp_metrics.csv``. For *nsys2prv* traces with GPU metrics, BasicAnalysis
 also writes ``device_hwc_metrics.csv`` with the GPU hardware counter metrics
 (percentages, and the GPC clock in MHz) and adds the integrals of the
-counters to ``rawdata.csv``.
+counters to ``rawdata.csv``, and ``device_kernel_time_metrics.csv`` with the
+averages of the counters during the kernels (Percentages over Kernel Time, in
+%), the estimates during compute kernels only and the share of the compute
+kernel time they are based on (the integrals of these samples are in
+``rawdata.csv``), and ``sm_utilization_by_kernel_type.csv`` with the SM
+Utilization of the counter samples with computation kernels, with
+communication kernels and with both. GPU traces also give
+``device_work_metrics.csv`` (Scaling Work: kernel time and the work of the
+counters in seconds, and the work scalabilities in %),
+``device_offload_breakdown.csv`` (the Host time outside MPI, the base of the
+Offloading Efficiency, in %: the useful computation and each cause of the
+loss), ``host_cuda_calls.csv`` (Host time split in %), with the
+time of each group of CUDA calls in ``rawdata.csv``, and
+``host_cuda_call_breakdown.csv`` (CUDA call breakdown: per call and trace,
+the % of the Host time, the number of calls and the mean duration in µs),
+and ``device_communication_breakdown.csv`` (Device communication breakdown:
+per NCCL kernel, memory operation or ``--comm-kernels`` kernel and trace,
+the % of the GPU time, the operations per GPU and the mean duration in µs)
+(see :ref:`gpu-assessment-indicators`). GPU traces (Extrae and *nsys2prv*)
+also give ``gpu_usage_metrics.csv``: GPU Busy and the Device communication
+outside compute kernels, in seconds and in % of the GPU time, of the GPU
+busy time and of the compute kernel time, the idle time of the GPUs by what
+the Host does meanwhile, the kernel launches and durations, the kernel time
+by duration, the streams per process and the memory copies in each direction
+(number, volume, mean size and share below 2 KB); for Extrae traces also the
+GPU activity during Host MPI. GPU traces also give ``kernel_launch_config.csv``
+(per kernel and trace: % of the kernel time, launches, mean, minimum and
+maximum duration, and for Extrae traces the grid and block sizes),
+``kernel_scaling.csv`` (per kernel, compared with the reference),
+``gpu_distribution.csv`` (per GPU and trace: processes, kernel-active time,
+launches, mean kernel duration, communication outside compute kernels, and
+idle time by what the Host does meanwhile) and ``gpu_imbalance_kernels.csv``
+(per kernel and trace: the kernel time on the busiest GPU compared with the
+mean of the GPUs).
 
 When the analyzed traces use different programming models, BasicAnalysis
 also writes:
@@ -175,8 +214,8 @@ performance model, the output includes files such as:
    efficiency_table-matplot.png
    efficiency_table-matplot.pdf
 
-or the corresponding global, hybrid, runtime-specific, or Host/Device
-variants. For the Heterogeneous Model, ``efficiency_table_talp_matplot``
+or the corresponding global, hybrid, runtime-specific, or Heterogeneous
+Model variants. For the Heterogeneous Model, ``efficiency_table_talp_matplot``
 shows the Host and Device metrics together, and
 ``efficiency_table_talp_host_matplot`` and
 ``efficiency_table_talp_device_matplot`` show each execution domain on its
@@ -218,7 +257,7 @@ the programming model and available data, plots for:
 * Load Balance and Communication Efficiency;
 * Computation Scalability and its available factors;
 * runtime-specific efficiency factors; and
-* Host and Device execution-domain metrics.
+* Host and Device metrics of the Heterogeneous Model.
 
 Some multi-configuration analyses also generate Gnuplot ``.gp`` files
 containing plotting instructions and the corresponding metric data.

@@ -86,6 +86,13 @@ NON_MPI_LEVEL_GROUPS = (
     'host_factors',
     'omp_talp_factors',
     'device_hwc_factors',
+    'device_work_factors',
+    'work_ratio_factors',
+    'kernel_pct_factors',
+    'sm_groups_factors',
+    'host_calls_factors',
+    'host_offload_factors',
+    'gpu_usage_factors',
 )
 
 PURE_MPI_MODES = ('Detailed+MPI', 'Burst+MPI')

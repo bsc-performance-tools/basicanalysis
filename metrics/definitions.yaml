@@ -24,6 +24,12 @@ sources:
   basicanalysis_gpu_hwc:
     title: BasicAnalysis Device Hardware Counter Metrics (nsys2prv GPU metrics)
     kind: internal
+  basicanalysis_gpu_assessment:
+    title: BasicAnalysis GPU Assessment Metrics (Device work and Host time split)
+    kind: internal
+  pop_gpu_assessments:
+    title: POP assessments of GPU applications (work ratios reported as scaled counts)
+    kind: external
 metrics:
   global_eff:
     name: Global Efficiency
@@ -1386,8 +1392,8 @@ metrics:
       - basicanalysis_general_metrics
   
   io_cp_eff:
-    name: I/O Critical-Path Efficiency
-    short_name: I/O CP Eff
+    name: Global I/O Efficiency
+    short_name: Global I/O Eff
     family: io
     analysis_level: io
     metric_type: efficiency
@@ -1400,11 +1406,11 @@ metrics:
 
     formula:
       text: >
-        IO_CP_Eff = U_avg / (U_avg + IO_cp) = IO_Eff x IO_LB,
+        Global_IO_Eff = U_avg / (U_avg + IO_cp) = IO_Eff x IO_LB,
         IO_cp = sum over the kinds of call of max over units
 
       latex: >
-        IO\_CP\_Eff = \frac{U_{avg}}{U_{avg} + IO_{cp}}
+        Global\_IO\_Eff = \frac{U_{avg}}{U_{avg} + IO_{cp}}
         = IO\_Eff \times IO\_LB,
         \quad IO_{cp} = \sum_{op} \max_i IO_{op,i}
 
@@ -1667,7 +1673,7 @@ metrics:
 
     sources:
       - basicanalysis_io_metrics
-
+  
   dev_hwc_sm_utilization:
     name: SM Utilization
     short_name: SM Util
@@ -1852,7 +1858,6 @@ metrics:
     sources:
       - basicanalysis_gpu_hwc
 
-
   dev_hwc_achieved_occupancy:
     name: Achieved Occupancy (run average)
     short_name: Achieved Occ.
@@ -1950,44 +1955,40 @@ metrics:
     analysis_level: hardware_counters
     metric_type: performance_indicator
     definition: >
-      Average DRAM read bandwidth during GPU-active periods, expressed as
-      a percentage of the hardware-specific peak sustained rate reported
-      by the sampled NVIDIA GPU metric.
+      DRAM read bandwidth expressed as a percentage of the
+      hardware-specific peak sustained rate and normalized
+      by total GPU graphics/compute engine activity.
     formula:
-      text: DRAM_Read = integral(DRAM_Read_BW × GR_Active) / integral(GR_Active)
-      latex: DRAM\_Read = \frac{\int DRAM^{Read} \cdot GR^{Active}\,dt}{\int GR^{Active}\,dt}
+      text: DRAM_Read = integral(DRAM_Read_BW) / integral(GR_Active)
+      latex: DRAM\_Read = \frac{\int DRAM^{Read}\,dt}{\int GR^{Active}\,dt}
       variables:
-        DRAM_Read_BW: >
-          DRAM read throughput reported by NVIDIA as a percentage of the
-          hardware-specific peak sustained rate.
-        GR_Active: >
-          Percentage of cycles in which the GPU Graphics/Compute Engine
-          is active.
+        DRAM_Read_BW: >-
+          DRAM read throughput reported by NVIDIA as a percentage of the hardware-specific
+          peak sustained rate.
+        GR_Active: >-
+          Percentage of cycles during which the GPU graphics/compute engine is active.
     interpretation:
-      reading: >
-        Workload dependent. High DRAM read bandwidth indicates intensive
-        use of the device memory system, but does not by itself indicate
-        a performance limitation. Interpret it together with SM Issue
-        Efficiency and the expected memory behavior of the workload.
-      low: >
-        DRAM reads use a relatively small fraction of the hardware-specific
-        peak sustained rate during GPU-active periods.
-      high: >
-        DRAM reads use a relatively large fraction of the hardware-specific
-        peak sustained rate during GPU-active periods.
+      reading: >-
+        Workload dependent. High values suggest intensive memory use, not necessarily
+        bandwidth limitation; low values do not exclude latency. Includes traffic
+        outside GPU activity, including copy engines. Interpret with DRAM Write
+        Bandwidth and SM Issue Efficiency.
+      low: >-
+        Low DRAM read bandwidth relative to GPU activity.
+      high: >-
+        High DRAM read bandwidth relative to GPU activity.
+      above_100: >-
+        Traffic outside GPU graphics/compute engine activity, including independent
+        copy engines, may produce values above 100%. This does not imply that peak
+        sustained DRAM read bandwidth was exceeded.
     next_steps:
-      - >
-        Compare DRAM Read Bandwidth with SM Issue Efficiency. High DRAM
-        bandwidth together with low SM Issue Efficiency may indicate that
-        memory bandwidth is limiting instruction progress.
-      - >
-        Profile the dominant kernels with Nsight Compute to determine
-        whether they are memory-bandwidth limited and to inspect memory
-        hierarchy behavior.
-      - >
-        If memory bandwidth is confirmed as a limitation, investigate data
-        reuse, memory access patterns, and opportunities to reduce DRAM
-        traffic.
+      - Compare DRAM Read/Write Bandwidth and SM Issue Efficiency for memory-related
+        limitations.
+      - Inspect DRAM Read Bandwidth alongside kernel and transfer events.
+      - Profile dominant kernels with Nsight Compute for bandwidth, latency and
+        memory hierarchy behavior.
+      - If bandwidth limited, inspect data reuse, access patterns, caches and opportunities
+        to reduce traffic.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -1998,49 +1999,40 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: performance_indicator
-    definition: >
+    definition: >-
       Average DRAM write bandwidth during GPU-active periods, expressed as
-      a percentage of the hardware-specific peak sustained rate reported
-      by the sampled NVIDIA GPU metric.
+      a percentage of the hardware-specific peak sustained rate.
     formula:
-      text: DRAM_Write = integral(DRAM_Write_BW × GR_Active) / integral(GR_Active)
-      latex: DRAM\_Write = \frac{\int DRAM^{Write} \cdot GR^{Active}\,dt}{\int GR^{Active}\,dt}
+      text: DRAM_Write = integral(DRAM_Write_BW) / integral(GR_Active)
+      latex: DRAM\_Write = \frac{\int DRAM^{Write}\,dt}{\int GR^{Active}\,dt}
       variables:
-        DRAM_Write_BW: >
-          DRAM write throughput reported by NVIDIA as a percentage of the
-          hardware-specific peak sustained rate.
-        GR_Active: >
-          Percentage of cycles in which the GPU Graphics/Compute Engine
-          is active.
+        DRAM_Write_BW: >-
+          DRAM write throughput reported by NVIDIA as a percentage of the hardware-specific
+          peak sustained rate.
+        GR_Active: >-
+          Percentage of cycles during which the GPU graphics/compute engine is active.
     interpretation:
-      reading: >
-        Workload dependent. High DRAM write bandwidth indicates intensive
-        use of the device memory system for writes, but does not by itself
-        indicate a performance limitation. Interpret it together with DRAM
-        Read Bandwidth, SM Issue Efficiency, and the expected memory behavior
-        of the workload.
-      low: >
-        DRAM writes use a relatively small fraction of the hardware-specific
-        peak sustained rate during GPU-active periods.
-      high: >
-        DRAM writes use a relatively large fraction of the hardware-specific
-        peak sustained rate during GPU-active periods.
+      reading: >-
+        Workload dependent. High values suggest intensive memory use, not necessarily
+        bandwidth limitation; low values do not exclude latency. Includes traffic
+        outside GPU activity, including copy engines. Interpret with DRAM Read Bandwidth
+        and SM Issue Efficiency.
+      low: >-
+        Low DRAM write bandwidth relative to GPU activity.
+      high: >-
+        High DRAM write bandwidth relative to GPU activity.
+      above_100: >-
+        Traffic outside GPU graphics/compute engine activity, including independent
+        copy engines, may produce values above 100%. This does not imply that peak
+        sustained DRAM write bandwidth was exceeded.
     next_steps:
-      - >
-        Compare DRAM Write Bandwidth with DRAM Read Bandwidth to characterize
-        the read/write behavior of the workload.
-      - >
-        Compare DRAM bandwidth with SM Issue Efficiency. High DRAM bandwidth
-        together with low SM Issue Efficiency may indicate that memory
-        bandwidth is limiting instruction progress.
-      - >
-        Profile the dominant kernels with Nsight Compute to determine
-        whether they are memory-bandwidth limited and to inspect memory
-        hierarchy behavior.
-      - >
-        If memory bandwidth is confirmed as a limitation, investigate data
-        reuse, memory access patterns, and opportunities to reduce DRAM
-        traffic.
+      - Compare DRAM Read/Write Bandwidth and SM Issue Efficiency for memory-related
+        limitations.
+      - Inspect DRAM Write Bandwidth alongside kernel and transfer events.
+      - Profile dominant kernels with Nsight Compute for bandwidth, latency and
+        memory hierarchy behavior.
+      - If bandwidth limited, inspect intermediate data storage, access patterns,
+        caches and opportunities to reduce traffic.
     children: []
     sources:
       - basicanalysis_gpu_hwc
@@ -2051,42 +2043,3451 @@ metrics:
     family: gpu_hwc
     analysis_level: hardware_counters
     metric_type: performance_indicator
-    definition: >
-      Average GPC (Graphics Processing Cluster) clock frequency during
-      GPU-active periods.
+    definition: >-
+      Average GPC (Graphics Processing Cluster) clock frequency weighted by GPU
+      graphics/compute engine activity.
     formula:
       text: Clock = integral(GPC_Clock × GR_Active) / integral(GR_Active)
       latex: Clock = \frac{\int f_{GPC} \cdot GR^{Active}\,dt}{\int GR^{Active}\,dt}
       variables:
-        GPC_Clock: >
-          GPC (Graphics Processing Cluster) clock frequency, recorded in
-          Hz by nsys2prv.
-        GR_Active: >
-          Percentage of cycles in which the GPU Graphics/Compute Engine
-          is active.
+        GPC_Clock: >-
+          GPC (Graphics Processing Cluster) clock frequency, recorded in Hz by nsys2prv.
+        GR_Active: >-
+          Percentage of cycles during which the GPU graphics/compute engine is active.
     interpretation:
-      reading: >
-        Workload- and system-dependent. The absolute clock frequency is
-        not a performance quality measure and should not be interpreted
-        as good or bad on its own. It is most useful when comparing
-        executions on the same GPU model and under comparable system
-        conditions.
-      low: >
-        A relatively low GPC clock frequency is observed during
-        GPU-active periods.
-      high: >
-        A relatively high GPC clock frequency is observed during
-        GPU-active periods.
+      reading: >-
+        Workload and system dependent; higher frequency does not guarantee better
+        performance. Compare the same GPU model under comparable conditions.
+      low: >-
+        Low activity-weighted GPC frequency.
+      high: >-
+        High activity-weighted GPC frequency.
     next_steps:
-      - >
-        Compare GPC Clock across executions on the same GPU model and
-        under comparable system conditions; an unexpectedly lower clock
-        may help explain a performance difference.
-      - >
-        If an unexpectedly low clock is observed, inspect GPU clock,
-        power, temperature, and throttling information (e.g. with
-        nvidia-smi) to determine whether power, thermal, or clock limits
-        are involved.
+      - Compare frequencies on the same GPU model under comparable conditions.
+      - Inspect clock frequency alongside GPU activity and kernel events.
+      - For unexpectedly low frequency, check power, temperature and clock event
+        reasons (e.g. nvidia-smi).
     children: []
     sources:
       - basicanalysis_gpu_hwc
+
+  dev_transfer_time:
+    name: Communication Time Outside Compute Kernels
+    short_name: Communication outside kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Time the devices spend in Device communication while no compute kernel runs, added over the devices, in seconds.
+    formula:
+      text: Communication outside compute kernels D = B - G
+      latex: D = B - G
+      variables:
+        B: >-
+          Per device, the time with at least one stream running a compute kernel or a communication operation, added over the devices.
+        G: >-
+          Kernel Time: per device, the time with at least one stream running a compute kernel, added over the devices.
+    interpretation:
+      reading: >-
+        Device communication is the memory transfers (Extrae traces) and, in nsys2prv traces, also memset, the NCCL kernels and the kernels given with --comm-kernels. Communication that overlaps compute kernels is not counted. It is the time that lowers the Device Communication Efficiency.
+      low: >-
+        Transfers are short or overlap kernels.
+      high: >-
+        Transfers take device time on their own; they may delay kernels.
+    next_steps:
+      - Inspect the memory calls of the call breakdown.
+      - Consider fewer, larger or asynchronous transfers overlapped with kernels.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_gpu_busy:
+    name: GPU Busy
+    short_name: GPU busy
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Fraction of the execution in which the devices run compute kernels or communication operations.
+    formula:
+      text: GPU Busy = B / (N x T)
+      latex: \mathrm{GPU~Busy} = \frac{B}{N \cdot T}
+      variables:
+        B: >-
+          Per device, the time with at least one stream running a compute kernel or a communication operation, added over the devices.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        From the states of the GPU streams. Without communication outside compute kernels it equals the kernel time over N x T.
+      low: >-
+        The devices are idle most of the execution; inspect the Host time.
+      high: >-
+        The devices are busy most of the execution.
+    next_steps:
+      - Compare with Device Orchestration Efficiency.
+      - Inspect where the Host time goes while the devices are idle.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_launches:
+    name: Kernel Launches
+    short_name: Launches
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Number of kernel executions on all the GPU streams.
+    formula:
+      text: Launches = sum over streams and kernels of the executions
+      latex: L = \sum_{s,k} L_{s,k}
+      variables:
+        L_s,k: >-
+          Executions of kernel k on stream s.
+    interpretation:
+      reading: >-
+        Context for the mean kernel duration: many launches of short kernels add launch overhead.
+      low: >-
+        Few kernel executions.
+      high: >-
+        Many kernel executions; check their duration.
+    next_steps:
+      - Inspect the Kernel Launch Configuration.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_mean:
+    name: Mean Kernel Duration
+    short_name: Mean kernel
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean duration of a kernel execution, in microseconds.
+    formula:
+      text: Mean kernel duration = sum over streams of the kernel time / Launches
+      latex: \bar{t}_k = \frac{\sum_s G_s}{L}
+      variables:
+        G_s: >-
+          Time of stream s running kernels.
+        L: >-
+          Kernel Launches.
+    interpretation:
+      reading: >-
+        Kernels of a few microseconds are close to the launch cost; their Host launch time can exceed their device time.
+      low: >-
+        Short kernels; launch overhead may dominate.
+      high: >-
+        Long kernels; launch overhead is small.
+    next_steps:
+      - Inspect the launch calls of the call breakdown.
+      - Consider kernel fusion or CUDA graphs for many short kernels.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_concurrency:
+    name: Kernel Concurrency
+    short_name: Concurrency
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean number of streams running kernels at the same time, while some kernel runs.
+    formula:
+      text: Concurrency = sum over streams of the kernel time / G
+      latex: C = \frac{\sum_s G_s}{G}
+      variables:
+        G_s: >-
+          Time of stream s running kernels.
+        G: >-
+          Kernel Time: per device, the time with at least one stream running a kernel, added over the devices.
+    interpretation:
+      reading: >-
+        Above 1, kernels of several streams (or processes sharing a device) overlap.
+      low: >-
+        Kernels run one after the other.
+      high: >-
+        Kernels of several streams overlap on the devices.
+    next_steps:
+      - Check the streams per device in the trace.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_streams_per_process:
+    name: Streams with Kernels per Process
+    short_name: Streams per process
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean number of GPU streams with kernel executions in each process that launches kernels.
+    formula:
+      text: Streams per process = streams with kernel time / processes with such streams
+    interpretation:
+      reading: >-
+        Several streams allow kernels of a process to overlap, but do not make them overlap: read it with the Kernel-Active Time with Two or More Streams Busy.
+      low: >-
+        One stream per process: the kernels of a process run one after the other.
+      high: >-
+        Several streams per process.
+    next_steps:
+      - If there are several streams but little overlap, check in Paraver whether the kernels of different streams depend on each other or are synchronized.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_stream_overlap:
+    name: Kernel-Active Time with Two or More Streams Busy
+    short_name: Stream overlap
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the time in which a process runs kernels that has kernels on two or more of its streams at the same time, added over the processes.
+    formula:
+      text: Stream overlap = time with two or more streams of a process running kernels / time with at least one, both added over the processes
+    interpretation:
+      reading: >-
+        Measured within each process. The Kernel Concurrency is measured per GPU, so it also counts processes that share a GPU; a high Kernel Concurrency with a low stream overlap means the overlap comes from processes sharing the GPU.
+      low: >-
+        The kernels of each process run one after the other, even with several streams; this is not necessarily a problem.
+      high: >-
+        The kernels of different streams of a process overlap.
+    next_steps:
+      - Read it with the Streams with Kernels per Process and the Most Streams Running Kernels at Once.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_stream_max_concurrent:
+    name: Most Streams Running Kernels at Once
+    short_name: Max streams at once
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Largest number of streams of one process running kernels at the same time in the execution.
+    formula:
+      text: Max streams at once = maximum over the processes and the time of the number of streams running kernels
+    interpretation:
+      reading: >-
+        The highest overlap reached; it can happen for a very short time, so read it with the Kernel-Active Time with Two or More Streams Busy.
+      low: >-
+        1: the kernels of a process never overlap.
+      high: >-
+        Several streams of a process run kernels at the same time at some point.
+    next_steps:
+      - Read it with the stream overlap.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_time_lt10us:
+    name: Kernel Time in Kernels Below 10 us
+    short_name: Kernels below 10 us
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the kernel time spent in kernel executions below 10 microseconds.
+    formula:
+      text: Share = time of the kernel executions below 10 microseconds / time of all the kernel executions (both added over the streams)
+    interpretation:
+      reading: >-
+        Kernels of a few microseconds: their launch cost is comparable to their duration. The four ranges add up to 100%; comparing executions shows whether the kernels become finer when the work per GPU decreases.
+      low: >-
+        Little kernel time in this range.
+      high: >-
+        Most of the kernel time is in this range.
+    next_steps:
+      - Read it with the Kernel Launches, the Mean Kernel Duration and the Host Time in Kernel Launch Calls.
+      - Look for the short kernels in the Kernel Launch Configuration (Min-Max column).
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_time_10_100us:
+    name: Kernel Time in Kernels of 10-100 us
+    short_name: Kernels 10-100 us
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the kernel time spent in kernel executions between 10 and 100 microseconds.
+    formula:
+      text: Share = time of the kernel executions between 10 and 100 microseconds / time of all the kernel executions (both added over the streams)
+    interpretation:
+      reading: >-
+        Short kernels: launch overhead can still matter when they are many. The four ranges add up to 100%; comparing executions shows whether the kernels become finer when the work per GPU decreases.
+      low: >-
+        Little kernel time in this range.
+      high: >-
+        Most of the kernel time is in this range.
+    next_steps:
+      - Read it with the Kernel Launches, the Mean Kernel Duration and the Host Time in Kernel Launch Calls.
+      - Look for the short kernels in the Kernel Launch Configuration (Min-Max column).
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_time_100us_1ms:
+    name: Kernel Time in Kernels of 100 us-1 ms
+    short_name: Kernels 100 us-1 ms
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the kernel time spent in kernel executions between 100 microseconds and 1 millisecond.
+    formula:
+      text: Share = time of the kernel executions between 100 microseconds and 1 millisecond / time of all the kernel executions (both added over the streams)
+    interpretation:
+      reading: >-
+        Medium kernels: launch overhead is usually small. The four ranges add up to 100%; comparing executions shows whether the kernels become finer when the work per GPU decreases.
+      low: >-
+        Little kernel time in this range.
+      high: >-
+        Most of the kernel time is in this range.
+    next_steps:
+      - Read it with the Kernel Launches, the Mean Kernel Duration and the Host Time in Kernel Launch Calls.
+      - Look for the short kernels in the Kernel Launch Configuration (Min-Max column).
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_time_ge1ms:
+    name: Kernel Time in Kernels of 1 ms or More
+    short_name: Kernels 1 ms or more
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the kernel time spent in kernel executions of 1 millisecond or more.
+    formula:
+      text: Share = time of the kernel executions of 1 millisecond or more / time of all the kernel executions (both added over the streams)
+    interpretation:
+      reading: >-
+        Long kernels: launch overhead is negligible. The four ranges add up to 100%; comparing executions shows whether the kernels become finer when the work per GPU decreases.
+      low: >-
+        Little kernel time in this range.
+      high: >-
+        Most of the kernel time is in this range.
+    next_steps:
+      - Read it with the Kernel Launches, the Mean Kernel Duration and the Host Time in Kernel Launch Calls.
+      - Look for the short kernels in the Kernel Launch Configuration (Min-Max column).
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_transfer_busy_pct:
+    name: Communication Outside Compute Kernels (% of GPU Busy)
+    short_name: Communication in busy time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU busy time (compute kernels or communication) in which the GPUs only communicate.
+    formula:
+      text: Communication in busy time = D / B = D / (G + D)
+      latex: \frac{D}{B} = \frac{D}{G + D}
+      variables:
+        D: >-
+          Communication Time Outside Compute Kernels.
+        B: >-
+          Per device, the time with at least one stream running a compute kernel or a communication operation, added over the devices.
+        G: >-
+          Kernel Time (compute kernels).
+    interpretation:
+      reading: >-
+        The same communication time weighs more when the GPUs are busy for a short part of the execution: 5 ms of communication in 100 ms are 5% of the GPU time but 20% of a 25 ms busy time. Read it with the share of the GPU time and of the compute kernel time.
+      low: >-
+        The GPU busy time is mostly compute kernels.
+      high: >-
+        An important part of the GPU work is moving data, not computing.
+    next_steps:
+      - Look at the number and mean size of the transfers in each direction, or at the Device communication operations.
+      - Consider keeping the data on the GPU between kernels.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_compute_gpu_pct:
+    name: Compute Kernels (% of GPU Time)
+    short_name: Compute in GPU time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time (devices x elapsed time) with at least one compute kernel running.
+    formula:
+      text: Compute in GPU time = G / (N x T)
+      latex: \frac{G}{N \cdot T}
+      variables:
+        G: >-
+          Useful computation time of the devices, added over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The part of the GPU time used by the computation. It is the Device Parallel Efficiency, without the colours of the model.
+      low: >-
+        Most of the GPU time goes to communication or is idle.
+      high: >-
+        The GPUs compute during most of the execution.
+    next_steps:
+      - Compare with the communication and the idle time, which complete the GPU time.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_pct:
+    name: GPU Idle (% of GPU Time)
+    short_name: GPU idle
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which no kernel and no communication operation is recorded on the GPU streams.
+    formula:
+      text: GPU idle = (N x T - G - D) / (N x T)
+      latex: \frac{N \cdot T - G - D}{N \cdot T}
+      variables:
+        G: >-
+          Useful computation time of the devices, added over them.
+        D: >-
+          Communication Time Outside Compute Kernels.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The time the GPUs wait for work. Device Orchestration Efficiency uses the GPU with the most busy time; this is the mean over the GPUs.
+      low: >-
+        The GPUs have work during most of the execution.
+      high: >-
+        The GPUs wait for work during an important part of the execution.
+    next_steps:
+      - Look at what the Host does during the idle time, in the rows below.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_time:
+    name: GPU Idle Time per GPU, Mean (s)
+    short_name: GPU idle time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean over the GPUs of the time in which no kernel and no communication operation is recorded on the GPU streams, in seconds.
+    formula:
+      text: GPU idle time = idle time added over the GPUs / N
+      latex: \frac{\sum_d I_d}{N}
+      variables:
+        I_d: >-
+          Time of device d with no kernel and no communication operation recorded on its streams.
+        N: >-
+          Number of devices.
+    interpretation:
+      reading: >-
+        Read it with the percentage across the executions. When the percentage grows and the seconds stay constant, the GPUs do not wait longer; the computation is shorter and the time between the kernels does not scale.
+      low: >-
+        The GPUs wait for work a short time.
+      high: >-
+        The GPUs wait for work a long time.
+    next_steps:
+      - Look at which Host activity keeps its seconds constant when the number of GPUs grows.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_min:
+    name: GPU Idle, Least Idle GPU
+    short_name: Least idle GPU
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Idle time of the GPU with the least idle time, as a share of the execution time. Reported with two or more GPUs.
+    formula:
+      text: minimum idle time of the GPUs / T
+      latex: \frac{\min_d I_d}{T}
+      variables:
+        I_d: >-
+          Time of device d with no kernel and no communication operation recorded on its streams.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        It is 100% minus Device Orchestration Efficiency: even the GPU with the most work waits during this time.
+      low: >-
+        At least one GPU has work during most of the execution.
+      high: >-
+        All the GPUs wait for work during an important part of the execution.
+    next_steps:
+      - Look at what the Host does during the idle time, in the rows below.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_max:
+    name: GPU Idle, Most Idle GPU
+    short_name: Most idle GPU
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Idle time of the GPU with the most idle time, as a share of the execution time. Reported with two or more GPUs.
+    formula:
+      text: maximum idle time of the GPUs / T
+      latex: \frac{\max_d I_d}{T}
+      variables:
+        I_d: >-
+          Time of device d with no kernel and no communication operation recorded on its streams.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        Compare it with the least idle GPU. The difference is work that the other GPU has and this one does not, not a problem of orchestration.
+      low: >-
+        No GPU waits for work during an important part of the execution.
+      high: >-
+        At least one GPU waits for work during an important part of the execution.
+    next_steps:
+      - When it is far from the least idle GPU, look at Device Load Balance.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_outside:
+    name: GPU Idle, Host Outside MPI and GPU Calls
+    short_name: Host outside calls
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which the GPU is idle and the Host thread of its process is outside all MPI and CUDA/HIP calls.
+    formula:
+      text: time with the GPU idle and the Host outside all MPI and CUDA/HIP calls / (N x T)
+      latex: \frac{\sum_d I_d^{outside}}{N \cdot T}
+      variables:
+        I_d^{outside}: >-
+          Idle time of device d with the Host thread of its process outside all MPI and CUDA/HIP calls; with several processes on the device, the mean over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The Host does other work and does not feed the GPU (application or interpreter code, I/O, waiting for other threads). It says what happens at the same time, not what causes the idle time.
+      low: >-
+        The idle time is spent inside MPI or GPU calls.
+      high: >-
+        The GPU waits while the Host does other work.
+    next_steps:
+      - Find in the trace what the Host does between the kernels.
+      - Move Host work to the GPU, overlap it with the kernels or launch more work at once.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_mpi:
+    name: GPU Idle, Host in MPI Calls
+    short_name: Host in MPI
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which the GPU is idle and the Host thread of its process is in an MPI call.
+    formula:
+      text: time with the GPU idle and the Host in an MPI call / (N x T)
+      latex: \frac{\sum_d I_d^{mpi}}{N \cdot T}
+      variables:
+        I_d^{mpi}: >-
+          Idle time of device d with the Host thread of its process in an MPI call; with several processes on the device, the mean over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The Host communicates or waits for other processes while the GPU has no work. It says what happens at the same time, not what causes the idle time.
+      low: >-
+        MPI does not coincide with the idle time of the GPU.
+      high: >-
+        The GPU waits while the Host is in MPI.
+    next_steps:
+      - Look at the MPI calls with the most time in the call breakdown.
+      - Overlap the communication with kernels.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_launch:
+    name: GPU Idle, Host in Kernel Launch Calls
+    short_name: Host launching
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which the GPU is idle and the Host thread of its process is in a kernel launch call.
+    formula:
+      text: time with the GPU idle and the Host in a kernel launch call / (N x T)
+      latex: \frac{\sum_d I_d^{launch}}{N \cdot T}
+      variables:
+        I_d^{launch}: >-
+          Idle time of device d with the Host thread of its process in a kernel launch call; with several processes on the device, the mean over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The GPU finished its work before the Host launched the next kernel: the cost of the launch is visible. It says what happens at the same time, not what causes the idle time.
+      low: >-
+        The launches do not coincide with the idle time of the GPU.
+      high: >-
+        The kernels are short compared with the cost of launching them.
+    next_steps:
+      - Look at the number of launches and the mean kernel duration.
+      - Merge short kernels.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_sync:
+    name: GPU Idle, Host in Synchronization Calls
+    short_name: Host synchronizing
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which the GPU is idle and the Host thread of its process is in a synchronization call.
+    formula:
+      text: time with the GPU idle and the Host in a synchronization call / (N x T)
+      latex: \frac{\sum_d I_d^{sync}}{N \cdot T}
+      variables:
+        I_d^{sync}: >-
+          Idle time of device d with the Host thread of its process in a synchronization call; with several processes on the device, the mean over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The Host waits in a synchronization call although the GPU is already idle: the end of the wait, or a wait for another GPU or stream. It says what happens at the same time, not what causes the idle time.
+      low: >-
+        The synchronization ends as soon as the GPU work ends.
+      high: >-
+        The GPU has no work while the Host is still in synchronization calls.
+    next_steps:
+      - Look at the synchronization calls in the call breakdown.
+      - Launch more work before each synchronization.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_memory:
+    name: GPU Idle, Host in Memory Calls
+    short_name: Host in memory calls
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which the GPU is idle and the Host thread of its process is in a memory call (copies, allocation, release).
+    formula:
+      text: time with the GPU idle and the Host in a memory call (copies, allocation, release) / (N x T)
+      latex: \frac{\sum_d I_d^{memory}}{N \cdot T}
+      variables:
+        I_d^{memory}: >-
+          Idle time of device d with the Host thread of its process in a memory call (copies, allocation, release); with several processes on the device, the mean over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The Host prepares or waits for copies, or allocates memory, while nothing runs on the GPU. It says what happens at the same time, not what causes the idle time.
+      low: >-
+        The memory calls do not coincide with the idle time of the GPU.
+      high: >-
+        Memory management or copies delay the next kernels.
+    next_steps:
+      - Look at the memory calls in the call breakdown.
+      - Reuse the allocations and group the copies.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_graph:
+    name: GPU Idle, Host in Graph Management Calls
+    short_name: Host in graph calls
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which the GPU is idle and the Host thread of its process is in a CUDA graph management call.
+    formula:
+      text: time with the GPU idle and the Host in a CUDA graph management call / (N x T)
+      latex: \frac{\sum_d I_d^{graph}}{N \cdot T}
+      variables:
+        I_d^{graph}: >-
+          Idle time of device d with the Host thread of its process in a CUDA graph management call; with several processes on the device, the mean over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The Host builds or updates a CUDA graph while nothing runs on the GPU. It says what happens at the same time, not what causes the idle time.
+      low: >-
+        The graph management does not coincide with the idle time of the GPU.
+      high: >-
+        Building the graphs delays the kernels.
+    next_steps:
+      - Check whether the graphs are reused.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_idle_other:
+    name: GPU Idle, Host in Other GPU Calls
+    short_name: Host in other GPU calls
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time in which the GPU is idle and the Host thread of its process is in any other CUDA/HIP call.
+    formula:
+      text: time with the GPU idle and the Host in any other CUDA/HIP call / (N x T)
+      latex: \frac{\sum_d I_d^{other}}{N \cdot T}
+      variables:
+        I_d^{other}: >-
+          Idle time of device d with the Host thread of its process in any other CUDA/HIP call; with several processes on the device, the mean over them.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The Host is in calls that do not launch, synchronize or manage memory, for example queries or initialization. It says what happens at the same time, not what causes the idle time.
+      low: >-
+        These calls do not coincide with the idle time of the GPU.
+      high: >-
+        Queries or initialization take time while the GPU waits.
+    next_steps:
+      - Look at these calls in the call breakdown.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_transfer_gpu_pct:
+    name: Communication Outside Compute Kernels (% of GPU Time)
+    short_name: Communication in GPU time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the GPU time (devices x elapsed time) in which the GPUs only communicate.
+    formula:
+      text: Communication in GPU time = D / (N x T)
+      latex: \frac{D}{N \cdot T}
+      variables:
+        D: >-
+          Communication Time Outside Compute Kernels.
+        N: >-
+          Number of devices.
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        The weight of the communication in the whole execution. It can be small while the communication is large compared with the computation of the GPUs: read it with the share of the compute kernel time.
+      low: >-
+        The communication outside compute kernels takes little of the GPU time.
+      high: >-
+        The GPUs spend an important part of the execution communicating.
+    next_steps:
+      - Compare with the share of the compute kernel time.
+      - Look at the Device communication operations or the transfers in each direction.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_transfer_kernel_pct:
+    name: Communication Outside Compute Kernels (% of Compute Kernel Time)
+    short_name: Communication per compute
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Communication time outside compute kernels for each unit of compute kernel time, in %.
+    formula:
+      text: Communication per compute = D / G
+      latex: \frac{D}{G}
+      variables:
+        D: >-
+          Communication Time Outside Compute Kernels.
+        G: >-
+          Kernel Time (compute kernels).
+    interpretation:
+      reading: >-
+        The cost of the communication relative to the useful work of the GPUs, independent of how busy the GPUs are: with G = 10 ms and D = 5 ms it is 50%, while D is 5% of a 100 ms GPU time and 33.3% of the busy time. It can exceed 100%. Device Communication Efficiency per device is G / (G + D) of the busiest device.
+      low: >-
+        Little communication for each unit of computation.
+      high: >-
+        The GPUs communicate a large amount compared with what they compute; a small share of the elapsed time can still lower the Device Communication Efficiency.
+    next_steps:
+      - Look at the Device communication operations or the transfers in each direction.
+      - Check whether the communication grows faster than the computation across executions.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_h2d_transfers:
+    name: Host-to-Device Transfers
+    short_name: H2D transfers
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Number of Host-to-Device memory transfers of the execution, added over the GPU streams.
+    formula:
+      text: Host-to-Device transfers = number of copies from the Host to the GPU recorded in the trace
+    interpretation:
+      reading: >-
+        Compare it with the number of iterations or kernel launches: many transfers per iteration point to data moving back and forth.
+      low: >-
+        Few transfers.
+      high: >-
+        Many transfers; check their size.
+    next_steps:
+      - Read it with the Mean Host-to-Device Transfer Size.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_h2d_volume:
+    name: Host-to-Device Volume
+    short_name: H2D volume
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Data moved from the Host to the GPU, in megabytes.
+    formula:
+      text: Host-to-Device volume = sum of the sizes of the Host-to-Device transfers
+    interpretation:
+      reading: >-
+        The amount of data the execution moves in this direction.
+      low: >-
+        Little data moved.
+      high: >-
+        Much data moved; check whether it must cross the Host-GPU link.
+    next_steps:
+      - Compare the volume between executions with the Workload Ratio.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_h2d_mean_size:
+    name: Mean Host-to-Device Transfer Size
+    short_name: H2D mean size
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean size of the Host-to-Device transfers, in bytes.
+    formula:
+      text: Mean size = Host-to-Device volume / Host-to-Device transfers
+    interpretation:
+      reading: >-
+        Small transfers (a few KB or less) are dominated by their fixed cost and use the link poorly.
+      low: >-
+        Many small transfers: consider grouping them.
+      high: >-
+        Large transfers.
+    next_steps:
+      - Group small transfers or keep the data on the GPU.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2h_transfers:
+    name: Device-to-Host Transfers
+    short_name: D2H transfers
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Number of Device-to-Host memory transfers of the execution, added over the GPU streams.
+    formula:
+      text: Device-to-Host transfers = number of copies from the GPU to the Host recorded in the trace
+    interpretation:
+      reading: >-
+        Compare it with the number of iterations or kernel launches: many transfers per iteration point to data moving back and forth.
+      low: >-
+        Few transfers.
+      high: >-
+        Many transfers; check their size.
+    next_steps:
+      - Read it with the Mean Device-to-Host Transfer Size.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2h_volume:
+    name: Device-to-Host Volume
+    short_name: D2H volume
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Data moved from the GPU to the Host, in megabytes.
+    formula:
+      text: Device-to-Host volume = sum of the sizes of the Device-to-Host transfers
+    interpretation:
+      reading: >-
+        The amount of data the execution moves in this direction.
+      low: >-
+        Little data moved.
+      high: >-
+        Much data moved; check whether it must cross the Host-GPU link.
+    next_steps:
+      - Compare the volume between executions with the Workload Ratio.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2h_mean_size:
+    name: Mean Device-to-Host Transfer Size
+    short_name: D2H mean size
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean size of the Device-to-Host transfers, in bytes.
+    formula:
+      text: Mean size = Device-to-Host volume / Device-to-Host transfers
+    interpretation:
+      reading: >-
+        Small transfers (a few KB or less) are dominated by their fixed cost and use the link poorly.
+      low: >-
+        Many small transfers: consider grouping them.
+      high: >-
+        Large transfers.
+    next_steps:
+      - Group small transfers or keep the data on the GPU.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_h2d_small_pct:
+    name: Host-to-Device Transfers below 2 KB
+    short_name: H2D small transfers
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host-to-Device transfers smaller than 2 KB (2048 bytes), by number of transfers.
+    formula:
+      text: Small transfers = (Host-to-Device transfers - those of 2 KB or more) / Host-to-Device transfers x 100
+    interpretation:
+      reading: >-
+        The time of a small transfer is mostly its fixed cost (call and latency), not its size: many small transfers use the link poorly even when the volume is low. Read it with the Transfer Time Outside Kernels (% of GPU Busy) to see whether they matter.
+      low: >-
+        Most transfers are 2 KB or more.
+      high: >-
+        Most transfers are small.
+    next_steps:
+      - If the transfer time is significant, group the small transfers or keep the data on the GPU.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2h_small_pct:
+    name: Device-to-Host Transfers below 2 KB
+    short_name: D2H small transfers
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Device-to-Host transfers smaller than 2 KB (2048 bytes), by number of transfers.
+    formula:
+      text: Small transfers = (Device-to-Host transfers - those of 2 KB or more) / Device-to-Host transfers x 100
+    interpretation:
+      reading: >-
+        The time of a small transfer is mostly its fixed cost (call and latency), not its size: many small transfers use the link poorly even when the volume is low. Read it with the Transfer Time Outside Kernels (% of GPU Busy) to see whether they matter.
+      low: >-
+        Most transfers are 2 KB or more.
+      high: >-
+        Most transfers are small.
+    next_steps:
+      - If the transfer time is significant, group the small transfers or keep the data on the GPU.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2d_transfers:
+    name: Device-to-Device Transfers
+    short_name: D2D transfers
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Number of Device-to-Device memory transfers of the execution, added over the GPU streams.
+    formula:
+      text: Device-to-Device transfers = number of copies between two GPUs or inside one recorded in the trace
+    interpretation:
+      reading: >-
+        Compare it with the number of iterations or kernel launches: many transfers per iteration point to data moving back and forth.
+      low: >-
+        Few transfers.
+      high: >-
+        Many transfers; check their size.
+    next_steps:
+      - Read it with the Mean Device-to-Device Transfer Size.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2d_volume:
+    name: Device-to-Device Volume
+    short_name: D2D volume
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Data moved between two GPUs or inside one, in megabytes.
+    formula:
+      text: Device-to-Device volume = sum of the sizes of the Device-to-Device transfers
+    interpretation:
+      reading: >-
+        The amount of data the execution moves in this direction.
+      low: >-
+        Little data moved.
+      high: >-
+        Much data moved; check whether it must cross the link between the GPUs.
+    next_steps:
+      - Compare the volume between executions with the Workload Ratio.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2d_mean_size:
+    name: Mean Device-to-Device Transfer Size
+    short_name: D2D mean size
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean size of the Device-to-Device transfers, in bytes.
+    formula:
+      text: Mean size = Device-to-Device volume / Device-to-Device transfers
+    interpretation:
+      reading: >-
+        Small transfers (a few KB or less) are dominated by their fixed cost and use the link poorly.
+      low: >-
+        Many small transfers: consider grouping them.
+      high: >-
+        Large transfers.
+    next_steps:
+      - Group small transfers or avoid the copy.
+
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_d2d_small_pct:
+    name: Device-to-Device Transfers below 2 KB
+    short_name: D2D small transfers
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Device-to-Device transfers smaller than 2 KB (2048 bytes), by number of transfers.
+    formula:
+      text: Small transfers = (Device-to-Device transfers - those of 2 KB or more) / Device-to-Device transfers x 100
+    interpretation:
+      reading: >-
+        The time of a small transfer is mostly its fixed cost (call and latency), not its size: many small transfers use the link poorly even when the volume is low. Read it with the Transfer Time Outside Kernels (% of GPU Busy) to see whether they matter.
+      low: >-
+        Most transfers are 2 KB or more.
+      high: >-
+        Most transfers are small.
+    next_steps:
+      - If the transfer time is significant, group the small transfers or avoid the copy.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_processes_per_gpu:
+    name: Processes per GPU
+    short_name: Processes per GPU
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean number of processes that run kernels on each GPU.
+    formula:
+      text: Processes per GPU = processes with kernels on a GPU, added over the GPUs / GPUs
+    interpretation:
+      reading: >-
+        GPUs are told apart by the labels of the GPU streams in the trace (as for the Device Load Balance). With older Extrae versions every process can label its GPU as D1: processes bound to different GPUs then look like one shared GPU.
+      low: >-
+        1: each process has its own GPU.
+      high: >-
+        Several processes share each GPU; their kernels can overlap on it.
+    next_steps:
+      - If the value does not match how the GPUs were bound, check the GPU labels of the trace (.row).
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_gpu_active_mean:
+    name: Kernel-Active Time per GPU, Mean
+    short_name: GPU active mean
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean over the GPUs of the time with at least one kernel running on the GPU, in seconds.
+    formula:
+      text: Mean = kernel-active time added over the GPUs / GPUs
+    interpretation:
+      reading: >-
+        Read it with the maximum: their ratio is the Device Load Balance.
+      low: >-
+        Little kernel time per GPU.
+      high: >-
+        Much kernel time per GPU.
+    next_steps:
+      - Compare it with the maximum and with the per-GPU table.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_gpu_active_max:
+    name: Kernel-Active Time per GPU, Maximum
+    short_name: GPU active max
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Kernel-active time of the GPU with the most, in seconds.
+    formula:
+      text: Maximum = maximum over the GPUs of the kernel-active time
+    interpretation:
+      reading: >-
+        The busiest GPU sets the Device Load Balance.
+      low: >-
+        Close to the mean: balanced GPUs.
+      high: >-
+        Well above the mean: one or a few GPUs have more work.
+    next_steps:
+      - Find the GPU in the per-GPU table and the kernels or processes that run on it.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_gpu_active_balance:
+    name: Kernel-Active Time per GPU, Mean / Maximum
+    short_name: GPU active balance
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean kernel-active time per GPU divided by the maximum, in %. It is the Device Load Balance of the Heterogeneous Model.
+    formula:
+      text: Balance = mean kernel-active time per GPU / maximum x 100
+    interpretation:
+      reading: >-
+        Shown here next to the per-GPU values that explain it.
+      low: >-
+        Some GPUs run kernels much longer than others.
+      high: >-
+        The GPUs run kernels for about the same time.
+    next_steps:
+      - "Compare the launches and the mean kernel duration per GPU: more kernels or longer kernels on the busiest GPU?"
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_gpu_launch_balance:
+    name: Kernel Launches per GPU, Mean / Maximum
+    short_name: GPU launch balance
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean number of kernel launches per GPU divided by the maximum, in %.
+    formula:
+      text: Launch balance = mean launches per GPU / maximum x 100
+    interpretation:
+      reading: >-
+        With the kernel-active balance: if the launches are balanced but the time is not, the same kernels take longer on some GPUs (more work per kernel or a slower GPU).
+      low: >-
+        Some GPUs receive many more kernels.
+      high: >-
+        The GPUs receive about the same number of kernels.
+    next_steps:
+      - Read it with the Mean Kernel Duration spread.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_busiest_launches_diff:
+    name: Kernel Launches of the Busiest GPU vs the Mean
+    short_name: Busiest GPU launches
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Kernel launches of the busiest GPU (the one with the most useful computation time) compared with the mean of the GPUs, as a difference in %.
+    formula:
+      text: Difference = (launches of the busiest GPU / mean launches per GPU - 1) x 100
+    interpretation:
+      reading: >-
+        Read it with the mean kernel duration of the busiest GPU: together they say if this GPU has more time because it runs more kernels or longer kernels.
+      low: >-
+        Near 0 the busiest GPU runs as many kernels as the others; its kernels are longer. Negative, it runs fewer.
+      high: >-
+        The busiest GPU runs more kernels than the others.
+    next_steps:
+      - Look at the kernels that make the busiest GPU different, and at how the work is divided among the GPUs.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_busiest_duration_diff:
+    name: Mean Kernel Duration of the Busiest GPU vs All the GPUs
+    short_name: Busiest GPU kernel duration
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean kernel duration of the busiest GPU (the one with the most useful computation time) compared with the mean duration of the kernels of all the GPUs, as a difference in %.
+    formula:
+      text: Difference = ((kernel time / launches) of the busiest GPU / (kernel time / launches) of all the GPUs - 1) x 100
+    interpretation:
+      reading: >-
+        The mean depends on which kernels run - a GPU with many additional short kernels has a shorter mean duration, although each kernel takes the same time.
+      low: >-
+        Negative, the kernels of the busiest GPU are shorter on average; its additional time comes from more launches.
+      high: >-
+        The kernels of the busiest GPU are longer, because of more work per launch or a slower GPU.
+    next_steps:
+      - Look at the kernels that make the busiest GPU different.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_gpu_kernel_mean_spread:
+    name: Mean Kernel Duration, Longest / Shortest over the GPUs
+    short_name: Kernel mean spread
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean kernel duration of the GPU with the longest kernels divided by that of the GPU with the shortest, as a ratio.
+    formula:
+      text: Spread = maximum over the GPUs of (kernel time / launches) / minimum
+    interpretation:
+      reading: >-
+        Kernel time is added over the streams of each GPU. 1 means the kernels take the same time on every GPU.
+      low: >-
+        About 1: same kernel durations on all GPUs.
+      high: >-
+        The kernels on some GPUs take longer: more work per kernel (data decomposition) or a slower or shared GPU.
+    next_steps:
+      - Check in the per-GPU table which GPUs have the longest kernels.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_no_kernel_in_mpi:
+    name: No Kernel Running During Host MPI
+    short_name: No kernel in MPI
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host MPI time of the processes during which no kernel runs on the GPU streams of the process.
+    formula:
+      text: No kernel during MPI = sum over processes of the MPI time without kernels / sum over processes of the MPI time
+      latex: \frac{\sum_p M^{idle}_p}{\sum_p (M^{idle}_p + M^{busy}_p)}
+      variables:
+        M^{idle}_p: >-
+          Time of process p with its Host in an MPI call and no kernel on its GPU streams.
+        M^{busy}_p: >-
+          Time of process p with its Host in an MPI call and a kernel on its GPU streams.
+    interpretation:
+      reading: >-
+        Near 100%, the GPU of the process waits while its Host is in MPI: the MPI time is not overlapped with kernels and lowers the Device Orchestration Efficiency.
+      low: >-
+        Kernels keep running during the MPI calls (MPI overlapped with GPU work).
+      high: >-
+        The GPU waits for the Host during the MPI calls.
+    next_steps:
+      - Look at the MPI calls with the most time in the call breakdown.
+      - Consider launching kernels before the MPI calls (asynchronous communication) or GPU-aware communication.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_mpi_in_no_kernel:
+    name: Host in MPI While No Kernel Runs
+    short_name: MPI in GPU idle
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the time without kernels on the GPU streams of the processes during which their Host is in an MPI call.
+    formula:
+      text: MPI in time without kernels = sum over processes of the MPI time without kernels / sum over processes of the time without kernels
+      latex: \frac{\sum_p M^{idle}_p}{\sum_p (M^{idle}_p + O^{idle}_p)}
+      variables:
+        M^{idle}_p: >-
+          Time of process p with its Host in an MPI call and no kernel on its GPU streams.
+        O^{idle}_p: >-
+          Time of process p with its Host outside MPI and no kernel on its GPU streams.
+    interpretation:
+      reading: >-
+        The part of the GPU idle time that the Host spends in MPI. The rest is Host time outside MPI: other GPU calls, transfers or Host computation.
+      low: >-
+        The GPU waits for the Host outside MPI (Host computation, synchronization or transfers).
+      high: >-
+        Most of the GPU idle time comes with the Host in MPI.
+    next_steps:
+      - If low, look at the Host time outside MPI and GPU calls and at the transfers.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_launches_per_mpi:
+    name: Kernel Launches per MPI Call
+    short_name: Launches per MPI
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean number of kernels launched between two MPI calls of the Host.
+    formula:
+      text: Launches per MPI call = kernel launches / MPI calls of the Host
+    interpretation:
+      reading: >-
+        A few kernels between MPI calls means the Host gives the GPU little work before it communicates again.
+      low: >-
+        Fine-grained alternation of MPI calls and GPU work.
+      high: >-
+        Many kernels between MPI calls.
+    next_steps:
+      - Read it with the Mean Host Time Between MPI Calls and the Mean Kernel Duration.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  host_time_between_mpi:
+    name: Mean Host Time Between MPI Calls
+    short_name: Time between MPI
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean time of the Host outside MPI between two MPI calls, in microseconds.
+    formula:
+      text: Time between MPI calls = (Host units x elapsed time - Host MPI time) / MPI calls of the Host
+    interpretation:
+      reading: >-
+        Short intervals leave little time to launch GPU work between MPI calls.
+      low: >-
+        Fine-grained MPI communication.
+      high: >-
+        Long phases without MPI.
+    next_steps:
+      - Read it with the Kernel Launches per MPI Call.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_time:
+    name: Kernel Time
+    short_name: Kernel time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Total compute kernel time across devices, in seconds (Device useful time G
+      in the Heterogeneous Model).
+    formula:
+      text: Kernel time = sum over devices of the time in compute kernels
+      latex: G = \sum_{i=1}^{N} G_i
+      variables:
+        G_i: >-
+          Time spent executing compute kernels on device i, excluding memory copies
+          and communication kernels. Overlapping compute kernels on the same device
+          are counted only once.
+        N: >-
+          Number of devices.
+    interpretation:
+      reading: >-
+        Aggregate time, depends on workload and kernel performance.
+        May exceed elapsed runtime. Basis for Device Computation Scalability.
+      low: >-
+        Less aggregate compute kernel time.
+      high: >-
+        More aggregate compute kernel time.
+    next_steps:
+      - Compare kernel time and Device Computation Scalability across workloads.
+      - Inspect individual device kernel times and Device Load Balance.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_comp_scale_unscaled:
+    name: Device Computation Scalability (unscaled)
+    short_name: Comp. scal. unscaled
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Reference-to-current total kernel time ratio without workload correction.
+      Shown only for workload-corrected Device Computation Scalability.
+    formula:
+      text: Comp. scal. unscaled = G_ref / G
+      latex: \mathrm{CS_{unscaled}} = \frac{G_{ref}}{G}
+      variables:
+        G: >-
+          Total compute kernel time summed across all devices in the current execution.
+        G_ref: >-
+          Total compute kernel time summed across all devices in the reference execution.
+    interpretation:
+      reading: >-
+        100% means unchanged kernel time. Multiply by the Workload Ratio to obtain
+        Device Computation Scalability; this is not an efficiency.
+      low: >-
+        Below 100%: greater total kernel time than the reference.
+      high: >-
+        Above 100%: smaller total kernel time than the reference.
+    next_steps:
+      - Compare with the Workload Ratio to assess changes in kernel time.
+      - Use Device Computation Scalability for comparison per unit of workload.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_tensor_work_scale:
+    name: Tensor Core Activity Scalability
+    short_name: Tensor activity scal.
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Scalability of total Tensor Core pipeline activity across devices relative
+      to the reference, accounting for workload changes. Complements Device Computation
+      Scalability, but is not a model factor.
+    formula:
+      text: Tensor activity scal. = (I_Tensor_ref / I_Tensor) x workload ratio
+      latex: \mathrm{Tensor~activity~scal.} = \frac{I_{Tensor,ref}}{I_{Tensor}}
+        \cdot \frac{W}{W_{ref}}
+      variables:
+        I_Tensor: >-
+          Integral of Tensor Active over the analyzed interval, summed across devices.
+          Proportional to active cycles under comparable hardware and clock conditions,
+          not an operation count.
+        I_Tensor_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
+        workload ratio: >-
+          W / W_ref: Device --workload ratio, device ratio for weak scaling, or
+          1 for strong scaling.
+    interpretation:
+      reading: >-
+        100% means proportional scaling. Workload Ratio divided by this indicator
+        (as a fraction) gives the activity or volume ratio. Activity is a proxy
+        for Tensor Core work under comparable hardware and clock conditions, not
+        an operation count. Higher is not necessarily better.
+      low: >-
+        Below 100%: more Tensor Core pipeline activity per unit of workload than
+        the reference.
+      high: >-
+        Above 100%: less Tensor Core pipeline activity per unit of workload than
+        the reference.
+    next_steps:
+      - Compare with Device Computation Scalability to assess proportionality to
+        kernel time.
+      - Compare Tensor Core Activity normalized by GPU activity.
+      - Check GPC Clock and GPU models for comparability.
+      - Inspect kernel composition, precision and implementations; libraries may
+        select different kernels for different sizes.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_dram_read_scale:
+    name: DRAM Read Volume Scalability
+    short_name: DRAM read scal.
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Scalability of total DRAM read volume across devices relative to the reference,
+      accounting for workload changes. Complements Device Computation Scalability,
+      but is not a model factor.
+    formula:
+      text: DRAM read scal. = (I_Read_ref / I_Read) x workload ratio
+      latex: \mathrm{DRAM~read~scal.} = \frac{I_{Read,ref}}{I_{Read}} \cdot \frac{W}{W_{ref}}
+      variables:
+        I_Read: >-
+          Integral of DRAM Read Bandwidth over the analyzed interval, summed across
+          devices. Proportional to data volume when bandwidth reference rates are
+          equal across devices.
+        I_Read_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
+        workload ratio: >-
+          W / W_ref: Device --workload ratio, device ratio for weak scaling, or
+          1 for strong scaling.
+    interpretation:
+      reading: >-
+        100% means proportional scaling. Workload Ratio divided by this indicator
+        (as a fraction) gives the activity or volume ratio. Volume interpretation
+        assumes the same hardware-specific bandwidth reference rates across devices
+        and executions. Includes traffic outside compute kernels. Higher is not
+        necessarily better.
+      low: >-
+        Below 100%: more DRAM read volume per unit of workload than the reference,
+        assuming equal bandwidth reference rates.
+      high: >-
+        Above 100%: less DRAM read volume per unit of workload than the reference,
+        assuming equal bandwidth reference rates.
+    next_steps:
+      - Compare with Device Computation Scalability to assess proportionality to
+        kernel time.
+      - Compare DRAM Read and Write Volume Scalability and bandwidth indicators.
+      - Inspect DRAM Read Bandwidth alongside kernel and transfer events.
+      - Investigate kernel implementations, data reuse, access patterns and cache
+        behavior.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_dram_write_scale:
+    name: DRAM Write Volume Scalability
+    short_name: DRAM write scal.
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Scalability of total DRAM write volume across devices relative to the reference,
+      accounting for workload changes. Complements Device Computation Scalability,
+      but is not a model factor.
+    formula:
+      text: DRAM write scal. = (I_Write_ref / I_Write) x workload ratio
+      latex: \mathrm{DRAM~write~scal.} = \frac{I_{Write,ref}}{I_{Write}} \cdot \frac{W}{W_{ref}}
+      variables:
+        I_Write: >-
+          Integral of DRAM Write Bandwidth over the analyzed interval, summed across
+          devices. Proportional to data volume when bandwidth reference rates are
+          equal across devices.
+        I_Write_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
+        workload ratio: >-
+          W / W_ref: Device --workload ratio, device ratio for weak scaling, or
+          1 for strong scaling.
+    interpretation:
+      reading: >-
+        100% means proportional scaling. Workload Ratio divided by this indicator
+        (as a fraction) gives the activity or volume ratio. Volume interpretation
+        assumes the same hardware-specific bandwidth reference rates across devices
+        and executions. Includes traffic outside compute kernels. Higher is not
+        necessarily better.
+      low: >-
+        Below 100%: more DRAM write volume per unit of workload than the reference,
+        assuming equal bandwidth reference rates.
+      high: >-
+        Above 100%: less DRAM write volume per unit of workload than the reference,
+        assuming equal bandwidth reference rates.
+    next_steps:
+      - Compare with Device Computation Scalability to assess proportionality to
+        kernel time.
+      - Compare DRAM Read and Write Volume Scalability and bandwidth indicators.
+      - Inspect DRAM Write Bandwidth alongside kernel and transfer events.
+      - Investigate kernel implementations, intermediate data storage, access patterns
+        and cache behavior.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_sm_issue_seconds:
+    name: SM Issue Time at Full Use
+    short_name: SM issue time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Time that the SM instruction-issue activity of the execution takes with
+      every SM issuing in every cycle, added over the GPUs. It is an amount of work
+      expressed in seconds, not a measured duration.
+    formula:
+      text: SM issue time = I_c / 100
+      latex: \frac{I_c}{100}
+      variables:
+        I_c: >-
+          Integral of the counter (%) over the analyzed interval, in seconds,
+          summed across devices.
+    interpretation:
+      reading: >-
+        Compare its growth with the growth of the kernel time. Divided by the
+        kernel time, it is the counter relative to the kernel time. The counter
+        covers the whole GPU, so communication kernels and copies are included.
+        Comparable only between GPUs of the same model.
+      low: >-
+        Much lower than the kernel time: this resource is far from its limit
+        during the kernels.
+      high: >-
+        Close to the kernel time: the kernels use this resource near its limit.
+    next_steps:
+      - "Compare with SM Coverage and SM Issue Efficiency."
+      - Check the GPC Clock and the GPU models for comparability.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_tensor_seconds:
+    name: Tensor Core Time at Full Use
+    short_name: Tensor time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Time that the Tensor Core activity of the execution takes with
+      the Tensor Cores active in every cycle, added over the GPUs. It is an amount of work
+      expressed in seconds, not a measured duration.
+    formula:
+      text: Tensor time = I_c / 100
+      latex: \frac{I_c}{100}
+      variables:
+        I_c: >-
+          Integral of the counter (%) over the analyzed interval, in seconds,
+          summed across devices.
+    interpretation:
+      reading: >-
+        Compare its growth with the growth of the kernel time. Divided by the
+        kernel time, it is the counter relative to the kernel time. The counter
+        covers the whole GPU, so communication kernels and copies are included.
+        Comparable only between GPUs of the same model.
+      low: >-
+        Much lower than the kernel time: this resource is far from its limit
+        during the kernels.
+      high: >-
+        Close to the kernel time: the kernels use this resource near its limit.
+    next_steps:
+      - "Check which kernels use the Tensor Cores and how their launches change."
+      - Check the GPC Clock and the GPU models for comparability.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_dram_read_seconds:
+    name: DRAM Read Time at Peak Rate
+    short_name: DRAM read time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Time that the device-memory read volume of the execution takes with
+      the peak sustained read rate, added over the GPUs. It is an amount of work
+      expressed in seconds, not a measured duration.
+    formula:
+      text: DRAM read time = I_c / 100
+      latex: \frac{I_c}{100}
+      variables:
+        I_c: >-
+          Integral of the counter (%) over the analyzed interval, in seconds,
+          summed across devices.
+    interpretation:
+      reading: >-
+        Compare its growth with the growth of the kernel time. Divided by the
+        kernel time, it is the counter relative to the kernel time. The counter
+        covers the whole GPU, so communication kernels and copies are included.
+        Comparable only between GPUs of the same model.
+      low: >-
+        Much lower than the kernel time: this resource is far from its limit
+        during the kernels.
+      high: >-
+        Close to the kernel time: the kernels use this resource near its limit.
+    next_steps:
+      - "Compare with DRAM Read Bandwidth relative to Kernel Time: near 100%, the memory limits the kernels."
+      - Check the GPC Clock and the GPU models for comparability.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_dram_write_seconds:
+    name: DRAM Write Time at Peak Rate
+    short_name: DRAM write time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Time that the device-memory write volume of the execution takes with
+      the peak sustained write rate, added over the GPUs. It is an amount of work
+      expressed in seconds, not a measured duration.
+    formula:
+      text: DRAM write time = I_c / 100
+      latex: \frac{I_c}{100}
+      variables:
+        I_c: >-
+          Integral of the counter (%) over the analyzed interval, in seconds,
+          summed across devices.
+    interpretation:
+      reading: >-
+        Compare its growth with the growth of the kernel time. Divided by the
+        kernel time, it is the counter relative to the kernel time. The counter
+        covers the whole GPU, so communication kernels and copies are included.
+        Comparable only between GPUs of the same model.
+      low: >-
+        Much lower than the kernel time: this resource is far from its limit
+        during the kernels.
+      high: >-
+        Close to the kernel time: the kernels use this resource near its limit.
+    next_steps:
+      - "Compare with DRAM Write Bandwidth relative to Kernel Time: near 100%, the memory limits the kernels."
+      - Check the GPC Clock and the GPU models for comparability.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_sm_issue_work_scale:
+    name: SM Issue Activity Scalability
+    short_name: SM issue scal.
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Scalability of total SM instruction-issue activity across devices relative
+      to the reference, accounting for workload changes. Complements Device Computation
+      Scalability, but is not a model factor.
+    formula:
+      text: SM issue scal. = (I_Issue_ref / I_Issue) x workload ratio
+      latex: \mathrm{SM~issue~scal.} = \frac{I_{Issue,ref}}{I_{Issue}} \cdot \frac{W}{W_{ref}}
+      variables:
+        I_Issue: >-
+          Integral of SM Issue over the analyzed interval, summed across devices.
+          Proxy for issued instructions under comparable hardware and clock conditions.
+        I_Issue_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
+        workload ratio: >-
+          W / W_ref: Device --workload ratio, device ratio for weak scaling, or
+          1 for strong scaling.
+    interpretation:
+      reading: >-
+        100% means proportional scaling. Workload Ratio divided by this indicator
+        (as a fraction) gives the activity or volume ratio. Activity is a proxy
+        for issued instructions under comparable GPU architecture, clock and issue
+        semantics, not computational work. Higher is not necessarily better.
+      low: >-
+        Below 100%: more SM instruction-issue activity per unit of workload than
+        the reference.
+      high: >-
+        Above 100%: less SM instruction-issue activity per unit of workload than
+        the reference.
+    next_steps:
+      - Compare with Device Computation Scalability to assess proportionality to
+        kernel time.
+      - Compare SM Utilization, SM Coverage and SM Issue Efficiency.
+      - Check GPC Clock and GPU models for comparability.
+      - Inspect kernel composition and implementations; use Nsight Compute for instruction
+        counts, mix and limitations.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_workload_ratio:
+    name: Workload Ratio
+    short_name: Workload
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Current Device workload relative to the reference, based on user-defined workload
+      or scaling configuration.
+    formula:
+      text: Workload ratio = W / W_ref
+      latex: \mathrm{Workload~ratio} = \frac{W}{W_{ref}}
+      variables:
+        W: >-
+          Device workload of the current execution.
+        W_ref: >-
+          Device workload of the reference execution.
+    interpretation:
+      reading: >-
+        Uses Device --workload, device ratio for weak scaling, or 1 for strong scaling.
+        Baseline for other ratios and Device Computation Scalability, not a performance
+        measure.
+      low: >-
+        Below 1: smaller workload than the reference.
+      high: >-
+        Above 1: larger workload than the reference.
+    next_steps:
+      - Verify the intended scaling configuration.
+      - Compare other ratios with Workload Ratio to assess proportional scaling.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_time_ratio:
+    name: Kernel Time Ratio
+    short_name: Kernel time ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Ratio of total compute kernel time across devices relative to the reference
+      execution.
+    formula:
+      text: Kernel time ratio = G / G_ref
+      latex: \mathrm{Kernel~time~ratio} = \frac{G}{G_{ref}}
+      variables:
+        G: >-
+          Total compute kernel time across devices (Device useful time in the Heterogeneous
+          Model).
+        G_ref: >-
+          Total compute kernel time summed across all devices in the reference execution.
+    interpretation:
+      reading: >-
+        Equality with Workload Ratio means proportional scaling. Device Computation
+        Scalability = Workload Ratio / Kernel Time Ratio.
+      low: >-
+        Below Workload Ratio: less kernel time per unit of workload than the reference.
+      high: >-
+        Above Workload Ratio: more kernel time per unit of workload than the reference.
+    next_steps:
+      - Compare with Workload Ratio and SM Issue, Tensor Core and DRAM volume ratios.
+      - Inspect kernel composition and individual kernel times across executions.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_launches_ratio:
+    name: Kernel Launches Ratio
+    short_name: Launches ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Ratio of the number of kernel executions relative to the reference execution.
+    formula:
+      text: Launches ratio = L / L_ref
+      latex: \frac{L}{L_{ref}}
+      variables:
+        L: >-
+          Kernel executions on all the GPU streams.
+        L_ref: >-
+          Kernel executions in the reference execution.
+    interpretation:
+      reading: >-
+        With the same work split in more processes, each process launches its own kernels: the launches grow with the processes while the work per kernel shrinks.
+      low: >-
+        Fewer launches than the reference.
+      high: >-
+        More launches than the reference; with a Mean Kernel Duration Ratio below 1, launch overhead grows.
+    next_steps:
+      - Compare with the Mean Kernel Duration Ratio and the Host Time in Kernel Launch Calls.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_kernel_mean_ratio:
+    name: Mean Kernel Duration Ratio
+    short_name: Mean kernel ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Ratio of the mean kernel duration relative to the reference execution.
+    formula:
+      text: Mean kernel ratio = mean kernel duration / mean kernel duration_ref
+      latex: \frac{\bar{t}_k}{\bar{t}_{k,ref}}
+      variables:
+        mean kernel duration: >-
+          Kernel time added over the streams / kernel executions.
+    interpretation:
+      reading: >-
+        Below 1, kernels get shorter (less work per kernel); short kernels get closer to the launch cost.
+      low: >-
+        Shorter kernels than the reference.
+      high: >-
+        Longer kernels than the reference.
+    next_steps:
+      - Inspect the grid sizes in the Kernel Launch Configuration.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_transfer_time_ratio:
+    name: Transfer Time Ratio
+    short_name: Transfer ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Ratio of the device time in memory transfers outside kernels relative to the reference execution.
+    formula:
+      text: Transfer ratio = T_xfer / T_xfer,ref
+      latex: \frac{T_{xfer}}{T_{xfer,ref}}
+      variables:
+        T_xfer: >-
+          Transfer Time Outside Kernels, added over the devices.
+    interpretation:
+      reading: >-
+        Compare with the Workload Ratio: transfers that grow faster than the workload (for example halo exchanges through the Host) add device time.
+      low: >-
+        Less transfer time than the reference.
+      high: >-
+        More transfer time than the reference.
+    next_steps:
+      - Inspect the memory calls of the call breakdown.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_sm_issue_ratio:
+    name: SM Issue Activity Ratio
+    short_name: SM issue ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Ratio of the total SM instruction-issue activity across devices relative to
+      the reference execution.
+    formula:
+      text: SM issue ratio = I_Issue / I_Issue_ref
+      latex: \mathrm{SM~issue~ratio} = \frac{I_{Issue}}{I_{Issue,ref}}
+      variables:
+        I_Issue: >-
+          Integral of SM Issue over the analyzed interval, summed across devices.
+          Proxy for issued instructions under comparable hardware and clock conditions.
+        I_Issue_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
+    interpretation:
+      reading: >-
+        Equality with Workload Ratio means proportional scaling. SM Issue Activity
+        Scalability = Workload Ratio / this ratio. Activity is a proxy for issued
+        instructions under comparable GPU architecture, clock and issue semantics,
+        not computational work. Lower is not necessarily better.
+      low: >-
+        Below Workload Ratio: less SM instruction-issue activity per unit of workload
+        than the reference.
+      high: >-
+        Above Workload Ratio: more SM instruction-issue activity per unit of workload
+        than the reference.
+    next_steps:
+      - Compare with Workload Ratio and Kernel Time Ratio to assess proportionality
+        to workload and kernel time.
+      - Inspect SM Utilization, SM Coverage and SM Issue Efficiency.
+      - Compare GPC Clock and GPU models.
+      - Inspect kernel composition, implementations and instruction mix.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_tensor_ratio:
+    name: Tensor Core Activity Ratio
+    short_name: Tensor activity ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Ratio of the total Tensor Core pipeline activity across devices relative to
+      the reference execution.
+    formula:
+      text: Tensor activity ratio = I_Tensor / I_Tensor_ref
+      latex: \mathrm{Tensor~activity~ratio} = \frac{I_{Tensor}}{I_{Tensor,ref}}
+      variables:
+        I_Tensor: >-
+          Integral of Tensor Active over the analyzed interval, summed across devices.
+          Proportional to active cycles under comparable hardware and clock conditions,
+          not an operation count.
+        I_Tensor_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
+    interpretation:
+      reading: >-
+        Equality with Workload Ratio means proportional scaling. Tensor Core Activity
+        Scalability = Workload Ratio / this ratio. Activity is a proxy for Tensor
+        Core work under comparable hardware and clock conditions, not an operation
+        count. Lower is not necessarily better.
+      low: >-
+        Below Workload Ratio: less Tensor Core pipeline activity per unit of workload
+        than the reference.
+      high: >-
+        Above Workload Ratio: more Tensor Core pipeline activity per unit of workload
+        than the reference.
+    next_steps:
+      - Compare with Workload Ratio and Kernel Time Ratio to assess proportionality
+        to workload and kernel time.
+      - Compare DRAM Read/Write Volume Ratios to relate activity to memory traffic.
+      - Compare Tensor Core Activity, GPC Clock and GPU models.
+      - Inspect kernel composition, precision and implementations.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_dram_read_ratio:
+    name: DRAM Read Volume Ratio
+    short_name: DRAM read ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Ratio of the total volume of data read from DRAM across devices relative to
+      the reference execution.
+    formula:
+      text: DRAM read ratio = I_Read / I_Read_ref
+      latex: \mathrm{DRAM~read~ratio} = \frac{I_{Read}}{I_{Read,ref}}
+      variables:
+        I_Read: >-
+          Integral of DRAM Read Bandwidth over the analyzed interval, summed across
+          devices. Proportional to data volume when bandwidth reference rates are
+          equal across devices.
+        I_Read_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
+    interpretation:
+      reading: >-
+        Equality with Workload Ratio means proportional scaling. DRAM Read Volume
+        Scalability = Workload Ratio / this ratio. Volume interpretation assumes
+        the same hardware-specific bandwidth reference rates across devices and
+        executions. Includes traffic outside compute kernels. Lower is not necessarily
+        better.
+      low: >-
+        Below Workload Ratio: less DRAM read volume per unit of workload than the
+        reference, assuming equal bandwidth reference rates.
+      high: >-
+        Above Workload Ratio: more DRAM read volume per unit of workload than the
+        reference, assuming equal bandwidth reference rates.
+    next_steps:
+      - Compare with Workload Ratio and Kernel Time Ratio to assess proportionality
+        to workload and kernel time.
+      - Compare SM Issue and Tensor Core Activity Ratios and the opposite DRAM volume
+        ratio.
+      - Inspect DRAM Read Bandwidth indicators.
+      - Investigate kernel implementations, data reuse, access patterns and cache
+        behavior.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_dram_write_ratio:
+    name: DRAM Write Volume Ratio
+    short_name: DRAM write ratio
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Ratio of the total volume of data written to DRAM across devices relative
+      to the reference execution.
+    formula:
+      text: DRAM write ratio = I_Write / I_Write_ref
+      latex: \mathrm{DRAM~write~ratio} = \frac{I_{Write}}{I_{Write,ref}}
+      variables:
+        I_Write: >-
+          Integral of DRAM Write Bandwidth over the analyzed interval, summed across
+          devices. Proportional to data volume when bandwidth reference rates are
+          equal across devices.
+        I_Write_ref: >-
+          Corresponding counter integral in the reference execution, summed across
+          devices.
+    interpretation:
+      reading: >-
+        Equality with Workload Ratio means proportional scaling. DRAM Write Volume
+        Scalability = Workload Ratio / this ratio. Volume interpretation assumes
+        the same hardware-specific bandwidth reference rates across devices and
+        executions. Includes traffic outside compute kernels. Lower is not necessarily
+        better.
+      low: >-
+        Below Workload Ratio: less DRAM write volume per unit of workload than the
+        reference, assuming equal bandwidth reference rates.
+      high: >-
+        Above Workload Ratio: more DRAM write volume per unit of workload than the
+        reference, assuming equal bandwidth reference rates.
+    next_steps:
+      - Compare with Workload Ratio and Kernel Time Ratio to assess proportionality
+        to workload and kernel time.
+      - Compare SM Issue and Tensor Core Activity Ratios and the opposite DRAM volume
+        ratio.
+      - Inspect DRAM Write Bandwidth indicators.
+      - Investigate kernel implementations, intermediate data storage, access patterns
+        and cache behavior.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+      - pop_gpu_assessments
+
+  dev_tensor_kernel_pct:
+    name: Tensor Core Activity relative to Kernel Time
+    short_name: Tensor / Kernel time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Average Tensor Core pipeline activity normalized by total compute kernel time
+      across devices.
+    formula:
+      text: Tensor activity = I_Tensor / G
+      latex: \mathrm{Tensor}_{G} = \frac{I_{Tensor}}{G}
+      variables:
+        I_Tensor: >-
+          Integral of Tensor Active over the analyzed interval, summed across devices.
+          Units: percentage × time.
+        G: >-
+          Total compute kernel time across devices (Device useful time in the Heterogeneous
+          Model).
+    interpretation:
+      reading: >-
+        Approximates average activity during kernels if activity outside kernels
+        is negligible. Low values are expected without Tensor Core operations; high
+        activity does not guarantee throughput.
+        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Outside Compute Kernels the value is too high; then see the estimate during compute kernels only.
+      low: >-
+        Low Tensor Core pipeline activity relative to kernel time.
+      high: >-
+        High Tensor Core pipeline activity relative to kernel time.
+      above_100: >-
+        Values above 100% may reflect activity outside recorded kernels, sampling
+        effects or counter/kernel-event inconsistencies. This does not imply that
+        Tensor Core pipeline activity exceeds its hardware limit.
+    next_steps:
+      - Compare with Tensor Core Activity normalized by GPU activity.
+      - Inspect Tensor Active alongside kernel events.
+      - For Tensor Core workloads, check precision, library routines and dominant
+        kernel implementations.
+      - Use Nsight Compute for per-kernel Tensor Core analysis.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_dram_read_kernel_pct:
+    name: DRAM Read Bandwidth relative to Kernel Time
+    short_name: DRAM read / Kernel time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >
+      DRAM read bandwidth expressed as a percentage of the
+      hardware-specific peak sustained rate and normalized
+      by total compute kernel time across devices.
+      Includes DRAM read traffic outside compute kernels.
+    formula:
+      text: DRAM read bandwidth = I_Read / G
+      latex: \mathrm{DRAM~Read}_{G} = \frac{I_{Read}}{G}
+      variables:
+        I_Read: >-
+          Integral of DRAM Read Bandwidth over the analyzed interval, summed across
+          devices. Includes traffic inside and outside kernels; units: percentage
+          × time.
+        G: >-
+          Total compute kernel time across devices (Device useful time in the Heterogeneous
+          Model).
+    interpretation:
+      reading: >
+        The value expresses the total DRAM read traffic as a
+        percentage of the data volume that could be read at
+        peak sustained bandwidth over the total compute kernel
+        time. Its interpretation depends on the memory access
+        characteristics of the workload.
+      low: >
+        May reflect a compute-intensive workload, effective
+        data reuse, or effective cache utilization. However,
+        memory latency or insufficient memory-level parallelism
+        may also limit bandwidth utilization.
+      high: >
+        May reflect a memory-intensive workload, limited data
+        reuse, or substantial data movement. When combined
+        with low SM Issue Efficiency, it may indicate memory
+        bandwidth limitations.
+      above_100: >
+        May result from DRAM read traffic outside compute
+        kernels, including copy engine transfers, sampling
+        effects, or measurement inconsistencies. Does not
+        imply that the peak sustained DRAM read bandwidth
+        has been exceeded.
+    next_steps:
+      - Compare with GPU-activity-normalized DRAM Read Bandwidth and kernel-time-normalized
+        DRAM Write Bandwidth.
+      - Compare with SM Issue Efficiency for memory-related limitations.
+      - Inspect bandwidth alongside kernel and transfer events to distinguish traffic
+        inside and outside kernels.
+      - Use Nsight Compute to inspect bandwidth, access patterns, data reuse and
+        cache behavior.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_dram_write_kernel_pct:
+    name: DRAM Write Bandwidth relative to Kernel Time
+    short_name: DRAM write / Kernel time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      DRAM write bandwidth (% of hardware-specific peak sustained rate), normalized
+      by total compute kernel time across devices.
+    formula:
+      text: DRAM write bandwidth = I_Write / G
+      latex: \mathrm{DRAM~Write}_{G} = \frac{I_{Write}}{G}
+      variables:
+        I_Write: >-
+          Integral of DRAM Write Bandwidth over the analyzed interval, summed across
+          devices. Includes traffic inside and outside kernels; units: percentage
+          × time.
+        G: >-
+          Total compute kernel time across devices (Device useful time in the Heterogeneous
+          Model).
+    interpretation:
+      reading: >-
+        Approximates average kernel bandwidth if traffic outside kernels is negligible.
+        Workload dependent; high values do not establish saturation and low values
+        do not exclude memory latency.
+        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Outside Compute Kernels the value is too high; then see the estimate during compute kernels only.
+        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Outside Compute Kernels the value is too high; then see the estimate during compute kernels only.
+      low: >-
+        Low DRAM write traffic intensity relative to kernel time.
+      high: >-
+        High DRAM write traffic intensity relative to kernel time.
+      above_100: >-
+        Values above 100% may reflect traffic outside kernels (including independent
+        copy engines), sampling effects or counter/kernel-event inconsistencies.
+        This does not imply that peak sustained DRAM write bandwidth was exceeded.
+    next_steps:
+      - Compare with GPU-activity-normalized DRAM Write Bandwidth and kernel-time-normalized
+        DRAM Read Bandwidth.
+      - Compare with SM Issue Efficiency for memory-related limitations.
+      - Inspect bandwidth alongside kernel and transfer events to distinguish traffic
+        inside and outside kernels.
+      - Use Nsight Compute to inspect bandwidth, access patterns, intermediate data
+        storage and cache behavior.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_sm_issue_kernel_pct:
+    name: SM Issue Activity relative to Kernel Time
+    short_name: SM issue / Kernel time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Average SM instruction-issue activity normalized by total compute kernel time
+      across devices.
+    formula:
+      text: SM issue activity = I_Issue / G
+      latex: \mathrm{SM~Issue}_{G} = \frac{I_{Issue}}{G}
+      variables:
+        I_Issue: >-
+          Integral of SM Issue over the analyzed interval, summed across devices.
+          SM Issue measures the percentage of cycles in which an SM sub-partition
+          issues an instruction, averaged across all SM sub-partitions; integral
+          units: percentage × time.
+        G: >-
+          Total compute kernel time across devices (Device useful time in the Heterogeneous
+          Model).
+    interpretation:
+      reading: >-
+        Approximates average activity during kernels if activity outside kernels
+        is negligible. Low values may reflect limited SM coverage, few eligible
+        warps or stalls; high activity does not guarantee throughput.
+        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Outside Compute Kernels the value is too high; then see the estimate during compute kernels only.
+      low: >-
+        Low SM instruction-issue activity relative to kernel time.
+      high: >-
+        High SM instruction-issue activity relative to kernel time.
+      above_100: >-
+        Values above 100% may reflect activity outside recorded kernels, sampling
+        effects or counter/kernel-event inconsistencies. This does not imply that
+        SM instruction-issue activity exceeds its hardware limit.
+    next_steps:
+      - Compare with SM Utilization, SM Coverage and SM Issue Efficiency.
+      - Inspect SM Issue alongside kernel events.
+      - Compare with Achieved Occupancy for latency-hiding limitations.
+      - Use Nsight Compute for eligible warps, instruction mix, stalls and execution
+        resources.
+    children: []
+  dev_sm_share_compute:
+    name: Counter Samples with Only Computation Kernels
+    short_name: Samples, only computation
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Part of the sampled time of the GPUs whose counter samples have computation kernels only.
+    formula:
+      text: share = time of the samples of the group / time of all the samples
+      latex: s_g = \frac{t_g}{\sum_g t_g}
+      variables:
+        t_g: >-
+          Time of the counter samples of the group, summed across devices.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. It is a share of the samples and not of the kernel time: a sample with one short kernel counts completely. Non-Avail when the counters and the kernels are out of step in time.
+      low: >-
+        The SM values of the group come from a small part of the samples.
+      high: >-
+        The SM values of the group come from most of the samples.
+    next_steps:
+      - Read the SM values of the group together with this share.
+    children: []
+  dev_sm_share_comm:
+    name: Counter Samples with Only Communication Kernels
+    short_name: Samples, only communication
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Part of the sampled time of the GPUs whose counter samples have communication kernels only (NCCL, kernels given with --comm-kernels).
+    formula:
+      text: share = time of the samples of the group / time of all the samples
+      latex: s_g = \frac{t_g}{\sum_g t_g}
+      variables:
+        t_g: >-
+          Time of the counter samples of the group, summed across devices.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. It is a share of the samples and not of the kernel time: a sample with one short kernel counts completely. Non-Avail when the counters and the kernels are out of step in time.
+      low: >-
+        The SM values of the group come from a small part of the samples.
+      high: >-
+        The SM values of the group come from most of the samples.
+    next_steps:
+      - Read the SM values of the group together with this share.
+    children: []
+  dev_sm_share_both:
+    name: Counter Samples with Computation and Communication Kernels
+    short_name: Samples, both
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Part of the sampled time of the GPUs whose counter samples have computation and communication kernels.
+    formula:
+      text: share = time of the samples of the group / time of all the samples
+      latex: s_g = \frac{t_g}{\sum_g t_g}
+      variables:
+        t_g: >-
+          Time of the counter samples of the group, summed across devices.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. It is a share of the samples and not of the kernel time: a sample with one short kernel counts completely. Non-Avail when the counters and the kernels are out of step in time.
+      low: >-
+        The SM values of the group come from a small part of the samples.
+      high: >-
+        The SM values of the group come from most of the samples.
+    next_steps:
+      - Read the SM values of the group together with this share.
+    children: []
+  dev_sm_share_none:
+    name: Counter Samples without Kernels
+    short_name: Samples, no kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Part of the sampled time of the GPUs whose counter samples have no kernels.
+    formula:
+      text: share = time of the samples of the group / time of all the samples
+      latex: s_g = \frac{t_g}{\sum_g t_g}
+      variables:
+        t_g: >-
+          Time of the counter samples of the group, summed across devices.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. It is a share of the samples and not of the kernel time: a sample with one short kernel counts completely. Non-Avail when the counters and the kernels are out of step in time.
+      low: >-
+        The SM values of the group come from a small part of the samples.
+      high: >-
+        The SM values of the group come from most of the samples.
+    next_steps:
+      - Read the SM values of the group together with this share.
+    children: []
+  dev_sm_compute_utilization:
+    name: SM Utilization, Only Computation Kernels
+    short_name: SM Utilization, only computation
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Utilization in the counter samples with computation kernels only: instruction-issue activity of the SMs while the GPU is active.
+    formula:
+      text: SM_Utilization = integral(SM_Issue) / integral(GR_Active) over the samples of the group
+      latex: \frac{\int_g SM\_Issue\,dt}{\int_g GR\_Active\,dt}
+      variables:
+        SM_Issue: >-
+          Counter sampled by Nsight Systems, in %.
+        GR_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. These values describe how the computation kernels use the SMs. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        The SMs issue few instructions while the GPU is active.
+      high: >-
+        The SMs issue instructions in most of the cycles.
+    next_steps:
+      - Look in Kernel Time Distribution for the kernels that take the most time.
+    children: []
+  dev_sm_compute_coverage:
+    name: SM Coverage, Only Computation Kernels
+    short_name: SM Coverage, only computation
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Coverage in the counter samples with computation kernels only: fraction of the SMs that are active while the GPU is active.
+    formula:
+      text: SM_Coverage = integral(SMs_Active) / integral(GR_Active) over the samples of the group
+      latex: \frac{\int_g SMs\_Active\,dt}{\int_g GR\_Active\,dt}
+      variables:
+        SMs_Active: >-
+          Counter sampled by Nsight Systems, in %.
+        GR_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. These values describe how the computation kernels use the SMs. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        Few SMs are active while the GPU is active.
+      high: >-
+        Most of the SMs are active while the GPU is active.
+    next_steps:
+      - Look in Kernel Time Distribution for the kernels that take the most time.
+    children: []
+  dev_sm_compute_issue_eff:
+    name: SM Issue Efficiency, Only Computation Kernels
+    short_name: SM Issue Efficiency, only computation
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Issue Efficiency in the counter samples with computation kernels only: instruction-issue activity of the active SMs.
+    formula:
+      text: SM_Issue_Efficiency = integral(SM_Issue) / integral(SMs_Active) over the samples of the group
+      latex: \frac{\int_g SM\_Issue\,dt}{\int_g SMs\_Active\,dt}
+      variables:
+        SM_Issue: >-
+          Counter sampled by Nsight Systems, in %.
+        SMs_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. These values describe how the computation kernels use the SMs. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        The active SMs issue few instructions.
+      high: >-
+        The active SMs issue instructions in most of the cycles.
+    next_steps:
+      - Look in Kernel Time Distribution for the kernels that take the most time.
+    children: []
+  dev_sm_comm_utilization:
+    name: SM Utilization, Only Communication Kernels
+    short_name: SM Utilization, only communication
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Utilization in the counter samples with communication kernels only (NCCL, kernels given with --comm-kernels): instruction-issue activity of the SMs while the GPU is active.
+    formula:
+      text: SM_Utilization = integral(SM_Issue) / integral(GR_Active) over the samples of the group
+      latex: \frac{\int_g SM\_Issue\,dt}{\int_g GR\_Active\,dt}
+      variables:
+        SM_Issue: >-
+          Counter sampled by Nsight Systems, in %.
+        GR_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. Communication kernels copy data and use few SMs, so low values are expected and are not a loss of the computation. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        The SMs issue few instructions while the GPU is active.
+      high: >-
+        The SMs issue instructions in most of the cycles.
+    next_steps:
+      - See Device Communication Efficiency for the time that communication adds.
+    children: []
+  dev_sm_comm_coverage:
+    name: SM Coverage, Only Communication Kernels
+    short_name: SM Coverage, only communication
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Coverage in the counter samples with communication kernels only (NCCL, kernels given with --comm-kernels): fraction of the SMs that are active while the GPU is active.
+    formula:
+      text: SM_Coverage = integral(SMs_Active) / integral(GR_Active) over the samples of the group
+      latex: \frac{\int_g SMs\_Active\,dt}{\int_g GR\_Active\,dt}
+      variables:
+        SMs_Active: >-
+          Counter sampled by Nsight Systems, in %.
+        GR_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. Communication kernels copy data and use few SMs, so low values are expected and are not a loss of the computation. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        Few SMs are active while the GPU is active.
+      high: >-
+        Most of the SMs are active while the GPU is active.
+    next_steps:
+      - See Device Communication Efficiency for the time that communication adds.
+    children: []
+  dev_sm_comm_issue_eff:
+    name: SM Issue Efficiency, Only Communication Kernels
+    short_name: SM Issue Efficiency, only communication
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Issue Efficiency in the counter samples with communication kernels only (NCCL, kernels given with --comm-kernels): instruction-issue activity of the active SMs.
+    formula:
+      text: SM_Issue_Efficiency = integral(SM_Issue) / integral(SMs_Active) over the samples of the group
+      latex: \frac{\int_g SM\_Issue\,dt}{\int_g SMs\_Active\,dt}
+      variables:
+        SM_Issue: >-
+          Counter sampled by Nsight Systems, in %.
+        SMs_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. Communication kernels copy data and use few SMs, so low values are expected and are not a loss of the computation. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        The active SMs issue few instructions.
+      high: >-
+        The active SMs issue instructions in most of the cycles.
+    next_steps:
+      - See Device Communication Efficiency for the time that communication adds.
+    children: []
+  dev_sm_both_utilization:
+    name: SM Utilization, Computation and Communication Kernels
+    short_name: SM Utilization, both
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Utilization in the counter samples with computation and communication kernels: instruction-issue activity of the SMs while the GPU is active.
+    formula:
+      text: SM_Utilization = integral(SM_Issue) / integral(GR_Active) over the samples of the group
+      latex: \frac{\int_g SM\_Issue\,dt}{\int_g GR\_Active\,dt}
+      variables:
+        SM_Issue: >-
+          Counter sampled by Nsight Systems, in %.
+        GR_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. The counters are sampled for the whole GPU and cannot be divided between the two types of kernels. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        The SMs issue few instructions while the GPU is active.
+      high: >-
+        The SMs issue instructions in most of the cycles.
+    next_steps:
+      - Compare with the samples that have computation kernels only.
+    children: []
+  dev_sm_both_coverage:
+    name: SM Coverage, Computation and Communication Kernels
+    short_name: SM Coverage, both
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Coverage in the counter samples with computation and communication kernels: fraction of the SMs that are active while the GPU is active.
+    formula:
+      text: SM_Coverage = integral(SMs_Active) / integral(GR_Active) over the samples of the group
+      latex: \frac{\int_g SMs\_Active\,dt}{\int_g GR\_Active\,dt}
+      variables:
+        SMs_Active: >-
+          Counter sampled by Nsight Systems, in %.
+        GR_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. The counters are sampled for the whole GPU and cannot be divided between the two types of kernels. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        Few SMs are active while the GPU is active.
+      high: >-
+        Most of the SMs are active while the GPU is active.
+    next_steps:
+      - Compare with the samples that have computation kernels only.
+    children: []
+  dev_sm_both_issue_eff:
+    name: SM Issue Efficiency, Computation and Communication Kernels
+    short_name: SM Issue Efficiency, both
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      SM Issue Efficiency in the counter samples with computation and communication kernels: instruction-issue activity of the active SMs.
+    formula:
+      text: SM_Issue_Efficiency = integral(SM_Issue) / integral(SMs_Active) over the samples of the group
+      latex: \frac{\int_g SM\_Issue\,dt}{\int_g SMs\_Active\,dt}
+      variables:
+        SM_Issue: >-
+          Counter sampled by Nsight Systems, in %.
+        SMs_Active: >-
+          Counter sampled by Nsight Systems, in %.
+    interpretation:
+      reading: >-
+        Each sample covers the time until the next one and is in one group, by the kernels recorded on the streams of the GPU: one type of kernel when it alone takes at least 95% of the time with kernels of the sample, both otherwise. The counters are sampled for the whole GPU and cannot be divided between the two types of kernels. Non-Avail when the counters and the kernels are out of step in time. It also needs at least 20 samples.
+      low: >-
+        The active SMs issue few instructions.
+      high: >-
+        The active SMs issue instructions in most of the cycles.
+    next_steps:
+      - Compare with the samples that have computation kernels only.
+    children: []
+  dev_sm_whole_use:
+    name: SM Use over the Whole Execution
+    short_name: SM use, whole execution
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Instruction-issue activity of the SMs over the whole execution, with the idle time of the GPU.
+    formula:
+      text: SM_Use = GPU_Active * SM_Utilization
+      latex: SM\_Use = GPU^{Active} \times SM\_Utilization
+      variables:
+        GPU_Active: >-
+          GPU Active from the hardware counters.
+        SM_Utilization: >-
+          SM Utilization of the whole GPU, with all the kernels.
+    interpretation:
+      reading: >-
+        Product of the part of the time the GPU is active and the use of the SMs in that time. It is the average of SM Issue over the execution. It is not an efficiency of the kernels, because it includes the idle time of the GPU and the communication kernels.
+      low: >-
+        Compare the two factors. With a low GPU Active, the GPU is idle; with a low SM Utilization, the kernels do not fill it.
+      high: >-
+        The GPU is active and its SMs issue instructions during most of the execution.
+    next_steps:
+      - With a low GPU Active, continue in Device Orchestration Efficiency.
+      - With a low SM Utilization, compare SM Coverage and SM Issue Efficiency.
+    children: []
+  dev_sm_issue_compute_pct:
+    name: SM Issue Activity during Compute Kernels Only (estimate)
+    short_name: SM issue during compute kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Estimate of the average SM instruction-issue activity while the GPUs run compute kernels only,
+      from the counter samples without communication kernels.
+    formula:
+      text: SM issue during compute kernels = I_Issue,C / I_GR,C
+      latex: \mathrm{Issue}_{C} = \frac{I_{Issue,C}}{I_{GR,C}}
+      variables:
+        I_Issue,C: >-
+          Integral of SM Issue over the counter samples (100 us by default) in which
+          compute kernels take at least 95% of the kernel-busy time, summed across devices.
+        I_GR,C: >-
+          Integral of GR Active over the same samples.
+    interpretation:
+      reading: >-
+        The counters are sampled for the whole GPU, so they also count the
+        communication kernels (NCCL, kernels given with --comm-kernels). Keeping
+        only the samples without communication kernels gives the activity of the
+        compute kernels. It is an estimate: it covers only the share of the compute
+        kernel time given by the Compute Kernel Time in Samples without Communication
+        Kernels, and kernels shorter than a sample share it with idle time. Non-Avail
+        when that share is below 10% or when GR Active and the kernel-busy time of
+        the samples differ by more than 10 points on average (counters and kernel
+        events out of step).
+      low: >-
+        Low SM instruction-issue activity during compute kernels.
+      high: >-
+        High SM instruction-issue activity during compute kernels.
+    next_steps:
+      - Compare with the value relative to kernel time and relative to GPU activity.
+      - Check the share of compute kernel time the estimate is based on.
+    children: []
+  dev_tensor_compute_pct:
+    name: Tensor Core Activity during Compute Kernels Only (estimate)
+    short_name: Tensor activity during compute kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Estimate of the average Tensor Core activity while the GPUs run compute kernels only,
+      from the counter samples without communication kernels.
+    formula:
+      text: Tensor activity during compute kernels = I_Tensor,C / I_GR,C
+      latex: \mathrm{Tensor}_{C} = \frac{I_{Tensor,C}}{I_{GR,C}}
+      variables:
+        I_Tensor,C: >-
+          Integral of Tensor Active over the counter samples (100 us by default) in which
+          compute kernels take at least 95% of the kernel-busy time, summed across devices.
+        I_GR,C: >-
+          Integral of GR Active over the same samples.
+    interpretation:
+      reading: >-
+        The counters are sampled for the whole GPU, so they also count the
+        communication kernels (NCCL, kernels given with --comm-kernels). Keeping
+        only the samples without communication kernels gives the activity of the
+        compute kernels. It is an estimate: it covers only the share of the compute
+        kernel time given by the Compute Kernel Time in Samples without Communication
+        Kernels, and kernels shorter than a sample share it with idle time. Non-Avail
+        when that share is below 10% or when GR Active and the kernel-busy time of
+        the samples differ by more than 10 points on average (counters and kernel
+        events out of step).
+      low: >-
+        Low Tensor Core activity during compute kernels.
+      high: >-
+        High Tensor Core activity during compute kernels.
+    next_steps:
+      - Compare with the value relative to kernel time and relative to GPU activity.
+      - Check the share of compute kernel time the estimate is based on.
+    children: []
+  dev_dram_read_compute_pct:
+    name: DRAM Read Bandwidth during Compute Kernels Only (estimate)
+    short_name: DRAM read during compute kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Estimate of the average DRAM read bandwidth (% of peak) while the GPUs run compute kernels only,
+      from the counter samples without communication kernels.
+    formula:
+      text: DRAM read during compute kernels = I_DRAMRead,C / I_GR,C
+      latex: \mathrm{DRAMRead}_{C} = \frac{I_{DRAMRead,C}}{I_{GR,C}}
+      variables:
+        I_DRAMRead,C: >-
+          Integral of DRAM Read Bandwidth over the counter samples (100 us by default) in which
+          compute kernels take at least 95% of the kernel-busy time, summed across devices.
+        I_GR,C: >-
+          Integral of GR Active over the same samples.
+    interpretation:
+      reading: >-
+        The counters are sampled for the whole GPU, so they also count the
+        communication kernels (NCCL, kernels given with --comm-kernels). Keeping
+        only the samples without communication kernels gives the activity of the
+        compute kernels. It is an estimate: it covers only the share of the compute
+        kernel time given by the Compute Kernel Time in Samples without Communication
+        Kernels, and kernels shorter than a sample share it with idle time. Non-Avail
+        when that share is below 10% or when GR Active and the kernel-busy time of
+        the samples differ by more than 10 points on average (counters and kernel
+        events out of step).
+      low: >-
+        Low DRAM read bandwidth (% of peak) during compute kernels.
+      high: >-
+        High DRAM read bandwidth (% of peak) during compute kernels.
+    next_steps:
+      - Compare with the value relative to kernel time and relative to GPU activity.
+      - Check the share of compute kernel time the estimate is based on.
+    children: []
+  dev_dram_write_compute_pct:
+    name: DRAM Write Bandwidth during Compute Kernels Only (estimate)
+    short_name: DRAM write during compute kernels
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Estimate of the average DRAM write bandwidth (% of peak) while the GPUs run compute kernels only,
+      from the counter samples without communication kernels.
+    formula:
+      text: DRAM write during compute kernels = I_DRAMWrite,C / I_GR,C
+      latex: \mathrm{DRAMWrite}_{C} = \frac{I_{DRAMWrite,C}}{I_{GR,C}}
+      variables:
+        I_DRAMWrite,C: >-
+          Integral of DRAM Write Bandwidth over the counter samples (100 us by default) in which
+          compute kernels take at least 95% of the kernel-busy time, summed across devices.
+        I_GR,C: >-
+          Integral of GR Active over the same samples.
+    interpretation:
+      reading: >-
+        The counters are sampled for the whole GPU, so they also count the
+        communication kernels (NCCL, kernels given with --comm-kernels). Keeping
+        only the samples without communication kernels gives the activity of the
+        compute kernels. It is an estimate: it covers only the share of the compute
+        kernel time given by the Compute Kernel Time in Samples without Communication
+        Kernels, and kernels shorter than a sample share it with idle time. Non-Avail
+        when that share is below 10% or when GR Active and the kernel-busy time of
+        the samples differ by more than 10 points on average (counters and kernel
+        events out of step).
+      low: >-
+        Low DRAM write bandwidth (% of peak) during compute kernels.
+      high: >-
+        High DRAM write bandwidth (% of peak) during compute kernels.
+    next_steps:
+      - Compare with the value relative to kernel time and relative to GPU activity.
+      - Check the share of compute kernel time the estimate is based on.
+    children: []
+  dev_compute_only_coverage:
+    name: Compute Kernel Time in Samples without Communication Kernels
+    short_name: Basis of the compute-only estimate
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the compute kernel time that falls in counter samples where compute
+      kernels take at least 95% of the kernel-busy time: the basis of the estimates
+      during compute kernels only.
+    formula:
+      text: Coverage = C_pure / C
+      latex: \mathrm{Coverage} = \frac{C_{pure}}{C}
+      variables:
+        C_pure: >-
+          Compute kernel time in the samples without communication kernels, summed
+          across devices.
+        C: >-
+          Compute kernel time in all the counter samples, summed across devices.
+    interpretation:
+      reading: >-
+        Close to 100% when there are no communication kernels; low when compute and
+        communication kernels alternate within each sample. Below 10% the estimates
+        are not shown.
+      low: >-
+        Few compute kernels run in samples without communication kernels.
+      high: >-
+        Most compute kernels run in samples without communication kernels.
+    next_steps:
+      - With a low value, read the values relative to kernel time with care.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  host_time_framework:
+    name: Host Time Outside CUDA Calls
+    short_name: Outside CUDA
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Fraction of total Host time outside recorded CUDA runtime and driver calls.
+    formula:
+      text: Outside CUDA = T_outside / (H x T) = 1 - sum(T_calls,g) / (H x T)
+      latex: \mathrm{Outside~CUDA} = \frac{T_{outside}}{H \cdot T} = 1 - \frac{\sum_{g}
+        T_{calls,g}}{H \cdot T}
+      variables:
+        T_outside: >-
+          Time spent outside recorded CUDA runtime and driver calls, summed across
+          all Host units.
+        T_calls,g: >-
+          Time spent in CUDA calls belonging to group g (launch, synchronization,
+          memory, graph management, or other), summed across all Host units.
+        H: >-
+          Number of Host units (one per process using GPUs in these traces).
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        In nsys2prv traces, this may include computation, framework/interpreter
+        activity, I/O or waiting, indistinguishable from CUDA calls alone. Without
+        MPI and with identical accounting, it equals Host Parallel Efficiency; the
+        five CUDA categories decompose its loss.
+      low: >-
+        Much Host time is spent in CUDA calls; inspect the dominant categories.
+      high: >-
+        Much Host time is outside CUDA calls; if Device Orchestration Efficiency
+        is low, inspect Host activity between launches.
+    next_steps:
+      - Inspect the Host Time Decomposition and Device Orchestration Efficiency.
+      - Use Paraver to relate CUDA calls and kernel execution to Device idle periods.
+      - If submission overhead is limiting, consider CUDA graphs or kernel fusion.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  host_time_outside_calls:
+    name: Host Time Outside MPI and GPU Calls
+    short_name: Outside MPI and GPU
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Fraction of total Host time outside recorded MPI calls and CUDA or HIP
+      library calls.
+    formula:
+      text: Outside = 1 - (T_MPI + sum(T_calls,g)) / (H x T)
+      latex: \mathrm{Outside} = 1 - \frac{T_{MPI} + \sum_{g} T_{calls,g}}{H \cdot T}
+      variables:
+        T_MPI: >-
+          Time spent in MPI calls, summed across all Host units.
+        T_calls,g: >-
+          Time spent in CUDA or HIP library calls belonging to group g (launch,
+          synchronization, memory, graph management, or other), summed across
+          all Host units.
+        H: >-
+          Number of Host units (the main thread of each process).
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        In Extrae traces, Host computation and the activity of other runtimes
+        (for example I/O) between MPI and GPU calls.
+      low: >-
+        Most Host time is spent in MPI or GPU calls; inspect the dominant parts.
+      high: >-
+        Most Host time is outside MPI and GPU calls; if Device Orchestration
+        Efficiency is low, inspect Host activity between launches.
+    next_steps:
+      - Inspect the Host time split and the call breakdown.
+      - Use Paraver to relate Host activity to Device idle periods.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  host_time_mpi:
+    name: Host Time in MPI Calls
+    short_name: MPI
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Fraction of total Host time in MPI calls.
+    formula:
+      text: MPI = T_MPI / (H x T)
+      latex: \mathrm{MPI} = \frac{T_{MPI}}{H \cdot T}
+      variables:
+        T_MPI: >-
+          Time spent in MPI calls, summed across all Host units.
+        H: >-
+          Number of Host units (the main thread of each process).
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        Host time in communication and in waiting for other processes.
+      low: >-
+        Little Host time in MPI.
+      high: >-
+        Much Host time in MPI; possible load imbalance or communication cost.
+    next_steps:
+      - Inspect the MPI calls of the call breakdown.
+      - Compare MPI Load Balance and MPI Communication Efficiency.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  host_time_launch:
+    name: Host Time in Kernel Launch Calls
+    short_name: Launch
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Fraction of total Host time in kernel and CUDA graph launch calls.
+    formula:
+      text: Launch = T_launch / (H x T)
+      latex: \mathrm{Launch} = \frac{T_{launch}}{H \cdot T}
+      variables:
+        T_launch: >-
+          Time spent in CUDA kernel and graph launch calls (e.g., cudaLaunchKernel,
+          cuLaunchKernel, cudaGraphLaunch), summed across all Host units.
+        H: >-
+          Number of Host units (one per process using GPUs in these traces).
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        In nsys2prv traces, high values may reflect frequent or expensive submissions.
+        Performance impact depends on overlap with Device computation.
+      low: >-
+        Little Host time in launch calls.
+      high: >-
+        Much Host time in launch calls; possible submission overhead.
+    next_steps:
+      - Inspect launch counts and durations.
+      - Compare with Device Orchestration Efficiency.
+      - Use Paraver to relate launches to kernel execution and Device idle periods.
+      - If frequent short-kernel launches limit performance, consider fusion or
+        CUDA graphs.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_useful:
+    name: "Useful Host Computation (= Device Offload Efficiency)"
+    short_name: "Useful Host"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in useful computation. It is Device Offload Efficiency, without the colours of the model.
+    formula:
+      text: "Useful Host time / (H x T - T_MPI)"
+      latex: '\frac{T_{useful}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{useful}: >-
+          Useful computation time of the Host.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        The other parts of the split are the loss of the factor.
+      low: >-
+        The Host spends most of its time in GPU calls. This is expected when it only feeds the Device and waits for it.
+      high: >-
+        The Host computes during most of its time outside MPI.
+    next_steps:
+      - Look at which of the other parts takes the most time.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_sync_busy:
+    name: "Synchronization Calls, Device Working"
+    short_name: "Sync, Device working"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in synchronization calls while the Device of the process runs kernels or communicates.
+    formula:
+      text: "Synchronization time with the Device working / (H x T - T_MPI)"
+      latex: '\frac{T_{sync}^{busy}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{sync}^{busy}: >-
+          Time in synchronization calls while the Device works, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        The Host waits for work that is in progress. It lowers the factor but it does not leave the Device idle.
+      low: >-
+        The Host rarely waits for the Device while it works.
+      high: >-
+        The Host waits for the Device. It could do useful computation during this time.
+    next_steps:
+      - Check whether the Host can do useful work while the kernels run.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_sync_idle:
+    name: "Synchronization Calls, Device Idle"
+    short_name: "Sync, Device idle"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in synchronization calls while the Device of the process is idle.
+    formula:
+      text: "Synchronization time with the Device idle / (H x T - T_MPI)"
+      latex: '\frac{T_{sync}^{idle}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{sync}^{idle}: >-
+          Time in synchronization calls while the Device is idle, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        Time at the start and at the end of the synchronization calls, when no work runs on the Device. It also lowers Device Orchestration Efficiency.
+      low: >-
+        The synchronization calls take little time beyond the work of the Device.
+      high: >-
+        The synchronization calls add time in which neither the Host nor the Device works.
+    next_steps:
+      - Reduce the number of synchronization calls, or launch more work before each one.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_sync:
+    name: "Synchronization Calls (Outside MPI)"
+    short_name: "Sync"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in synchronization and completion query calls, when the state of the Device during them is not known.
+    formula:
+      text: "Synchronization time / (H x T - T_MPI)"
+      latex: '\frac{T_{sync}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{sync}: >-
+          Time in synchronization calls, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        It includes waiting for the kernels and the cost of the calls.
+      low: >-
+        Little Host time in synchronization.
+      high: >-
+        Much Host time in synchronization.
+    next_steps:
+      - Look at the number of calls and their mean duration.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_launch:
+    name: "Kernel Launch Calls (Outside MPI)"
+    short_name: "Launch"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in kernel launch calls.
+    formula:
+      text: "Launch time / (H x T - T_MPI)"
+      latex: '\frac{T_{launch}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{launch}: >-
+          Time in kernel launch calls, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        The cost of the launches depends on their number, not on the duration of the kernels. With short kernels it can be as long as the computation.
+      low: >-
+        The launches take little Host time.
+      high: >-
+        The launches take an important part of the Host time.
+    next_steps:
+      - Look at the number of launches and the duration of the kernels. Consider joining short kernels.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_memory:
+    name: "Memory Calls (Outside MPI)"
+    short_name: "Memory"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in memory calls (copies, allocation, initialization).
+    formula:
+      text: "Memory call time / (H x T - T_MPI)"
+      latex: '\frac{T_{memory}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{memory}: >-
+          Time in memory calls, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        A synchronous copy keeps the Host in the call until the copy ends. Allocations also take Host time.
+      low: >-
+        The memory calls take little Host time.
+      high: >-
+        The memory calls take an important part of the Host time.
+    next_steps:
+      - Look at which memory calls take the time. Consider asynchronous copies and reusing allocations.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_graph:
+    name: "Graph Management Calls (Outside MPI)"
+    short_name: "Graph"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in CUDA graph management calls.
+    formula:
+      text: "Graph call time / (H x T - T_MPI)"
+      latex: '\frac{T_{graph}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{graph}: >-
+          Time in graph management calls, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        Creating and updating graphs takes Host time; launching them counts as launch.
+      low: >-
+        The graph management takes little Host time.
+      high: >-
+        The graph management takes an important part of the Host time.
+    next_steps:
+      - Check whether the graphs can be created once and reused.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_other:
+    name: "Other GPU Calls (Outside MPI)"
+    short_name: "Other calls"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI spent in other GPU library calls (events, streams, attributes).
+    formula:
+      text: "Other call time / (H x T - T_MPI)"
+      latex: '\frac{T_{other}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{other}: >-
+          Time in the other GPU calls, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        Usually many very short calls.
+      low: >-
+        These calls take little Host time.
+      high: >-
+        These calls take an important part of the Host time.
+    next_steps:
+      - Look at the call table for the calls with the most time.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  offload_not_useful:
+    name: "Outside All Calls, Not Useful Computation"
+    short_name: "Not useful, outside calls"
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Share of the Host time outside MPI that is outside all the MPI and GPU calls and is not useful computation in the trace.
+    formula:
+      text: "Time outside all the calls without useful computation / (H x T - T_MPI)"
+      latex: '\frac{T_{rest}}{H \cdot T - T_{MPI}}'
+      variables:
+        T_{rest}: >-
+          Time outside MPI and GPU calls that is not useful computation, added over the Hosts.
+        H: >-
+          Number of Host processes.
+        T: >-
+          Duration of the analyzed execution interval.
+        T_MPI: >-
+          Time in MPI calls, added over the Hosts.
+    interpretation:
+      reading: >-
+        Time in I/O, before a process is created or without a Running state in the trace. The factor counts it as loss, but it is not caused by the GPU calls.
+      low: >-
+        The loss of the factor comes from the GPU calls.
+      high: >-
+        A part of the loss of the factor does not come from the GPU calls.
+    next_steps:
+      - Look at the states of the Host threads in the trace.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  host_time_sync:
+    name: Host Time in Synchronization Calls
+    short_name: Sync
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Fraction of total Host time in CUDA synchronization and completion query calls.
+    formula:
+      text: Sync = T_sync / (H x T)
+      latex: \mathrm{Sync} = \frac{T_{sync}}{H \cdot T}
+      variables:
+        T_sync: >-
+          Time spent in CUDA synchronization and completion query calls (e.g., cudaDeviceSynchronize,
+          cudaStreamSynchronize, cudaEventSynchronize, cudaStreamQuery, cudaEventQuery),
+          summed across all Host units.
+        H: >-
+          Number of Host units (one per process using GPUs in these traces).
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        In nsys2prv traces, high values may reflect blocking waits or frequent queries.
+        Synchronization may overlap useful Device computation; impact depends on
+        dependencies and Host-Device overlap.
+      low: >-
+        Little Host time in synchronization or queries.
+      high: >-
+        Much Host time in synchronization or queries; possible long waits or frequent
+        calls.
+    next_steps:
+      - Inspect call counts and durations.
+      - Compare Device Efficiency and Device Orchestration Efficiency.
+      - Use Paraver to assess overlap with useful Device computation and idle periods.
+      - Check whether dependencies require synchronization; if unnecessary, consider
+        asynchronous operations and event-based dependencies.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  host_time_memory:
+    name: Host Time in CUDA Memory Calls
+    short_name: Memory
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Fraction of total Host time in CUDA memory management, transfer and initialization
+      calls.
+    formula:
+      text: Memory = T_memory / (H x T)
+      latex: \mathrm{Memory} = \frac{T_{memory}}{H \cdot T}
+      variables:
+        T_memory: >-
+          Time spent in CUDA memory calls, including memory allocation, deallocation,
+          copies, and initialization (e.g., cudaMalloc, cudaFree, cudaMemcpy, cudaMemcpyAsync,
+          cudaMemset), summed across all Host units.
+        H: >-
+          Number of Host units (one per process using GPUs in these traces).
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        In nsys2prv traces, high values may reflect frequent allocations, expensive
+        management or blocking calls. API time is not necessarily Device memory
+        operation duration, especially for asynchronous operations.
+      low: >-
+        Little Host time in memory calls.
+      high: >-
+        Much Host time in memory calls; possible management costs or waiting.
+    next_steps:
+      - Inspect individual memory call counts and durations.
+      - Compare Device Transfer Efficiency and Device Orchestration Efficiency.
+      - Use Paraver to relate memory calls, transfers and kernels.
+      - If allocation costs limit performance, reuse allocations or use memory pools.
+      - If blocking transfers limit overlap, consider asynchronous transfers and
+        pinned Host memory where appropriate.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  host_time_graph:
+    name: Host Time in CUDA Graph Management Calls
+    short_name: Graph
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Fraction of total Host time in CUDA graph management calls, excluding launches.
+    formula:
+      text: Graph = T_graph / (H x T)
+      latex: \mathrm{Graph} = \frac{T_{graph}}{H \cdot T}
+      variables:
+        T_graph: >-
+          Time spent in CUDA graph management calls, including graph creation, capture,
+          instantiation, update, and destruction, summed across all Host units.
+          Graph launch calls are included in the Launch category.
+        H: >-
+          Number of Host units (one per process using GPUs in these traces).
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        In nsys2prv traces, high values may reflect repeated creation, instantiation
+        or expensive updates. Costs may be amortized through graph reuse and reduced
+        submission overhead.
+      low: >-
+        Little graph management time; possibly limited graph use or effective reuse.
+      high: >-
+        Much graph management time; possibly frequent or expensive calls.
+    next_steps:
+      - Inspect graph management call counts and durations.
+      - Compare Host Time in Kernel Launch Calls and Device Orchestration Efficiency.
+      - Use Paraver to distinguish initialization from repeated graph management
+        and launches.
+      - If repeated creation or instantiation limits performance, reuse instantiated
+        graphs or update existing graphs.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  host_time_other:
+    name: Host Time in Other CUDA Calls
+    short_name: Other calls
+    family: host
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Fraction of total Host time in CUDA calls outside launch, synchronization,
+      memory and graph management categories.
+    formula:
+      text: Other calls = T_other / (H x T)
+      latex: \mathrm{Other~calls} = \frac{T_{other}}{H \cdot T}
+      variables:
+        T_other: >-
+          Time spent in CUDA calls not included in the other CUDA call categories,
+          summed across all Host units. These may include event management, stream
+          and device management, and kernel attribute operations.
+        H: >-
+          Number of Host units (one per process using GPUs in these traces).
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        In nsys2prv traces, this group contains diverse operations; identify dominant
+        calls before interpreting performance impact.
+      low: >-
+        Little Host time in other CUDA calls.
+      high: >-
+        Much Host time in other CUDA calls; investigate dominant operations.
+    next_steps:
+      - Identify dominant calls in host_cuda_calls.csv and inspect counts and durations.
+      - Use Paraver to distinguish initialization, execution and finalization activity.
+      - If Device Orchestration Efficiency is low, check whether these calls contribute
+        to Device idle periods.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment

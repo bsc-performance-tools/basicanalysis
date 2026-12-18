@@ -4,7 +4,6 @@ from nsys2prvmetrics import (
     NOT_ANALYZED_REASONS, host_threads_not_analyzed, not_analyzed_summary,
     not_analyzed_minor_text,
 )
-from interactiveplots import _build_not_analyzed_threads_html
 
 
 THREADS = {
@@ -60,40 +59,22 @@ class HostThreadsNotAnalyzedTest(unittest.TestCase):
         self.assertFalse(result[0]['minor'])
 
 
-class NotAnalyzedNoteTest(unittest.TestCase):
+class NotAnalyzedHiddenInReportTest(unittest.TestCase):
+    """Decided with the POP assessment team (2026-11-30): the host threads
+    that are not Host units are not shown in the report (only in the
+    standard output)."""
 
-    def test_minor_threads_in_one_sentence(self):
-        entries = [{'thread': 'THREAD 1.1.%d' % i, 'label': 'THREAD 1.1.%d' % i,
-                    'cuda_calls_s': 0.0001, 'reason': 'not_host_unit',
-                    'minor': True} for i in range(5)]
-        entries.append({'thread': 'THREAD 1.1.9', 'label': 'THREAD 1.1.9',
-                        'cuda_calls_s': 2.5, 'reason': 'not_host_unit',
-                        'minor': False})
-        out = _build_not_analyzed_threads_html({'a': entries}, ['a'], ['A'])
-        self.assertEqual(out.count('<tr><td>'), 1)
-        self.assertIn('THREAD 1.1.9', out)
-        self.assertIn('5 more host threads', out)
-        only_minor = _build_not_analyzed_threads_html(
-            {'a': entries[:5]}, ['a'], ['A'])
-        self.assertNotIn('<table', only_minor)
-        self.assertIn('5 more host threads', only_minor)
-
-    def test_note(self):
-        not_analyzed = {'b1': [{'thread': 'THREAD 1.1.1', 'label': 'THREAD 1.1.1',
-                                'cuda_calls_s': 0.19465,
-                                'reason': 'no_gpu_streams'}],
-                        'b256': []}
-        out = _build_not_analyzed_threads_html(
-            not_analyzed, ['b1', 'b256'], ['1 × 1 GPU [T1]', '1 × 1 GPU [T2]'])
-        self.assertIn('Host threads not analyzed', out)
-        self.assertIn('1 × 1 GPU [T1]', out)
-        self.assertNotIn('[T2]', out)
-        self.assertIn('0.195', out)
-        self.assertIn('no GPU streams', out)
-
-    def test_no_note_without_threads(self):
-        self.assertEqual(_build_not_analyzed_threads_html({}, ['a'], ['A']), '')
-        self.assertEqual(_build_not_analyzed_threads_html(None, ['a'], ['A']), '')
+    def test_not_in_execution_domains_view(self):
+        from interactiveplots import _build_execution_domains_section
+        metrics_result = {'host_threads_not_analyzed': {'b1': [
+            {'thread': 'THREAD 1.1.1', 'label': 'THREAD 1.1.1',
+             'cuda_calls_s': 0.19465, 'reason': 'no_gpu_streams',
+             'minor': False}]}}
+        out = _build_execution_domains_section(
+            [], [], {}, {}, ['b1'], ['T1'], '',
+            metrics_result=metrics_result)
+        self.assertNotIn('Host threads not analyzed', out)
+        self.assertNotIn('THREAD 1.1.1', out)
 
 
 if __name__ == '__main__':

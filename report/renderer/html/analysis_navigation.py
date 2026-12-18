@@ -60,11 +60,8 @@ def _validate_catalogue(
             "The analysis catalogue must contain the Overview view."
         )
 
-    if not catalogue.has_view("parallel-runtime-model"):
-        raise ValueError(
-            "The analysis catalogue must contain the "
-            "Parallel Runtime Model view."
-        )
+    # The Runtime Model view is optional: it is not shown for nsys2prv
+    # traces, whose model is the Heterogeneous Model.
 
     view_ids = [
         view.view_id
@@ -359,6 +356,21 @@ def _render_primary_tabs(views: Sequence[AnalysisCatalogueView],) -> str:
 
                 <div class="guided-export-menu-group">
                     <div class="guided-export-menu-group-title">
+                        Data
+                    </div>
+
+                    <button
+                        type="button"
+                        class="guided-export-option"
+                        data-guided-export-all-csv
+                        role="menuitem"
+                    >
+                        All tables (CSV, ZIP)
+                    </button>
+                </div>
+
+                <div class="guided-export-menu-group">
+                    <div class="guided-export-menu-group-title">
                         Report
                     </div>
 
@@ -369,6 +381,15 @@ def _render_primary_tabs(views: Sequence[AnalysisCatalogueView],) -> str:
                         role="menuitem"
                     >
                         Print / Save as PDF
+                    </button>
+
+                    <button
+                        type="button"
+                        class="guided-export-option"
+                        data-guided-export-pptx
+                        role="menuitem"
+                    >
+                        Assessment slides (PowerPoint)
                     </button>
                 </div>
             </div>
@@ -634,6 +655,14 @@ def _render_navigation_script() -> str:
 
             const exportPdfButton = root.querySelector(
                 "[data-guided-export-pdf]"
+            );
+
+            const exportAllCsvButton = root.querySelector(
+                "[data-guided-export-all-csv]"
+            );
+
+            const exportPptxButton = root.querySelector(
+                "[data-guided-export-pptx]"
             );
 
             const splitOptions = Array.from(
@@ -1025,10 +1054,39 @@ def _render_navigation_script() -> str:
 
                 plots.forEach(function (plot) {
                     try {
-                        window.Plotly.Plots.resize(plot);
+                        const resized = window.Plotly.Plots.resize(plot);
+                        redrawLegendOnce(plot, resized);
                     } catch (error) {
                         // Non-Plotly content remains usable.
                     }
+                });
+            }
+
+            /*
+            * A plot drawn while its view was hidden keeps the legend where
+            * it was put then, often on top of the bars, also after the
+            * resize. The first time the plot is visible, the legend is
+            * drawn again (relayout keeps the click handlers of the plot,
+            * newPlot would remove them).
+            */
+            function redrawLegendOnce(plot, resized) {
+                const legend = (plot._fullLayout || {}).legend;
+
+                if (
+                    !legend
+                    || !plot._fullLayout.showlegend
+                    || plot.offsetParent === null
+                    || plot.dataset.basicanalysisLegendDrawn
+                ) {
+                    return;
+                }
+                plot.dataset.basicanalysisLegendDrawn = "1";
+                Promise.resolve(resized).then(function () {
+                    return window.Plotly.relayout(plot, {
+                        "legend.y": legend.y
+                    });
+                }).catch(function () {
+                    // The plot stays as it is.
                 });
             }
 
@@ -1246,13 +1304,336 @@ def _render_navigation_script() -> str:
 
                 printableReport.hidden = false;
 
+                // The layout of the paper, to measure with it.
+                setPrintMediaActive(true);
+
                 preparePrintableEfficiencyTables(
                     printableReport
                 );
 
-                window.setTimeout(function () {
-                    window.print();
-                }, 50);
+                fitPrintableTables(printableReport);
+
+                fitPrintablePlots(printableReport).then(function () {
+                    window.setTimeout(function () {
+                        window.print();
+                    }, 50);
+                });
+            }
+
+            /*
+            * Apply the "@media print" rules on the screen (and put them
+            * back), so that tables and plots are measured with the styles
+            * and the width of the printed page.
+            */
+            function setPrintMediaActive(active) {
+                Array.from(document.styleSheets).forEach(function (sheet) {
+                    let rules;
+
+                    try {
+                        rules = sheet.cssRules;
+                    } catch (error) {
+                        return;  // A style sheet of another origin.
+                    }
+
+                    Array.from(rules || []).forEach(function (rule) {
+                        if (!rule.media) {
+                            return;
+                        }
+                        if (active && rule.media.mediaText === "print") {
+                            rule.media.mediaText = "print, screen";
+                        } else if (
+                            !active
+                            && rule.media.mediaText === "print, screen"
+                        ) {
+                            rule.media.mediaText = "print";
+                        }
+                    });
+                });
+            }
+
+            /*
+            * Tables wider than the page: a little wider, they are scaled;
+            * otherwise their columns are split into several tables, one
+            * under the other, that repeat the name column. The columns of
+            * one execution stay together.
+            */
+            const PRINT_MIN_ZOOM = 0.8;
+            const PRINT_KEEP_HEIGHT = 520;
+
+            function fitPrintableTables(printableReport) {
+                printableReport.querySelectorAll(
+                    ".metric-table-card table, .io-table-wrap table, "
+                    + ".io-files-table-wrap table"
+                ).forEach(function (table) {
+                    const available = printableReport.clientWidth - 4;
+                    const width = table.getBoundingClientRect().width;
+
+                    if (!width || width <= available) {
+                        return;
+                    }
+                    if (width * PRINT_MIN_ZOOM <= available) {
+                        table.style.zoom = String(
+                            Math.floor(100 * available / width) / 100
+                        );
+                        return;
+                    }
+                    splitPrintableTable(table, available);
+                });
+
+                // Small tables are not split between two pages.
+                printableReport.querySelectorAll(
+                    ".metric-table-card"
+                ).forEach(function (card) {
+                    card.classList.toggle(
+                        "print-keep-together",
+                        card.getBoundingClientRect().height
+                            < PRINT_KEEP_HEIGHT
+                    );
+                });
+            }
+
+            // Cells of each row with their first column and their columns.
+            function tableGrid(table) {
+                const taken = [];
+
+                return Array.from(table.rows).map(function (row, index) {
+                    let column = 0;
+
+                    return Array.from(row.cells).map(function (cell) {
+                        while (taken[column] > index) {
+                            column += 1;
+                        }
+                        const item = {
+                            cell: cell, start: column, span: cell.colSpan
+                        };
+                        for (let k = 0; k < cell.colSpan; k += 1) {
+                            taken[column + k] = index + cell.rowSpan;
+                        }
+                        column += cell.colSpan;
+                        return item;
+                    });
+                });
+            }
+
+            function splitPrintableTable(table, available) {
+                const grid = tableGrid(table);
+                const head = grid[0] || [];
+                const twoLevels = head.some(function (item) {
+                    return item.cell.rowSpan > 1;
+                });
+
+                // Columns of the names, repeated in every part.
+                let names = 0;
+                if (twoLevels) {
+                    head.every(function (item) {
+                        if (item.cell.rowSpan < 2) {
+                            return false;
+                        }
+                        names = item.start + item.span;
+                        return true;
+                    });
+                } else {
+                    names = 1;
+                }
+
+                const widths = [];
+                grid.forEach(function (row) {
+                    row.forEach(function (item) {
+                        if (item.span === 1) {
+                            widths[item.start] = item.cell
+                                .getBoundingClientRect().width;
+                        }
+                    });
+                });
+                function widthOf(start, end) {
+                    let total = 0;
+                    for (let k = start; k < end; k += 1) {
+                        total += widths[k] || 0;
+                    }
+                    return total;
+                }
+
+                const parts = [];
+                let room = 0;
+                head.forEach(function (item) {
+                    if (item.start < names) {
+                        return;
+                    }
+                    const end = item.start + item.span;
+                    const width = widthOf(item.start, end);
+                    if (!parts.length || width > room) {
+                        parts.push({start: item.start, end: end});
+                        room = available - widthOf(0, names);
+                    }
+                    parts[parts.length - 1].end = end;
+                    room -= width;
+                });
+                if (parts.length < 2) {
+                    return;
+                }
+
+                parts.forEach(function (part) {
+                    const copy = table.cloneNode(true);
+
+                    tableGrid(copy).forEach(function (row) {
+                        row.forEach(function (item) {
+                            let columns = 0;
+                            for (let k = item.start;
+                                 k < item.start + item.span; k += 1) {
+                                if (k < names
+                                    || (k >= part.start && k < part.end)) {
+                                    columns += 1;
+                                }
+                            }
+                            if (!columns) {
+                                item.cell.remove();
+                            } else {
+                                item.cell.colSpan = columns;
+                            }
+                        });
+                    });
+                    copy.classList.add("print-table-part");
+                    table.parentNode.insertBefore(copy, table);
+                });
+                table.remove();
+            }
+
+            /*
+            * Titles of the panels of a plot (a title and a small subtitle):
+            * on paper the panels are narrow, so the subtitles take several
+            * lines, with more room above the panels.
+            */
+            const PRINT_SUBTITLE_CHARS = 22;
+            const PRINT_SUBTITLE_LINE = 10;
+
+            function wrapPanelTitles(layout, update, chars) {
+                const pattern = /^(<b>.*<\/b>)<br><sup>(.*)<\/sup>$/;
+                const notes = layout.annotations || [];
+                let extra = 0;
+
+                if (notes.filter(function (note) {
+                    return pattern.test(note.text || "");
+                }).length < 3) {
+                    return;
+                }
+                update.annotations = notes.map(function (note) {
+                    const match = pattern.exec(note.text || "");
+                    if (!match) {
+                        return note;
+                    }
+                    const lines = [""];
+                    match[2].split(" ").forEach(function (word) {
+                        const last = lines[lines.length - 1];
+                        if (last && last.length + word.length
+                                >= (chars || PRINT_SUBTITLE_CHARS)) {
+                            lines.push(word);
+                        } else {
+                            lines[lines.length - 1] =
+                                (last ? last + " " : "") + word;
+                        }
+                    });
+                    extra = Math.max(extra, lines.length - 1);
+                    return Object.assign({}, note, {
+                        font: Object.assign({}, note.font, {size: 11}),
+                        text: match[1] + lines.map(function (line) {
+                            return "<br><sup>" + line + "</sup>";
+                        }).join("")
+                    });
+                });
+
+                const room = extra * PRINT_SUBTITLE_LINE;
+                const margin = layout.margin || {};
+                if (!room || !layout.height) {
+                    return;
+                }
+                update.margin = Object.assign(
+                    {}, margin, {t: (margin.t || 80) + room}
+                );
+                update.height = layout.height + room;
+                if (layout.legend && layout.legend.y > 1) {
+                    const inside = layout.height - (margin.t || 80)
+                        - (margin.b || 80);
+                    update.legend = Object.assign({}, layout.legend, {
+                        y: layout.legend.y + room / Math.max(1, inside)
+                    });
+                }
+            }
+
+            // The assessment slides use it too (assessment_pptx.js).
+            window.BasicAnalysisWrapPanelTitles = wrapPanelTitles;
+
+            /*
+            * Plotly gives a legend above the plot at most half of the
+            * height and a scroll bar for the rest: more room for it.
+            */
+            function showWholeLegend(plot) {
+                const layout = plot._fullLayout || {};
+                const legend = layout.legend || {};
+                const hidden = (legend._height || 0)
+                    - (legend._effHeight || 0);
+
+                if (!layout.showlegend || !(hidden > 1)
+                        || !(legend.y > 1)) {
+                    return null;
+                }
+                return window.Plotly.relayout(plot, {
+                    height: layout.height + 2 * hidden,
+                    "margin.t": layout.margin.t + 2 * hidden
+                });
+            }
+
+            /*
+            * Plots with the width of the page. The buttons of a plot do not
+            * work on paper: they are replaced by the name of what is shown.
+            */
+            function fitPrintablePlots(printableReport) {
+                if (typeof window.Plotly === "undefined") {
+                    return Promise.resolve();
+                }
+
+                const updates = Array.from(
+                    printableReport.querySelectorAll(".js-plotly-plot")
+                ).map(function (plot) {
+                    const layout = plot._fullLayout || {};
+                    const update = {
+                        width: Math.floor(
+                            plot.parentNode.getBoundingClientRect().width
+                        )
+                    };
+                    const menu = (layout.updatemenus || [])[0];
+
+                    if (menu && menu.visible !== false) {
+                        const option = (menu.buttons || [])[menu.active];
+                        if (option && option.label) {
+                            const note = document.createElement("p");
+                            note.className = "print-plot-shown";
+                            note.textContent = "Shown: " + option.label;
+                            plot.parentNode.insertBefore(note, plot);
+                        }
+                        update.updatemenus = [];
+                    }
+                    if (!update.width) {
+                        return null;
+                    }
+                    wrapPanelTitles(plot.layout || {}, update);
+                    // Drawn again: the report was hidden when the plot was
+                    // made, so its labels had no size.
+                    return window.Plotly.newPlot(
+                        plot,
+                        plot.data,
+                        Object.assign({}, plot.layout, update),
+                        {displayModeBar: false, staticPlot: true}
+                    ).then(function () {
+                        return showWholeLegend(plot);
+                    });
+                });
+
+                return Promise.all(updates).catch(function (error) {
+                    console.error(
+                        "BasicAnalysis print layout of a plot failed:",
+                        error
+                    );
+                });
             }
 
             /*
@@ -1270,6 +1651,7 @@ def _render_navigation_script() -> str:
                     document.body.classList.remove(
                         "basicanalysis-print-mode"
                     );
+                    setPrintMediaActive(false);
 
                     if (printableReport) {
                         printableReport.hidden = true;
@@ -1372,8 +1754,9 @@ def _render_navigation_script() -> str:
                     return null;
                 }
 
-                return canvasToPngBlob(
-                    canvas
+                return addPngText(
+                    await canvasToPngBlob(canvas),
+                    exportPngText(tableCard)
                 );
             }
 
@@ -1509,9 +1892,25 @@ def _render_navigation_script() -> str:
                     cell.textContent =
                         cell.textContent.trim();
                 });
+
+                // html2canvas drops the space of "Not separated".
+                table.querySelectorAll(
+                    ".metric-unavailable"
+                ).forEach(function (value) {
+                    value.textContent = value.textContent
+                        .trim().replace(/ /g, "\u00a0");
+                });
             }
 
-            function appendExportFooter(
+            /*
+            * What the columns of an exported table are (e.g. "Columns:
+            * Processes x GPUs per process"). It is not drawn under the
+            * table, so that the image is the table as shown in the
+            * report: it is kept on the export card and written in the
+            * PNG metadata (Description) and in the assessment slides
+            * (alt text and speaker notes).
+            */
+            function setExportColumnsNote(
                 exportCard,
                 columnDescription
             ) {
@@ -1522,19 +1921,13 @@ def _render_navigation_script() -> str:
                     return;
                 }
 
-                const footer =
-                    document.createElement("div");
-
-                footer.className =
-                    "export-table-footer";
-
                 const hasTraceIds = Array.from(
                     exportCard.querySelectorAll("thead th")
                 ).some(function (cell) {
                     return /\[T\d+\]\s*$/.test(cell.textContent);
                 });
 
-                footer.textContent =
+                exportCard.dataset.exportColumnsNote =
                     "Columns: "
                     + columnDescription
                     + (
@@ -1543,10 +1936,100 @@ def _render_navigation_script() -> str:
                             ? " [Trace ID]"
                             : ""
                     );
+            }
 
-                exportCard.appendChild(
-                    footer
+            /*
+            * PNG text metadata (iTXt chunks, UTF-8), written after the
+            * IHDR chunk. They travel with the file without being drawn
+            * (exiftool, image editors and libraries show them).
+            */
+            const PNG_CRC_TABLE = (function () {
+                const table = new Uint32Array(256);
+
+                for (let n = 0; n < 256; n += 1) {
+                    let c = n;
+
+                    for (let k = 0; k < 8; k += 1) {
+                        c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+                    }
+
+                    table[n] = c >>> 0;
+                }
+
+                return table;
+            })();
+
+            function pngCrc(bytes) {
+                let crc = 0xFFFFFFFF;
+
+                for (let i = 0; i < bytes.length; i += 1) {
+                    crc = PNG_CRC_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+                }
+
+                return (crc ^ 0xFFFFFFFF) >>> 0;
+            }
+
+            function pngTextChunk(keyword, text) {
+                const encoder = new TextEncoder();
+                const key = encoder.encode(keyword);
+                const value = encoder.encode(text);
+
+                // keyword, 0, compression flag 0, method 0,
+                // language "", 0, translated keyword "", 0, text
+                const data = new Uint8Array(key.length + 5 + value.length);
+                data.set(key, 0);
+                data.set(value, key.length + 5);
+
+                const chunk = new Uint8Array(12 + data.length);
+                const view = new DataView(chunk.buffer);
+
+                view.setUint32(0, data.length);
+                chunk.set(encoder.encode("iTXt"), 4);
+                chunk.set(data, 8);
+                view.setUint32(8 + data.length, pngCrc(chunk.subarray(4, 8 + data.length)));
+
+                return chunk;
+            }
+
+            async function addPngText(blob, fields) {
+                const entries = Object.keys(fields || {}).filter(
+                    function (key) { return fields[key]; }
                 );
+
+                if (!blob || entries.length === 0) {
+                    return blob;
+                }
+
+                const bytes = new Uint8Array(await blob.arrayBuffer());
+                // Signature (8) + IHDR chunk (4 + 4 + 13 + 4).
+                const ihdrEnd = 33;
+                const chunks = entries.map(function (key) {
+                    return pngTextChunk(key, String(fields[key]));
+                });
+
+                return new Blob(
+                    [bytes.subarray(0, ihdrEnd)]
+                        .concat(chunks)
+                        .concat([bytes.subarray(ihdrEnd)]),
+                    { type: "image/png" }
+                );
+            }
+
+            // Metadata of the PNG image of an export card.
+            function exportPngText(exportCard) {
+                if (!exportCard) {
+                    return {};
+                }
+
+                const firstHeader = exportCard.querySelector("thead th");
+
+                return {
+                    Title: exportCard.dataset.exportTitle
+                        || (firstHeader && firstHeader.textContent.trim())
+                        || exportCard.dataset.exportName || "",
+                    Description: exportCard.dataset.exportColumnsNote || "",
+                    Software: "BasicAnalysis"
+                };
             }
 
             function buildCombinedExecutionDomainsExport() {
@@ -1583,6 +2066,10 @@ def _render_navigation_script() -> str:
 
                 exportCard.dataset.exportName =
                     "execution-domains";
+
+                // Title of the PNG metadata (the first header is "Host").
+                exportCard.dataset.exportTitle =
+                    "Host and Device";
 
                 const wrapper = document.createElement("div");
 
@@ -1632,7 +2119,7 @@ def _render_navigation_script() -> str:
                 wrapper.appendChild(combinedTable);
                 exportCard.appendChild(wrapper);
 
-                appendExportFooter(
+                setExportColumnsNote(
                     exportCard,
                     hostCard.dataset.exportColumns || ""
                 );
@@ -1688,7 +2175,7 @@ def _render_navigation_script() -> str:
                     sourceCard.dataset.exportCompanion || ""
                 );
 
-                appendExportFooter(
+                setExportColumnsNote(
                     exportCard,
                     sourceCard.dataset.exportColumns || ""
                 );
@@ -1795,6 +2282,26 @@ def _render_navigation_script() -> str:
                     exportCard.remove();
                 }
             }
+
+            // PNG image of an efficiency table card, as the PNG export
+            // draws it, also for a card of a hidden view. Used by the
+            // assessment slides (assessment_pptx.js).
+            window.BasicAnalysisEfficiencyCardPng = function (card, scale) {
+                return renderTemporaryCardToPngBlob(
+                    buildTemporaryEfficiencyTableExport(card),
+                    scale || 2
+                );
+            };
+
+            // What the columns of that image are ("Columns: ..."), for
+            // the alt text and the speaker notes of the slide.
+            window.BasicAnalysisEfficiencyCardColumns = function (card) {
+                const exportCard = buildTemporaryEfficiencyTableExport(card);
+
+                return exportCard
+                    ? (exportCard.dataset.exportColumnsNote || "")
+                    : "";
+            };
 
             async function renderTemporaryCardToPngBlob(
                 exportCard,
@@ -2128,13 +2635,15 @@ def _render_navigation_script() -> str:
                     * behavior.
                     */
                     for (const entry of combinedExport.entries) {
-                        const blob =
+                        const blob = await addPngText(
                             await cropCanvasRegionToPngBlob(
                                 combinedCanvas,
                                 entry,
                                 scaleX,
                                 scaleY
-                            );
+                            ),
+                            exportPngText(entry.card)
+                        );
 
                         if (!blob) {
                             continue;
@@ -2148,6 +2657,91 @@ def _render_navigation_script() -> str:
 
                 } finally {
                     exportSurface.remove();
+                }
+            }
+
+            // Every table of the report views as CSV, one file per
+            // table, in one ZIP (window.BasicAnalysisCsv).
+            // The efficiency tables and scaling plots in the slides of the
+            // assessment template (window.BasicAnalysisAssessmentPptx).
+            async function exportReportAsPptx() {
+                setExportMenuOpen(false);
+
+                if (!window.BasicAnalysisAssessmentPptx) {
+                    window.alert(
+                        "Assessment slides are not available in this report."
+                    );
+
+                    return;
+                }
+
+                setExportBusy(true, "Preparing slides...");
+
+                try {
+                    await window.BasicAnalysisAssessmentPptx.exportPptx();
+                } catch (error) {
+                    console.error(
+                        "BasicAnalysis assessment slides failed:",
+                        error
+                    );
+
+                    window.alert(
+                        "The assessment slides could not be made: "
+                        + error.message
+                    );
+                } finally {
+                    setExportBusy(false);
+                }
+            }
+
+            async function exportAllTablesAsCsvZip() {
+                setExportMenuOpen(false);
+
+                if (
+                    typeof window.JSZip === "undefined"
+                    || !window.BasicAnalysisCsv
+                ) {
+                    window.alert(
+                        "CSV export is not available because "
+                        + "the ZIP library could not be loaded."
+                    );
+
+                    return;
+                }
+
+                const tables = window.BasicAnalysisCsv.tables();
+
+                if (tables.length === 0) {
+                    window.alert("No tables are available for export.");
+
+                    return;
+                }
+
+                setExportBusy(true, "Preparing ZIP...");
+
+                try {
+                    const zip = new window.JSZip();
+
+                    tables.forEach(function (entry) {
+                        zip.file(entry.name + ".csv", entry.csv);
+                    });
+
+                    const zipBlob = await zip.generateAsync({
+                        type: "blob"
+                    });
+
+                    downloadBlob(zipBlob, "basicanalysis-tables-csv.zip");
+                } catch (error) {
+                    console.error(
+                        "BasicAnalysis CSV export failed:",
+                        error
+                    );
+
+                    window.alert(
+                        "The tables could not be exported as CSV."
+                    );
+                } finally {
+                    setExportBusy(false);
                 }
             }
 
@@ -2384,7 +2978,7 @@ def _render_navigation_script() -> str:
                     drilldownWrapper
                 );
 
-                appendExportFooter(
+                setExportColumnsNote(
                     exportCard,
                     primaryCard.dataset.exportColumns || ""
                 );
@@ -3022,6 +3616,28 @@ def _render_navigation_script() -> str:
                         event.stopPropagation();
 
                         exportAllEfficiencyTablesAsZip();
+                    }
+                );
+            }
+
+            if (exportPptxButton) {
+                exportPptxButton.addEventListener(
+                    "click",
+                    function (event) {
+                        event.stopPropagation();
+
+                        exportReportAsPptx();
+                    }
+                );
+            }
+
+            if (exportAllCsvButton) {
+                exportAllCsvButton.addEventListener(
+                    "click",
+                    function (event) {
+                        event.stopPropagation();
+
+                        exportAllTablesAsCsvZip();
                     }
                 );
             }

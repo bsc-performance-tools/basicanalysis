@@ -106,31 +106,24 @@ def _trace_resource_columns(
             ("threads", "Workers"),
         ),
         "gpu": (
-            ("gpu_streams", "GPU streams"),
             ("devices", "Devices"),
         ),
         "mpi_threads": (
-            ("processes", "Parallel units"),
             ("tasks", "MPI ranks"),
             ("threads", "Threads/rank"),
         ),
         "mpi_ompss": (
-            ("processes", "Parallel units"),
             ("tasks", "MPI ranks"),
             ("threads", "Workers/rank"),
         ),
         "mpi_gpu": (
-            ("processes", "Parallel units"),
             ("tasks", "MPI ranks"),
             ("gpu_streams_per_rank", "Streams/rank"),
-            ("gpu_streams", "GPU streams"),
             ("devices", "Devices"),
         ),
         "tasks_gpu": (
-            ("processes", "Parallel units"),
             ("tasks", "Processes"),
             ("gpu_streams_per_rank", "Streams/process"),
-            ("gpu_streams", "GPU streams"),
             ("devices", "Devices"),
         ),
 
@@ -171,7 +164,6 @@ def _execution_mapping_columns(
         "gpu": (
             ("nodes", "Nodes"),
             ("gpus_per_node", "GPUs/node"),
-            ("gpu_streams_per_node", "GPU streams/node"),
             ("streams_per_gpu", "Streams/GPU"),
         ),
 
@@ -193,14 +185,12 @@ def _execution_mapping_columns(
             ("nodes", "Nodes"),
             ("mpi_ranks_per_node", "MPI ranks/node"),
             ("gpus_per_node", "GPUs/node"),
-            ("gpu_streams_per_node", "GPU streams/node"),
             ("streams_per_gpu", "Streams/GPU"),
         ),
 
         "tasks_gpu": (
             ("nodes", "Nodes"),
             ("gpus_per_node", "GPUs/node"),
-            ("gpu_streams_per_node", "GPU streams/node"),
             ("streams_per_gpu", "Streams/GPU"),
         ),
 
@@ -218,8 +208,11 @@ def _execution_mapping_columns(
 def _format_mapping_value(
     mapping,
     field_name: str,
+    trace=None,
 ) -> str:
-    """Return a mapping value suitable for the HTML table."""
+    """Return a mapping value suitable for the HTML table. A value that is
+    not the same on all the nodes, ranks or GPUs (-1) is shown as its mean,
+    computed from the totals of the trace."""
 
     if mapping is None:
         return "-"
@@ -231,12 +224,56 @@ def _format_mapping_value(
     )
 
     if value == -1:
-        return "Non-uniform"
+        total_name, count_name = _MAPPING_MEANS.get(
+            field_name, (None, None))
+        if trace is None or total_name is None:
+            return "Non-uniform"
+        count = (getattr(mapping, "nodes", None) if count_name == "nodes"
+                 else getattr(trace, count_name, None))
+        return mean_text(getattr(trace, total_name, None), count)
 
     if value is None:
         return "-"
 
     return str(value)
+
+
+def mean_text(total, count) -> str:
+    """Mean of a quantity that is not the same for all the processes, nodes
+    or GPUs (total / count), marked "(mean)", so that mean x count = total.
+    "Non-uniform" when the totals are not known."""
+
+    try:
+        mean = float(total) / float(count)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return "Non-uniform"
+
+    if mean <= 0:
+        return "Non-uniform"
+
+    return "{} (mean)".format(
+        "{:.2f}".format(mean).rstrip("0").rstrip(".")
+    )
+
+
+def mean_streams_per_process_text(gpu_streams, tasks) -> str:
+    """Streams per process (or MPI rank) when the processes have different
+    numbers of streams: the mean (GPU streams / processes)."""
+
+    return mean_text(gpu_streams, tasks)
+
+
+# Totals of the mean of each non-uniform mapping value:
+# field -> (total attribute of the trace, count: "nodes" of the mapping or
+# an attribute of the trace).
+_MAPPING_MEANS = {
+    "mpi_ranks_per_node": ("tasks", "nodes"),
+    "threads_per_rank": ("processes", "tasks"),
+    "threads_per_node": ("processes", "nodes"),
+    "gpus_per_node": ("devices", "nodes"),
+    "gpu_streams_per_node": ("gpu_streams", "nodes"),
+    "streams_per_gpu": ("gpu_streams", "devices"),
+}
 
 
 def _format_trace_id(trace: TraceInfo) -> str:
@@ -258,11 +295,25 @@ def _format_resource_value(
 
     value = getattr(trace, field_name, "-")
 
+    # Threads per rank when the ranks have different numbers of threads:
+    # the mean (all the threads of the header / MPI ranks).
+    if (
+        field_name == "threads"
+        and not getattr(trace, "threads_uniform", True)
+    ):
+        return mean_text(
+            getattr(trace, "processes", None),
+            getattr(trace, "tasks", None),
+        )
+
     if (
         field_name == "gpu_streams_per_rank"
         and value == -1
     ):
-        return "Non-uniform"
+        return mean_streams_per_process_text(
+            getattr(trace, "gpu_streams", None),
+            getattr(trace, "tasks", None),
+        )
 
     if value is None:
         return "-"
@@ -477,6 +528,10 @@ def render_execution_mapping(
         trace.trace_id: trace.name
         for trace in traces
     }
+    traces_by_id = {
+        trace.trace_id: trace
+        for trace in traces
+    }
 
     lines = []
 
@@ -532,6 +587,7 @@ def render_execution_mapping(
             value = _format_mapping_value(
                 mapping,
                 field_name,
+                traces_by_id.get(trace_id),
             )
 
             lines.append(

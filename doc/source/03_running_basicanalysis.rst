@@ -288,8 +288,8 @@ This option affects the model presented in the standard output. The
 interactive Performance Report provides access to both models, allowing
 users to inspect the complementary information provided by each one.
 
-The classic and TALP-based models, including the Host and Device
-execution-domain analysis associated with the TALP-based model, are
+The classic and TALP-based models, including the Heterogeneous Model
+(Host and Device metrics) associated with the TALP-based model, are
 described in :doc:`05_methodology` and :doc:`06_metrics`.
 
 
@@ -426,10 +426,26 @@ application, list it first and preserve the input order:
    modelfactors.py --no-sort app_legacy_mpi.prv app_new_mpi_cuda.prv
 
 The comparison is supported for **Detailed** traces of MPI-based programming
-models, such as MPI, MPI+OpenMP, MPI+CUDA, and MPI+HIP. If a trace set with
-different programming models contains a Burst trace or a trace without MPI,
-BasicAnalysis stops and lists the traces that cannot be compared. These traces
-should be analyzed separately.
+models, such as MPI, MPI+OpenMP, MPI+CUDA, and MPI+HIP, and for *nsys2prv*
+traces. If a trace set with different programming models contains a Burst
+trace or another trace without MPI, BasicAnalysis stops and lists the traces
+that cannot be compared. These traces should be analyzed separately.
+
+Extrae and *nsys2prv* traces of the same application can be compared in the
+same way:
+
+.. code-block:: sh
+
+   modelfactors.py --no-sort app_extrae_1N.prv app_extrae_2N.prv \
+                   app_nsys_1N.prv app_nsys_2N.prv
+
+Extrae traces of GPU applications without MPI are also accepted in this case.
+The report then contains the **Extrae and nsys2prv Comparison** tab, with all
+the traces, and one tab per tool with the complete analysis of its traces,
+including their scalability. Compare regions of the execution that are
+equivalent in both tools. *nsys2prv* traces have the MPI metrics when they were
+converted with the MPI events (``nsys2prv -t mpi_event_trace``), and the tools can measure different durations (see
+:ref:`sec:methodology-programming-model-comparison`).
 
 The comparison always uses the hybrid metric workflow, which covers all
 MPI-based programming models, even when ``--metrics simple`` is selected.
@@ -546,7 +562,12 @@ now ``CUDA kernel execution``). BasicAnalysis therefore looks up each event
 it needs in the ``.pcf`` file of each trace: first by its known labels, then
 by a label pattern (for example ``HIP kernel``), and finally by its usual
 code, when only the label changed. The hardware counters are only looked up
-by their label, because their codes depend on the sampled metric set. The
+by their name, never by code, because their codes depend on the sampled
+metric set. Their names also depend on the metric set: some sets add the unit
+(``GR Active [Throughput %]``) and others do not (``GR Active``), and some
+write ``SMs Active`` and others ``SM Active``; both forms are accepted. When
+the ``.pcf`` declares the counters but the trace has no sample of them,
+BasicAnalysis says so in a warning. The
 configurations are then rewritten for that trace with the codes found and
 without labels. The standard output lists the code found for each event and
 how it was found:
@@ -603,6 +624,84 @@ configurations is translated, including events BasicAnalysis does not use
 (for example NVTX), by its label. The rewritten configurations are written
 to ``cfgs-<trace name>`` (or the folder given with ``-o``), and the codes
 used are printed.
+
+
+.. _sec:comm-kernels:
+
+Kernels counted as Device communication
+=======================================
+
+The Device communication is the time of the memory transfers of the GPU
+streams (the *Memory transfer* state in Extrae traces, and the memory
+copies and memsets in *nsys2prv* traces) and of the NCCL kernels, which are
+found automatically with both tools. Every other kernel is useful time. Some
+communication kernels are ordinary kernels, for example the kernels that
+pack and unpack the buffers of an MPI halo exchange, the all-reduce kernels
+of a framework, or a kernel that copies or accumulates the buffer of each
+step of a ring exchange. They can be counted as Device communication with:
+
+.. code-block:: text
+
+   --comm-kernels <file>
+
+with one pattern per line: a part of the kernel name or a regular
+expression, case ignored. Lines starting with ``#`` are comments, for
+example:
+
+.. code-block:: text
+
+   # halo exchange: pack and unpack the MPI buffers (CloverLeaf)
+   clover_(un)?pack_message
+   # ring exchange: buffer kernel of each ring step (nsys2prv)
+   vectorized_elementwise_kernel
+
+The patterns are Python regular expressions, so a line can select kernels
+more precisely:
+
+.. code-block:: text
+
+   # only this kernel: ^ and $ fix the start and the end of the name
+   ^vectorized_elementwise_kernel$
+   # two kernels in one line
+   all_reduce|all_gather
+   # \ before ( ) [ ] . * + ? to find them as characters
+   void copy_buffer\(float\*
+
+A pattern can select more kernels than expected (``elementwise_kernel``
+also selects ``unrolled_elementwise_kernel``): check the list of kernels in
+the standard output. A line that is not a valid regular expression stops
+BasicAnalysis with its line number.
+
+The patterns are searched in the names of the kernels in the ``.pcf`` of
+each trace, because the kernel ids change from trace to trace. In Extrae
+traces the name is the full C++ name of the kernel, with its template
+arguments, so a pattern can use any part of it (``clover_pack_message``
+above is inside the name of a lambda). The standard output lists the
+kernels found in each trace, with a short name, and their time, and warns
+about patterns without a kernel in a trace:
+
+.. code-block:: text
+
+   ==> Kernels counted as Device communication (--comm-kernels):
+       23: clover_pack_message_right
+       24: clover_pack_message_left
+       ...
+   ==> Time of these kernels: 0.242 s (Device communication, not useful time)
+
+The report lists them, with their time, for each execution under the Device
+table of the *Heterogeneous Model* view.
+
+The time of these kernels moves from the Device useful time to the Device
+communication, which changes the Device Load Balance, Communication
+Efficiency, Computation Scalability and Kernel Time. While they overlap a
+kernel of another stream of the same GPU, the GPU stays useful. In Extrae traces, the
+Runtime Model changes too, because its useful time includes the Device
+useful time; the Host metrics do not change. The kernel profile of the
+*Complementary Metrics* leaves these kernels out. In *nsys2prv* traces, the
+hardware counters relative to Kernel Time keep the time of all the kernels,
+because the counters are sampled for the whole GPU and include them. ``rawdata.csv`` gives the time
+of these kernels and of all the kernels. The option is only used with GPU
+traces; with other traces BasicAnalysis prints a warning and ignores it.
 
 
 Maximum trace size

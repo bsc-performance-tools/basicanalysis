@@ -21,7 +21,7 @@ copyright = u'2026, BSC Performance Tools'
 author = u'BSC Performance Tools'
 
 # The full version, including alpha/beta/rc tags
-release = u'26.11.dev'
+release = u'26.12.dev'
 
 
 # -- General configuration ---------------------------------------------------

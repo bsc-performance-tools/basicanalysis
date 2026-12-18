@@ -8,9 +8,9 @@ import sys
 from rawdata import *
 from collections import OrderedDict
 from metrics import SCALE_ANCHORS, efficiency_scale_position, get_default_provider
-from scaling import get_scaling_info
+from scaling import get_scaling_info, traditional_speedup_and_efficiency
 from iometrics import IO_FACTORS_DOC, io_useful_time, print_io_tables
-from tracemetadata import NSYS2PRV_DISPLAY_MODE, print_trace_mode_header
+from tracemetadata import nsys2prv_display_mode, print_trace_mode_header
 from configuration import (
     add_plot_trace_ids,
     configuration_caption,
@@ -57,6 +57,11 @@ except ImportError:
 # Raw I/O information is still collected and may be reported for diagnostic
 # purposes, but it does not modify the standard efficiency metrics.
 ENABLE_IO_AWARE_METRICS = False
+
+
+def _any_non_avail(*values):
+    """True when one of the values is Non-Avail (not measured)."""
+    return any(value == 'Non-Avail' for value in values)
 
 
 # Contains all model factor entries with a printable name.
@@ -687,7 +692,13 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
                 #    mod_factors['load_balance'][trace] = raw_data['useful_plus_io_avg'][trace] \
                 #                                     / raw_data['useful_plus_io_max'][trace] * 100.0
                 #else:
-                mod_factors['load_balance'][trace] = raw_data['useful_avg'][trace] \
+                # GPU traces: Host units + physical devices, Non-Avail
+                # without their measures (rawdata.set_gpu_flattened_useful).
+                if _any_non_avail(raw_data['useful_avg'][trace],
+                                  raw_data['useful_max'][trace]):
+                    mod_factors['load_balance'][trace] = 'Non-Avail'
+                else:
+                    mod_factors['load_balance'][trace] = raw_data['useful_avg'][trace] \
                                                  / raw_data['useful_max'][trace] * 100.0
         except:
             mod_factors['load_balance'][trace] = 'NaN'
@@ -701,7 +712,10 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
                 #    mod_factors['comm_eff'][trace] = raw_data['useful_plus_io_max'][trace] \
                 #                                 / raw_data['runtime'][trace] * 100.0
                 #else:
-                mod_factors['comm_eff'][trace] = raw_data['useful_max'][trace] / raw_data['runtime'][trace] * 100.0
+                if _any_non_avail(raw_data['useful_max'][trace]):
+                    mod_factors['comm_eff'][trace] = 'Non-Avail'
+                else:
+                    mod_factors['comm_eff'][trace] = raw_data['useful_max'][trace] / raw_data['runtime'][trace] * 100.0
         except:
             mod_factors['comm_eff'][trace] = 'NaN'
 
@@ -750,7 +764,11 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
                 #    mod_factors['parallel_eff'][trace] = float(raw_data['useful_plus_io_avg'][trace]) \
                 #                                     / float(raw_data['runtime'][trace]) * 100.0
                 #else:
-                mod_factors['parallel_eff'][trace] = mod_factors['load_balance'][trace] \
+                if _any_non_avail(mod_factors['load_balance'][trace],
+                                  mod_factors['comm_eff'][trace]):
+                    mod_factors['parallel_eff'][trace] = 'Non-Avail'
+                else:
+                    mod_factors['parallel_eff'][trace] = mod_factors['load_balance'][trace] \
                                                      * mod_factors['comm_eff'][trace] / 100.0
         except:
             mod_factors['parallel_eff'][trace] = 'NaN'
@@ -817,6 +835,9 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
                         mod_factors['comp_scale'][trace] = raw_data['burst_useful_tot'][trace_list[0]] \
                                                    / raw_data['burst_useful_tot'][trace] \
                                                    * work_ratio * 100.0
+                elif _any_non_avail(raw_data['useful_tot'][trace_list[0]],
+                                    raw_data['useful_tot'][trace]):
+                    mod_factors['comp_scale'][trace] = 'Non-Avail'
                 else:
                     if scaling == 'strong':
                         mod_factors['comp_scale'][trace] = raw_data['useful_tot'][trace_list[0]] \
@@ -880,7 +901,11 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
             mod_factors_scale_plus_io['comp_scale'][trace] = 'NaN'
 
         try:  # except NaN
-            if len(trace_list) > 1:
+            if _any_non_avail(mod_factors['parallel_eff'][trace]) or (
+                    len(trace_list) > 1
+                    and _any_non_avail(mod_factors['comp_scale'][trace])):
+                mod_factors['global_eff'][trace] = 'Non-Avail'
+            elif len(trace_list) > 1:
                 mod_factors['global_eff'][trace] = mod_factors['parallel_eff'][trace] \
                                                * mod_factors['comp_scale'][trace] / 100.0
             else:
@@ -1101,6 +1126,13 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
         except:
             other_metrics['efficiency'][trace] = 'NaN'
 
+        # With a user-defined workload, Speedup and Efficiency above use the
+        # workload ratio. The traditional values (elapsed time and resources
+        # only) are also kept, for the Execution Overview.
+        if scaling == 'workload':
+            traditional_speedup_and_efficiency(
+                other_metrics, raw_data, trace_list, trace, proc_ratio)
+
     return (
         mod_factors, 
         mod_factors_scale_plus_io, 
@@ -1235,7 +1267,7 @@ def print_mod_factors_table(mod_factors, other_metrics, mod_factors_scale_plus_i
         elif trace_mode[trace] == "Sampling":
             mode_string = trace_mode[trace]
         elif trace_mode[trace].startswith("nsys2prv"):
-            mode_string = NSYS2PRV_DISPLAY_MODE
+            mode_string = nsys2prv_display_mode(trace_mode[trace])
         line_trace_mode += mode_string.rjust(value_to_adjust)
         label_trace_mode.append(mode_string)
 

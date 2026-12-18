@@ -11,7 +11,9 @@ the Execution Overview to verify the analyzed configurations, then use the
 Runtime Model to identify the main sources of efficiency loss. For hybrid
 applications, its Outer and Inner levels give a more detailed view of each
 parallel runtime, while the Heterogeneous Model identifies where accelerator-related
-inefficiencies manifest. For *nsys2prv* traces with GPU metrics, GPU Hardware
+inefficiencies manifest. For *nsys2prv* traces the report does not show the
+Runtime Model, and the Heterogeneous Model is the starting point of the
+analysis (see :doc:`06_metrics`). For *nsys2prv* traces with GPU metrics, GPU Hardware
 Counters shows how the GPU resources are exercised while the device is
 active. I/O Analysis provides a complementary view of the weight of File I/O
 and of its Data Access and File Management components. Finally, the Scaling view shows
@@ -39,10 +41,12 @@ analysis views, shown when they apply to the analyzed traces:
 * **Runtime Model**: the model of the parallel runtime of the application,
   for example *MPI*, *OpenMP*, or *CUDA*, or *Hybrid (MPI+X)* when the
   application combines MPI with a second runtime (MPI+OpenMP, MPI+CUDA,
-  MPI+HIP)
+  MPI+HIP). Not shown for *nsys2prv* traces, whose model is the
+  Heterogeneous Model
 * **Heterogeneous Model** (formerly *Host/Device Model*), for accelerator
   applications
-* **GPU Hardware Counters** (*nsys2prv* traces with GPU metrics)
+* **Complementary Metrics**, for GPU traces: one section per factor of the
+  Heterogeneous Model, with the evidence that explains it
 * **I/O Analysis**
 * **Scaling**
 
@@ -132,7 +136,7 @@ characteristics of the analyzed traces.
 .. _fig-report-execution-overview:
 
 .. figure:: images/report-execution-overview.png
-   :width: 90%
+   :width: 75%
    :align: center
    :alt: BasicAnalysis Execution Overview
 
@@ -144,11 +148,31 @@ have the same trace mode (for example *Detailed*, or *nsys2prv*), it is shown
 once above the table; a **Trace mode** column appears only when the analyzed
 traces have different modes. In particular, check the
 programming model, parallel resources, and accelerator configuration when
-applicable.
+applicable. The tables give only the values that cannot be computed from the
+others: the parallel units (MPI ranks × threads or streams per rank, used in
+the column headers of the efficiency tables), the number of GPU streams
+(MPI ranks × Streams/rank) and the GPU streams per node (GPUs/node ×
+Streams/GPU) are not repeated. When a value is not the same for all the
+processes, nodes or GPUs (for example a different number of GPU streams per
+process, or of threads per MPI rank, as given in the trace header), it is
+shown as the mean, marked *(mean)*: the mean times the number of processes,
+nodes or GPUs is the total.
 
 The General Metrics table provides the main execution quantities used to
 compare the analyzed configurations, including elapsed time, Speedup,
-Efficiency, IPC, and processor frequency when available.
+Efficiency, IPC, and processor frequency when available:
+
+* with a user-defined workload (``--workload``), Efficiency and Speedup are
+  shown twice: the traditional values, from the elapsed times and the
+  resources only, and the **Workload-adjusted** values, which use the
+  workload ratio (see :doc:`06_metrics`);
+* in GPU traces, IPC and frequency are given separately for the Host and the
+  Device: **Host average IPC** and **Host average frequency**, from the CPU
+  hardware counters of the Host threads (Extrae traces), and **Device average
+  frequency**, the GPC clock of the GPU hardware counters (nsys2prv traces
+  with GPU metrics), averaged while the GPU is active. There is no Device
+  IPC: the GPU metrics recorded by Nsight Systems have no instruction
+  counter.
 
 When several execution configurations are analyzed, these values provide an
 initial indication of whether application performance improves as resources
@@ -255,12 +279,13 @@ TALP model. The Device metrics are shown first.
 .. figure:: images/report-execution-domains_1.png
    :width: 80%
    :align: center
-   :alt: BasicAnalysis Host and Device execution-domain analysis
+   :alt: BasicAnalysis Heterogeneous Model view
 
-   Host and Device execution-domain analysis.
+   Heterogeneous Model: Device and Host metrics (CloverLeaf, MPI+CUDA, 4, 8
+   and 16 GPUs).
 
-:numref:`fig-report-execution-domains` shows an example of the Host and Device
-execution-domain analysis.
+:numref:`fig-report-execution-domains` shows an example of the Heterogeneous
+Model.
 
 The Device domain characterizes accelerator execution through Device Parallel
 Efficiency and its Load Balance, Communication, and Orchestration components,
@@ -283,58 +308,319 @@ Use the Runtime Model to determine **which runtime contributes to the
 efficiency loss**, and the Heterogeneous Model view to determine **where
 accelerator-related inefficiencies manifest**.
 
-A low execution-domain metric identifies where a performance loss becomes
+A low Host or Device metric identifies where a performance loss becomes
 visible. Detailed runtime or trace analysis may still be required to determine
 the underlying cause.
 
 
-GPU Hardware Counters
+.. _complementary-metrics-view:
+
+Complementary Metrics
 ---------------------
 
-For *nsys2prv* traces whose Nsight Systems report includes GPU metrics, the
-**GPU Hardware Counters** view characterizes how the GPU resources are
-exercised while the device is active. It complements the Device metrics of
-the Heterogeneous Model, which characterize how effectively the
-accelerator is kept supplied with useful work over the execution.
+The **Complementary Metrics** view explains the factors of the Heterogeneous
+Model, for Extrae and *nsys2prv* GPU traces. The Heterogeneous Model says
+which factor loses efficiency; this view has one section per factor, with the
+question to answer and the plots and tables that help to answer it. The
+values are indicators and evidence, not new factors of the model.
+
+Start from the factor that loses the most, read its section, and then
+confirm the hypothesis in the trace with Paraver. The kernels come first,
+because the Device factors are based on the useful computation time, which is
+the time of the compute kernels.
+
+.. list-table:: Sections of the Complementary Metrics view
+   :header-rows: 1
+   :widths: 28 44 14 14
+
+   * - Section
+     - Question
+     - Extrae
+     - *nsys2prv*
+   * - Kernel Time Distribution
+     - Which kernels take the useful computation time, and how long does each
+       launch run?
+     - ✓
+     - ✓ (no grid and block sizes)
+   * - Device Load Balance
+     - Do all the GPUs have the same useful computation time?
+     - ✓
+     - ✓
+   * - Device Communication Efficiency
+     - How much time do the GPUs communicate without computing, and in which
+       operations?
+     - ✓
+     - ✓
+   * - Device Orchestration Efficiency
+     - Are the GPUs idle, and what does the Host do meanwhile: feed them or
+       other work?
+     - ✓
+     - ✓
+   * - Offloading Efficiency
+     - Which GPU calls take the time of the Host: waiting for the Device, or
+       launching and managing its work?
+     - ✓
+     - ✓
+   * - Device Computation Scalability
+     - Why does the useful computation take more or less time across the
+       executions: more work, or kernels that use the GPU differently?
+     - kernels
+     - kernels and GPU counters
+
+Below its question, each section shows the value of its factor in every
+execution. Only the sections and parts with values are shown. The parts that
+only complete the evidence are closed: click their title to open them. The
+printable report has the same sections, with the closed parts open.
 
 .. _fig-report-gpu-hardware-counters:
 
 .. figure:: images/report-gpu-hardware-counters.png
    :width: 90%
    :align: center
-   :alt: BasicAnalysis GPU Hardware Counters view
+   :alt: BasicAnalysis Complementary Metrics view: Kernel Time Distribution
 
-   GPU Hardware Counters.
+   Complementary Metrics (vLLM Llama-3.1-Minitron-4B Width, batch size 1
+   and 256, ``--workload 1,256``, *nsys2prv* traces): Kernel Time
+   Distribution.
 
-The view, shown in :numref:`fig-report-gpu-hardware-counters`, includes:
+.. _fig-report-complementary-sm-host:
 
-* **SM Utilization**, the degree to which the SMs issue instructions while
-  the GPU is active (not a fraction of the peak instruction throughput), and
-  its factors **SM Coverage** (are the available SMs given
-  work?) and **SM Issue Efficiency** (do the active SMs issue instructions?).
-  They use the same efficiency colour scale as the other views.
-* **Indicators** that explain the SM Utilization chain: GPU Active (a
-  consistency check with the kernel events), Achieved Occupancy (run
-  average, not per kernel), Tensor Core Activity, DRAM Read and Write
-  Bandwidth, and GPC Clock. A higher indicator value is not necessarily
-  better, so they are shown in a single neutral colour, and
-  their Metric Details explain how to read each indicator and what low and
-  high values mean, instead of giving an efficiency verdict.
-* A **Diagnostic path** that summarizes the diagnostic workflow of
-  :ref:`gpu-hardware-counter-metrics`: SM Coverage, then SM Issue
-  Efficiency, explained with Achieved Occupancy and the DRAM bandwidth, and
-  finally Tensor Core Activity and the GPC Clock as context. The path helps
-  formulate hypotheses to investigate in the trace with Paraver, not assign a
-  root cause.
-* A trend plot of SM Utilization and its factors when several executions are
-  analyzed.
+.. figure:: images/report-complementary-sm-host.png
+   :width: 85%
+   :align: center
+   :alt: BasicAnalysis Complementary Metrics view: Offloading Efficiency
 
-As in the other views, click any value to open its Metric Details.
+   Complementary Metrics (same executions): Offloading Efficiency.
 
-The metrics are averages over the whole execution weighted by the GPU
-activity. They are not part of the multiplicative efficiency model and are
-not valid per kernel. See :ref:`gpu-hardware-counter-metrics` for their
-definitions.
+
+Kernel Time Distribution
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+The plot (:numref:`fig-report-gpu-hardware-counters`) shows the kernels with
+the most kernel time, in three panels with the same kernels: the **share** of
+the kernel time, the number of **launches**, and the **duration of one
+launch** (mean, and a line from the minimum to the maximum, in logarithmic
+scale). The kernel time is the measured duration of all the launches of a
+kernel, added up. A kernel can take a large share because it is launched many
+times or because each launch is long.
+
+* Many launches of a few microseconds point to launch overhead: the GPU gets
+  little work per launch.
+* A wide range next to the mean shows launches of very different length.
+
+The table below has the same values and, in Extrae traces, the **grid**
+(blocks per grid) and the **block** (threads per block). A grid with fewer
+blocks than the GPU has SMs leaves SMs idle. All the kernels are in
+``kernel_launch_config.csv``. With several executions, **Explore the time of
+each kernel** (closed) shows the time in seconds of the kernels selected in a
+list.
+
+Long kernel names are shortened in the plots; hover a name to see it
+complete. In *nsys2prv* traces, the launches are read from the kernel events
+of the GPU streams. Their records are not always in time order and the
+kernels of a stream can overlap, so each start is paired with the next end
+of its stream.
+
+
+Device Load Balance
+~~~~~~~~~~~~~~~~~~~
+
+The first plot shows the useful computation time and the kernel launches of
+each GPU, with a dashed line at the mean and the busiest GPU in a darker
+colour. Device Load Balance is the mean divided by the maximum of the
+computation time. With several executions, buttons select the execution.
+
+The table says why the busiest GPU has more time: its launches compared with
+the mean, and its mean kernel duration compared with all the GPUs. More
+launches point to the distribution of the work; longer kernels, to the size
+of the problem in that GPU or to a slower GPU. **Which kernels make the
+busiest GPU different?** gives the difference kernel by kernel
+(``gpu_imbalance_kernels.csv``), and **Values of each GPU** the complete
+table (``gpu_distribution.csv``).
+
+
+Device Communication Efficiency
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The first plot shows, for each GPU, the useful computation and the
+**communication outside compute kernels**: the communication time in which
+the GPU runs no compute kernel. The factor is the maximum computation divided
+by the maximum of both added, and the plot marks the two GPUs that give these
+maximums.
+
+**Communication operations** shows which operations take the time: NCCL
+kernels, memory copies, memset (only *nsys2prv* traces) and the kernels given
+with ``--comm-kernels``. Only the time **outside** compute kernels lowers the
+factor; the **overlap** is communication at the same time as compute kernels.
+With several executions, the table gives the calls per GPU and the mean
+duration of each one, with their ratio to the first execution: more
+operations per GPU and slower operations both lower the factor. All the
+operations are in ``device_communication_breakdown.csv``.
+
+**Transfers between the Host and the GPUs** shows the number of memory copies
+in each direction, separated into below 2 KB and 2 KB or more, and their
+volume; the table adds the mean size. Many small copies spend more time in
+the fixed cost of each copy than in moving data. *nsys2prv* traces also give
+the copies between GPUs. They need the size of the copies in the trace (the
+*Memcopy size* event); without it, only the number is shown. The NCCL kernels
+and memset are not copies and are not counted here.
+
+**Weight of the communication** (closed) gives the communication time outside
+compute kernels :math:`D` relative to the GPU time, to the GPU busy time and
+to the compute kernel time. A communication that is a small part of the
+elapsed time can still be large next to the computation, and that is what
+lowers the factor. For example, in a ring benchmark (*nsys2prv*, 4, 8 and 16
+GPUs) it is 70.8%, 505% and 644% of the compute kernel time, and Device
+Communication Efficiency is 59.1%, 16.7% and 13.6%.
+
+
+Device Orchestration Efficiency
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The plot has two bars per execution, one for the **Device** and one for the
+**Host**, in % of the execution time or in seconds:
+
+* to the left of the dotted line, the Device works (compute kernels or
+  communication), and the Host bar shows in light colours what the Host does
+  meanwhile;
+* to the right, the Device is idle, and the Host bar shows what the Host does
+  during that idle time: other work, MPI, kernel launches, synchronization,
+  memory calls or other GPU calls.
+
+Each bar adds up the time of each activity: it is not a timeline. The bars
+are the mean of the GPUs, and the factor is 100% minus the idle time of the
+least idle GPU; the table gives the mean, the least and the most idle GPU.
+
+* **Idle with the Host in other work**: the Host does not feed the GPU. Look
+  for work that can be moved to the GPU or done while a kernel runs.
+* **Idle with the Host in MPI**: the GPU waits for the communication of the
+  Host. It lowers this factor, not the Device Communication Efficiency.
+* **Idle with the Host launching**: the kernels are shorter than the time to
+  launch them.
+* **Idle with the Host in synchronization**: the Host is in a waiting call
+  although no work runs on its GPU.
+
+The plot says what happens at the same time, not what causes the idle time.
+**Idle time of each GPU** has the same split for every GPU. Two closed parts
+complete the section: **Streams of each process**, with the streams that run
+kernels and how often two or more run at once, and **Kernels running during
+Host MPI** (Extrae traces with MPI).
+
+
+Offloading Efficiency
+~~~~~~~~~~~~~~~~~~~~~
+
+**Where does the Host time outside MPI go?**
+(:numref:`fig-report-complementary-sm-host`) splits the Host time outside MPI,
+the base of the factor, into parts that add up to 100%. The useful Host
+computation is the Offloading Efficiency, and the other parts are its loss:
+
+* **Synchronization while the Device works**: the Host waits for the kernels.
+  It is expected when the Host has nothing else to do.
+* **Synchronization while the Device is idle**: the Host waits, but no kernel
+  or communication runs on its GPU.
+* **Kernel launch**, **memory** and **other GPU calls**: the cost of managing
+  the Device. It matters when the kernels are short.
+
+The values are in ``device_offload_breakdown.csv``. **GPU calls with the most
+Host time** shows, for each call, its share, the number of calls per Host
+process and the mean duration. A call takes a large share because it is made
+many times, as the launches of short kernels, or because each one is long, as
+waiting for the Device. It is Host time, not the duration of the operation on
+the Device.
+
+**All the calls of the Host** (closed) splits the whole Host time, with MPI
+in Extrae traces, and contains the **call breakdown**
+(``host_cuda_call_breakdown.csv``). In *nsys2prv* traces, its buttons copy
+the command that opens each trace in Paraver with the view
+``cfgs-report/<trace>.cuda_calls_by_name.cfg``: a timeline of the Host
+threads with one colour per call, and the table of the time in each call. At
+full zoom, each pixel covers milliseconds and takes the colour of any call
+inside it, so frequent short calls seem to fill the timeline: zoom in to see
+the gaps, and read the time in the table. The Host threads that are not Host
+units are not shown in the report; they are listed in the standard output.
+
+
+Device Computation Scalability
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+With several executions, the section starts with the kernels that change the
+kernel time:
+
+* **Which kernels make the kernel time grow?** The kernel time of each
+  execution in seconds, with the kernels that grow the most in colour (at
+  most 8) and the others in grey. They are not always the kernels that take
+  the most time, which are in Kernel Time Distribution; the sentence above the
+  plot says how much of the time and of the increase they explain.
+* **Why does the time of these kernels grow?** Their kernel time, launches and
+  duration of one launch. A kernel adds time when it has more launches and
+  their duration does not decrease in the same proportion, or when each launch
+  is longer. All the kernels are in ``kernel_scaling.csv``.
+
+With GPU hardware counters (*nsys2prv* traces with GPU metrics), four parts
+show how the kernels use the GPU. Each one has a different base (see
+:ref:`gpu-assessment-indicators`):
+
+* **How much work do the kernels do?** The work of the SM Issue, Tensor Core,
+  DRAM Read and DRAM Write counters, as the **seconds at full use**: the time
+  that the same work would take with the resource at 100%. Compare its growth
+  with the growth of the kernel time, in the first row. Similar growth points
+  to more work; when the kernel time grows more than all of them, the kernels
+  use the GPU less.
+* **Computational resources or device memory?** The same counters in % of the
+  kernel time. High memory activity with low computation points to kernels
+  limited by the device memory; low values of both, to kernels that do not
+  use the GPU fully. The GPC Clock is below the plot, as context.
+* **Counters while the GPU is active**: Tensor Core Activity, Achieved
+  Occupancy and DRAM bandwidth relative to GPU Active. GPU Active includes the
+  communication kernels, and the kernel time of the plot does not, so the two
+  bases give different values when the application uses NCCL. In the ring with
+  16 GPUs, Tensor Core Activity is 59.4% of the kernel time, but 7.97% while
+  the GPU is active.
+* **Computational resource utilization**: SM Utilization and its factors, SM
+  Coverage (are the available SMs given work?) and SM Issue Efficiency (do the
+  active SMs issue instructions, or do their warps wait?). It is the only
+  table of the section with the colours of the efficiencies.
+
+All these values describe the whole execution; they are not valid for one
+kernel. See :ref:`gpu-hardware-counter-metrics` for their definitions.
+
+The counters are sampled for the whole GPU and also count the communication
+kernels (NCCL, ``--comm-kernels``). The colours of the SM table are therefore
+only for the samples in which **only computation kernels** run. A second
+table, without colours, has the samples with only communication kernels, with
+both, and the whole GPU. The cells say *Not separated* when the counters and
+the kernel events are out of step and the samples cannot be assigned to a type
+of kernel. These values are in ``sm_utilization_by_kernel_type.csv``.
+
+The table without colours also has **GPU Active**, and the **SM use over the
+whole execution**, which is GPU Active × SM Utilization. GPU Active is not an
+efficiency of the kernels: the idle time of the GPU is explained in Device
+Orchestration Efficiency.
+
+DRAM values above 100% can come from copies made while no kernel runs.
+Extrae traces do not have GPU hardware counters: for them, this section shows
+which kernels add time and whether they have more launches or longer ones.
+
+At the end of the view, the **Diagnostic path** summarizes the workflow of
+:ref:`gpu-hardware-counter-metrics`, and the **Analysis focus** how the
+counters are sampled and normalized. Both are closed until they are clicked.
+
+
+Links with the Heterogeneous Model
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The Metric Details of Host Parallel Efficiency, Offloading Efficiency,
+Device Load Balance, Device Orchestration Efficiency, Device Communication
+Efficiency and Device Computation Scalability end with **Complementary
+evidence**: links to the sections of this view with the evidence of the
+factor, and what to look for there.
+
+Click any value of the tables to open its Metric Details. Except for the SM
+Utilization Efficiency, the values have a single neutral colour, because a
+higher value is not necessarily better; their Metric Details explain what low
+and high values mean. The values that are only in the plots show them when the
+mouse is over them.
 
 
 I/O Analysis
@@ -348,13 +634,14 @@ File I/O (POSIX, ANSI C, and MPI-IO calls) captured in the analyzed traces.
 .. figure:: images/report-io-analysis.png
    :width: 90%
    :align: center
-   :alt: BasicAnalysis I/O analysis
+   :alt: BasicAnalysis I/O efficiency table
 
-   I/O Analysis.
+   Efficiency table of the I/O Analysis view for five executions with
+   112 MPI processes and different I/O chunk sizes.
 
 The **I/O Analysis** view is shown in
-:numref:`fig-report-io-analysis`. Its efficiency table starts with **I/O
-Critical-Path Efficiency**, the I/O cost on the critical path of the
+:numref:`fig-report-io-analysis`. Its efficiency table starts with **Global
+I/O Efficiency**, the I/O cost on the critical path of the
 execution, which is the product of:
 
 * **I/O Efficiency**, the time spent in I/O, itself the product of **Data
@@ -452,7 +739,11 @@ workload, weak scaling with the resource of its ratio, or strong scaling),
 how it was chosen, and the ratio of each trace. Weak scaling is shown only
 when it was detected or forced for that level. In the efficiency tables,
 the metrics computed with a workload ratio are marked with a warning sign, whose
-tooltip gives the option and the ratios.
+tooltip gives the option and the ratios. With a user-defined workload, the
+Heterogeneous Model shows the **Device (traditional)** table, computed
+without the workload ratio, above the **Device (workload-adjusted)** table;
+the two differ only in Device Computation Scalability and Device Global
+Efficiency (see :doc:`06_metrics`).
 
 .. _fig-report-scaling-performance:
 
@@ -486,8 +777,8 @@ can include:
   components.
 * Runtime-specific Parallel Efficiency contributions.
 * MPI Load Balance, Communication, Serialization, and Transfer Efficiency.
-* Host execution-domain metrics.
-* Device execution-domain metrics.
+* Host metrics of the Heterogeneous Model.
+* Device metrics of the Heterogeneous Model.
 * I/O-related metrics when available.
 
 Computation Scalability and its associated factors are evaluated relative to a
@@ -523,9 +814,9 @@ as shown :numref:`fig-report-metrics-details`.
 .. figure:: images/report-metrics-details.png
    :align: center
    :width: 95%
-   :alt: Metric Details view for Device Offload Efficiency
+   :alt: Metric Details view for Offloading Efficiency
 
-   Metric Details view for Device Offload Efficiency. The dialog provides the
+   Metric Details view for Offloading Efficiency. The dialog provides the
    metric definition, interpretation of the selected value, and recommended
    next diagnostic steps.
 
@@ -546,8 +837,8 @@ and the corresponding metric value. It then provides:
 The information presented in **Metric Details** is adapted to the selected
 metric and its analysis context. This is particularly relevant for hybrid
 applications, where the report distinguishes between application-level metrics,
-contributions from the different parallel runtimes, and Host/Device
-execution-domain metrics.
+contributions from the different parallel runtimes (Runtime Model), and
+Host and Device metrics (Heterogeneous Model).
 
 
 Comparing Complementary Views
@@ -601,12 +892,72 @@ Utilization and its factors. The exported tables keep the trace
 identifiers of the columns (``[T1]``, ``[T2]``, ...), so that they can be
 referenced in papers and slides.
 
-:numref:`fig-report-export-menu` shows the export menu for saving an efficiency
-table from the Runtime Model view as a PNG image.
+The image is the table as shown in the report, without text below it. What
+the columns are (for example *Columns: Processes × GPUs per process*) is
+written in the PNG file as metadata, with the table title: the
+``Description`` and ``Title`` fields, which image tools show (for example
+``exiftool table.png``) but which are not drawn in the image.
+
+Every table of the report views can also be saved as CSV, to reuse the values
+in a spreadsheet or a script:
+
+* the **Download CSV** button at the top left of a table saves that table;
+* **All tables (CSV, ZIP)**, in the **Data** group of the export menu, saves
+  every table of the report in one ZIP archive, one file per table, named
+  after the view and the table (for example
+  ``heterogeneous-model--execution-domains-device.csv``).
+
+The efficiency values are written with six decimals, not rounded as in the
+report, and without the ``%`` sign. Other cells are written as shown in the
+report. The indentation of the metric hierarchy is kept as two spaces per
+level, and a header that spans several columns is repeated in each of them.
+The files are UTF-8 with a byte order mark, so that spreadsheets read the
+``×`` and ``µ`` signs correctly. The table of Paraver commands of the
+Execution Overview has no CSV button.
+
+:numref:`fig-report-export-menu` shows the export menu in the Heterogeneous
+Model view: PNG images of the efficiency tables, CSV files of all the tables,
+the printable report and the assessment slides. The **Download CSV** button
+of the Device table is at its top left.
+
+**Assessment slides (PowerPoint)**, in the **Report** group of the export menu,
+saves ``basicanalysis-assessment-slides.pptx``: the start of an assessment deck
+on the POP assessment template, with the BasicAnalysis results placed as the
+analysts use them in assessments, not the whole report:
+
+* the title, *We need your help* and closing slides of the template, for the
+  analyst to complete (report number, code, analyst);
+* **Background**: the programming model and the configuration of each trace,
+  with the fields of the template to complete (customer, code and version,
+  input, software environment, hardware platform);
+* **Scalability**: the speedup and efficiency plots, when there are several
+  traces;
+* **Efficiency metrics**: the efficiency tables as the images of the PNG
+  export, with room for comments beside them; what the columns are is in the
+  speaker notes of the slide and in the alternative text of the image. With
+  GPU traces, only the tables of the Heterogeneous Model; without GPUs, every
+  efficiency table of the report;
+* **Detailed analysis based on eff. metrics**: with GPU traces, the plots of
+  the Complementary Metrics, first Kernel Time Distribution and then one
+  section per factor that is not green in some execution, with its value and
+  its question. Without GPUs, it is empty for the analyst;
+* **Conclusions and suggestions**, empty for the analyst.
+
+The slides are those of the template itself: the template file is included in
+the report, and the export fills its layouts (Title Only, Title and Content,
+Section Header). The guidance slides and the internal slides of the template
+are not included. The export is made in the browser, from the report as it is
+shown, so the efficiency thresholds changed in the report are kept in the
+table images, and they decide which factors have plots. The Runtime Model
+tables and the plots of the green factors can be added by hand: the efficiency
+tables and the plots of the report can be saved as images. The template is ``assessment_templates/pop3.pptx`` in the
+BasicAnalysis folder.
 
 The complete report can be exported using **Print / Save as PDF**. This
 generates the printable report from the current analysis data and opens the
-browser print dialog, where the report can be saved as PDF.
+browser print dialog, where the report can be saved as PDF. The tables and
+plots are fitted to the width of the page, and a table with too many columns is
+printed in parts that repeat its first column.
 
 PDF generation is therefore initiated explicitly from the interactive report;
 BasicAnalysis does not automatically generate a PDF during normal execution.
@@ -634,6 +985,10 @@ instead of the views described above:
 
    Programming Model Comparison of MPI, MPI+OpenMP, and MPI+CUDA executions.
 
+When *nsys2prv* traces are compared with Extrae traces, the first tab is named
+**Extrae and nsys2prv Comparison** and explains the differences between the
+metrics of both tools.
+
 The **Programming Model Comparison** tab contains:
 
 * the programming models compared and the reference execution used for
@@ -658,14 +1013,16 @@ while the value of an MPI+CUDA execution describes the MPI Load Balance of the
 Host.
 
 Each programming-model tab contains the complete report of the traces of that
-model, analyzed as an independent set: Execution Overview, Parallel Runtime
-Model, Heterogeneous Model, I/O Analysis, and, when the tab contains several
+model, analyzed as an independent set: Execution Overview, Runtime Model,
+Heterogeneous Model, I/O Analysis, and, when the tab contains several
 traces, Scaling. The report of each tab is the same report that BasicAnalysis
 generates when those traces are analyzed alone, and it provides its own
 navigation, Metric Details, and export functions.
 
 The **Print comparison** button prints the Programming Model Comparison tab
-or saves it as PDF. The report of each programming model is printed from its
+or saves it as PDF, in landscape pages. With more than eight traces, the
+General metrics and Efficiency metrics tables are printed in parts of up to
+eight traces, and each part repeats the Metric column. The report of each programming model is printed from its
 own export menu.
 
 A typical comparison starts in the Programming Model Comparison tab to
@@ -687,7 +1044,7 @@ analyses. A typical analysis follows this progression:
 #. **Explain the runtime contribution** using the Outer and Inner levels of
    the Hybrid model.
 #. For accelerator applications, **identify where the inefficiency manifests**
-   using the Host and Device execution domains.
+   using the Host and Device metrics of the Heterogeneous Model.
 #. When File I/O activity is relevant, **evaluate its weight and distribution**
    using I/O Analysis.
 #. **Examine how the relevant factors evolve** across configurations in the

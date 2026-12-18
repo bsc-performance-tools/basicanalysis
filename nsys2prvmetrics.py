@@ -49,7 +49,11 @@ from tracemetadata import (
     NSYS2PRV_METRICS_LABEL_RE,
 )
 from utils import run_command, move_files
+import gpuidle
 import nsys2prvevents
+from gpuassessment import (classify_cuda_call, host_calls_raw_data_doc, parse_cuda_calls_by_name,
+                           host_calls_by_name, device_comm_by_name,
+                           host_call_group_times)
 
 
 # Values of the CUDA memcpy event (63000001) in nsys2prv traces.
@@ -74,12 +78,15 @@ NSYS2PRV_STREAM_LABEL_RE = re.compile(
 # GPU hardware counters sampled by Nsight Systems (--gpu-metrics-devices)
 # on the Metrics GPU<n> thread of each device, every 100 us by default.
 # Each cfg (cfgs/nsys2prv/hwc_<key>.cfg) integrates one counter over the
-# whole trace (value x ns). The SM, warp and tensor counters are nested in
-# GR Active and are integrated as they are; the DRAM and clock counters are
-# integrated multiplied by GR Active, to obtain averages weighted by the
-# GPU activity. The DRAM counters are also integrated as they are: these
-# integrals are not used by the metrics, but are written to rawdata.csv as
-# the amount of data read and written relative to the peak bandwidth.
+# whole trace (value x ns). The SM, warp, tensor and DRAM counters are
+# integrated as they are: each 100 us sample is an average over its period,
+# so in a sample where the GPU is busy a fraction f of the time both the
+# counter and GR Active carry f, and their ratio of integrals is the value
+# while the GPU is active, whatever the kernel granularity. The clock is a
+# level, not a rate diluted by the idle part of a sample, and is integrated
+# multiplied by GR Active, to obtain the clock weighted by the GPU activity.
+# The DRAM integrals are also the amount of data read and written relative
+# to the peak bandwidth (rawdata.csv).
 HWC_COUNTERS = (
     # key, event, nsys2prv label
     ('gr_active', 9402, 'GR Active [Throughput %]'),
@@ -88,18 +95,21 @@ HWC_COUNTERS = (
     ('tensor_active', 9405, 'Tensor Active [Throughput %]'),
     ('warps_in_flight', 9412, 'Compute Warps in Flight [Throughput %]'),
     ('unallocated_warps', 9415, 'Unallocated Warps in Active SMs [Throughput %]'),
-    ('dram_read', 9418, 'DRAM Read Bandwidth [Throughput %] x GR Active'),
-    ('dram_write', 9419, 'DRAM Write Bandwidth [Throughput %] x GR Active'),
     ('gpc_clock', 9400, 'GPC Clock Frequency x GR Active'),
+    # The key names keep "unweighted" from the time when the DRAM integrals
+    # were also computed multiplied by GR Active, so that rawdata.csv files
+    # saved since then still give the DRAM metrics.
     ('dram_read_unweighted', 9418, 'DRAM Read Bandwidth [Throughput %]'),
     ('dram_write_unweighted', 9419, 'DRAM Write Bandwidth [Throughput %]'),
 )
 
 HWC_KEYS = tuple(key for key, _event, _label in HWC_COUNTERS)
 
-# Integrals that are only written to rawdata.csv. The metrics do not need
-# them, so results saved before they existed still give the metrics.
-HWC_RAW_ONLY_KEYS = ('dram_read_unweighted', 'dram_write_unweighted')
+# Integrals that results saved by older versions may not have: without
+# them only the DRAM metrics are Non-Avail. (Before 26.12 the DRAM averages
+# used integrals multiplied by GR Active, which counted the partly idle
+# samples twice; those integrals are no longer computed.)
+HWC_DRAM_KEYS = ('dram_read_unweighted', 'dram_write_unweighted')
 
 # Raw data of the hardware counters. They are only printed in rawdata.csv
 # when a trace has them, so that the raw data of Extrae traces is unchanged.
@@ -109,6 +119,50 @@ hwc_raw_data_doc = OrderedDict(
     + [('hwc_' + key + '_int', 'Integral of ' + label + ' (value x ns)')
        for key, _event, label in HWC_COUNTERS]
 )
+
+# Optional raw data of nsys2prv traces: only written to rawdata.csv when a
+# trace has it, so that the raw data of other traces is unchanged.
+# Kernels taken as Device communication with --comm-kernels: only written
+# to rawdata.csv when the option is used and a kernel name matches.
+# Counters of the estimate of the GPU activity during compute kernels only
+# (raw key suffix, nsys2prvevents resolution name).
+COMPUTE_ONLY_COUNTERS = (
+    ('gr_active', 'gr_active'),
+    ('sms_active', 'sms_active'),
+    ('sm_issue', 'sm_issue'),
+    ('tensor_active', 'tensor_active'),
+    ('dram_read_unweighted', 'dram_read'),
+    ('dram_write_unweighted', 'dram_write'),
+)
+# A sample is "compute only" when the compute kernels take at least this
+# share of the time the GPU runs kernels in the sample.
+COMPUTE_ONLY_SHARE = 0.95
+
+compute_only_raw_data_doc = OrderedDict(
+    [('hwc_compute_only_time',
+      'Compute kernel time in counter samples without communication kernels (us)'),
+     ('hwc_compute_kernel_time',
+      'Compute kernel time in the counter samples (us)'),
+     ('hwc_busy_gr_gap',
+      'Mean difference between GR Active and the kernel-busy time of the counter samples (points)')]
+    + [('hwc_compute_only_' + key + '_int',
+        'Integral of ' + label + ' in counter samples without communication kernels (value x ns)')
+       for key, _event, label in HWC_COUNTERS
+       if key in dict(COMPUTE_ONLY_COUNTERS)]
+)
+
+
+comm_kernels_raw_data_doc = OrderedDict([
+    ('comm_kernel_time', 'Time of the kernels given with --comm-kernels, '
+                         'counted as Device communication (us)'),
+    ('kernel_time_all', 'Time of all the kernels, with the ones given with '
+                        '--comm-kernels (us)'),
+])
+
+optional_raw_data_doc = OrderedDict(
+    list(hwc_raw_data_doc.items()) + list(compute_only_raw_data_doc.items())
+    + list(host_calls_raw_data_doc.items())
+    + list(comm_kernels_raw_data_doc.items()))
 
 # Device hardware counter metrics (computed from hwc_raw_data_doc).
 mod_device_hwc_factors_doc = OrderedDict([
@@ -137,7 +191,12 @@ def init_nsys2prv_cfgs(root_dir):
         'kernels_streams': os.path.join(nsys_dir, 'kernels_streams.cfg'),
         'memcpy_streams': os.path.join(nsys_dir, 'memcpy_streams.cfg'),
         'nccl_streams': os.path.join(nsys_dir, 'nccl_streams.cfg'),
+        'nccl_values_streams': os.path.join(nsys_dir, 'nccl_values_streams.cfg'),
+        'kernel_values_streams': os.path.join(nsys_dir, 'kernel_values_streams.cfg'),
         'cuda_calls_host': os.path.join(nsys_dir, 'cuda_calls_host.cfg'),
+        'cuda_calls_by_name': os.path.join(nsys_dir, 'cuda_calls_by_name_host.cfg'),
+        'cuda_call_count_by_name': os.path.join(
+            nsys_dir, 'cuda_call_count_by_name_host.cfg'),
         # Traces with MPI events (nsys2prv -t mpi_event_trace).
         'mpi_outside_host': os.path.join(nsys_dir, 'mpi_outside_host.cfg'),
         'cuda_calls_in_mpi': os.path.join(nsys_dir, 'cuda_calls_in_mpi.cfg'),
@@ -479,11 +538,15 @@ def get_nsys2prv_execution_mapping(prv_file):
     return _execution_mapping_from_streams(threads['streams'])
 
 
-def parse_nsys2prv_host_calls(path, threads):
+def parse_nsys2prv_host_calls(path, threads, inside=True):
     """Time inside CUDA calls per thread (microseconds) from the analyzer of
     cuda_calls_host.cfg (exported in nanoseconds).
 
     The rows are labelled with the .row labels, in thread order.
+    inside: the window is 1 inside the calls and 0 outside (cuda_calls_host,
+    cuda_calls_in_mpi). When no thread has such calls, the table has only the
+    column of the value 0 (the whole time): the time inside is then 0. With
+    inside=False the column of the 0 is the time to read (mpi_outside_host).
     Returns {thread_obj: time}.
     """
     values = {}
@@ -492,15 +555,17 @@ def parse_nsys2prv_host_calls(path, threads):
 
     rows = []
     with open(path) as stats_file:
-        next(stats_file, None)  # column header
+        header = next(stats_file, '').split('\t')
+        no_calls = inside and len(header) > 1 and header[1].strip() == '0'
         for raw_line in stats_file:
             parts = raw_line.rstrip('\n').split('\t')
             if not parts[0].strip():
                 break
             try:
-                rows.append((parts[0].strip(), float(parts[1])))
+                value = float(parts[1])
             except (IndexError, ValueError):
                 break
+            rows.append((parts[0].strip(), 0.0 if no_calls else value))
 
     labels = threads['labels']
     if len(rows) == len(labels):
@@ -515,6 +580,8 @@ def parse_nsys2prv_host_calls(path, threads):
     return values
 
 
+# MPI calls, with the event types of Extrae.
+MPI_CALL_CODES = (50000001, 50000002, 50000003, 50000004, 50000005)
 MPI_OTHER_TYPE = 50000003
 MPI_INIT_VALUE = 31
 MPI_FINALIZE_VALUE = 32
@@ -675,12 +742,15 @@ def compute_device_hwc_factors(raw_data, trace):
         SM Issue Efficiency = I_SMIssue / I_SMsActive
       Achieved Occupancy    = I_WarpsInFlight / I_SMsActive
       Tensor Core Activity  = I_Tensor / I_GR
-      DRAM Read/Write       = I_(DRAM x GR) / I_GR
+      DRAM Read/Write       = I_DRAM / I_GR
       GPC Clock             = I_(Clock x GR) / I_GR
 
-    SM Utilization = SM Coverage x SM Issue Efficiency. The GR-weighted
-    ratios do not need to attribute the samples to kernels: GR Active is
-    about 0 while the GPU is idle.
+    SM Utilization = SM Coverage x SM Issue Efficiency. The ratios to I_GR
+    do not need to attribute the samples to kernels: GR Active is about 0
+    while the GPU is idle, and in a partly busy sample the counter and GR
+    Active are diluted alike. The DRAM averages assume that DRAM traffic
+    happens while GR Active is above 0: copies by the copy engines outside
+    kernels raise them (see the limitations in the documentation).
 
     Returns {metric key: value}, with 'Non-Avail' when the trace has no
     hardware counters and 'NaN' when a ratio cannot be computed.
@@ -690,9 +760,12 @@ def compute_device_hwc_factors(raw_data, trace):
     def raw(key):
         return raw_data.get(key, {}).get(trace, 'Non-Avail')
 
-    integrals = {key: raw('hwc_' + key + '_int') for key in HWC_KEYS
-                 if key not in HWC_RAW_ONLY_KEYS}
-    if any(value in ('Non-Avail', 'NaN', None) for value in integrals.values()):
+    def missing(value):
+        return value in ('Non-Avail', 'NaN', None)
+
+    integrals = {key: raw('hwc_' + key + '_int') for key in HWC_KEYS}
+    if any(missing(value) for key, value in integrals.items()
+           if key not in HWC_DRAM_KEYS):
         return factors
 
     def ratio(numerator, denominator, scale=100.0):
@@ -719,8 +792,10 @@ def compute_device_hwc_factors(raw_data, trace):
     factors['dev_hwc_sm_issue_eff'] = ratio(integrals['sm_issue'], integrals['sms_active'])
     factors['dev_hwc_achieved_occupancy'] = ratio(integrals['warps_in_flight'], integrals['sms_active'])
     factors['dev_hwc_tensor_activity'] = ratio(integrals['tensor_active'], gr)
-    factors['dev_hwc_dram_read'] = ratio(integrals['dram_read'], gr, scale=1.0)
-    factors['dev_hwc_dram_write'] = ratio(integrals['dram_write'], gr, scale=1.0)
+    for metric, key in (('dev_hwc_dram_read', 'dram_read_unweighted'),
+                        ('dev_hwc_dram_write', 'dram_write_unweighted')):
+        if not missing(integrals[key]):
+            factors[metric] = ratio(integrals[key], gr)
 
     clock = ratio(integrals['gpc_clock'], gr, scale=1.0)
     if clock != 'NaN' and clock > HWC_CLOCK_HZ_THRESHOLD:
@@ -743,35 +818,54 @@ def create_device_hwc_factors(raw_data, trace_list):
 
 def aggregate_nsys2prv_device_metrics(kernel_rows, memcpy_rows, nccl_rows,
                                       stream_to_device,
-                                      memory_values=MEMORY_OPERATION_VALUES):
+                                      memory_values=MEMORY_OPERATION_VALUES,
+                                      comm_kernel_rows=()):
     """Aggregate the Device activity per device.
 
     Each *_rows argument is a list of (thread_obj, start, end, value) in
     microseconds. Rows of threads that are not GPU streams are ignored.
 
-    Per device:
-      useful        = | union(kernels) |
-      communication = | union(copies, memset, NCCL) minus useful |
-
     Per stream (for the Parallel Runtime Model, as the Running state of each
     stream in Extrae traces):
-      useful        = | union(kernels of the stream) |
+      useful        = | union(kernels of the stream) minus comm kernels |
+
+    Per device:
+      useful        = | union(useful of its streams) |
+      communication = | union(copies, memset, NCCL, comm kernels) minus useful |
 
     memory_values: values of the memcpy event that are memory operations
     (found in the .pcf of the trace, nsys2prvevents.resolve_memory_values).
+    comm_kernel_rows: intervals of the kernels given with --comm-kernels
+    (rows of kernel_values_streams.cfg already selected by kernel value).
+    They are taken out of the useful time of their stream and counted as
+    communication. Without them the result is the same as before.
     """
     memory_values = {float(value) for value in memory_values}
     from rawdata import merge_intervals, subtract_intervals, sum_intervals
 
-    useful_by_device = defaultdict(list)
-    useful_by_stream = defaultdict(list)
+    kernels_by_stream = defaultdict(list)
+    comm_kernels_by_stream = defaultdict(list)
     comm_by_device = defaultdict(list)
 
     for thread_obj, start, end, value in kernel_rows:
+        if thread_obj in stream_to_device and value > 0.0:
+            kernels_by_stream[thread_obj].append((start, end))
+
+    for thread_obj, start, end, value in comm_kernel_rows:
         device_key = stream_to_device.get(thread_obj)
         if device_key is not None and value > 0.0:
-            useful_by_device[device_key].append((start, end))
-            useful_by_stream[thread_obj].append((start, end))
+            comm_kernels_by_stream[thread_obj].append((start, end))
+            comm_by_device[device_key].append((start, end))
+
+    useful_by_stream = {}
+    useful_by_device = defaultdict(list)
+    for thread_obj in stream_to_device:
+        useful = merge_intervals(kernels_by_stream.get(thread_obj, []))
+        if thread_obj in comm_kernels_by_stream:
+            useful = subtract_intervals(
+                useful, merge_intervals(comm_kernels_by_stream[thread_obj]))
+        useful_by_stream[thread_obj] = useful
+        useful_by_device[stream_to_device[thread_obj]].extend(useful)
 
     for thread_obj, start, end, value in memcpy_rows:
         device_key = stream_to_device.get(thread_obj)
@@ -788,10 +882,12 @@ def aggregate_nsys2prv_device_metrics(kernel_rows, memcpy_rows, nccl_rows,
         'useful_device_max': 0.0,
         'useful_memtransf_device_total': 0.0,
         'useful_memtransf_device_max': 0.0,
+        'comm_kernel_total': 0.0,
+        'kernel_total': 0.0,
         'per_device': {},
         'useful_by_stream': {
-            thread_obj: sum_intervals(merge_intervals(useful_by_stream.get(thread_obj, [])))
-            for thread_obj in stream_to_device
+            thread_obj: sum_intervals(useful)
+            for thread_obj, useful in useful_by_stream.items()
         },
     }
 
@@ -804,16 +900,29 @@ def aggregate_nsys2prv_device_metrics(kernel_rows, memcpy_rows, nccl_rows,
         comm_total = sum_intervals(comm_flat)
         comm_only_total = sum_intervals(comm_only)
         useful_comm_total = useful_total + comm_only_total
+        comm_kernel_streams = [thread_obj for thread_obj in comm_kernels_by_stream
+                               if stream_to_device[thread_obj] == device_key]
+        comm_kernel_total = sum_intervals(merge_intervals(
+            [interval for thread_obj in comm_kernel_streams
+             for interval in comm_kernels_by_stream[thread_obj]]))
 
         result['per_device'][device_key] = {
             'useful_total': useful_total,
             'memtransfer_total': comm_total,
             'memtransfer_only_total': comm_only_total,
             'useful_memtransf_total': useful_comm_total,
+            'comm_kernel_total': comm_kernel_total,
+            'useful_intervals': useful_flat,
+            'comm_only_intervals': comm_only,
         }
 
         result['useful_device_total'] += useful_total
         result['useful_memtransf_device_total'] += useful_comm_total
+        result['comm_kernel_total'] += comm_kernel_total
+        result['kernel_total'] += sum_intervals(merge_intervals(
+            [interval for thread_obj in stream_to_device
+             if stream_to_device[thread_obj] == device_key
+             for interval in kernels_by_stream.get(thread_obj, [])]))
         result['useful_device_max'] = max(result['useful_device_max'], useful_total)
         result['useful_memtransf_device_max'] = max(
             result['useful_memtransf_device_max'], useful_comm_total)
@@ -872,7 +981,7 @@ def resolve_nsys2prv_events(pcf_path, event_map=None):
 
     Returns {'resolution': {name: Resolution}, 'codes': {reference code:
     code in the trace, or None}, 'memory_values': values of the memcpy
-    event that are memory operations}.
+    event that are memory operations, 'memory_kinds': {kind: value}}.
     """
     from rawdata import parse_pcf_event_values
 
@@ -889,7 +998,8 @@ def resolve_nsys2prv_events(pcf_path, event_map=None):
     for line in nsys2prvevents.format_resolution(resolution, memory, memory_how):
         print(line)
     missing = [name for name, found in resolution.items()
-               if found.code is None and name in nsys2prvevents.FIXED_EVENTS]
+               if found.code is None and name in nsys2prvevents.FIXED_EVENTS
+               and name != 'memcpy_size']
     if missing:
         print('==WARNING== nsys2prv events not found in the .pcf: {}. Give '
               'their codes with --nsys2prv-events.'.format(', '.join(missing)))
@@ -902,7 +1012,608 @@ def resolve_nsys2prv_events(pcf_path, event_map=None):
     codes = {nsys2prvevents.ALL_EVENTS[name].code: found.code
              for name, found in resolution.items()}
     return {'resolution': resolution, 'codes': codes,
-            'memory_values': tuple(memory.values())}
+            'memory_values': tuple(memory.values()),
+            'memory_kinds': OrderedDict(memory)}
+
+
+def resolve_comm_kernels(pcf_path, kernel_code, patterns):
+    """Kernels of a trace taken as Device communication (--comm-kernels).
+
+    patterns: list of (text, compiled regex). Each is searched in the
+    names of the values of the kernel event in the .pcf (the kernel ids
+    change from trace to trace, the names do not).
+
+    Returns ({kernel value: name}, [patterns without a match]).
+    """
+    from rawdata import parse_pcf_event_values
+
+    if not patterns or kernel_code is None:
+        return OrderedDict(), []
+    names = parse_pcf_event_values(pcf_path, kernel_code)
+    matched = OrderedDict()
+    unmatched = []
+    for text, regex in patterns:
+        found = False
+        for value, name in sorted(names.items()):
+            if value != 0 and regex.search(name):
+                matched[value] = name
+                found = True
+        if not found:
+            unmatched.append(text)
+    return matched, unmatched
+
+
+def print_comm_kernels(comm_kernels, unmatched, display_name=None):
+    """Standard output of --comm-kernels for one trace: the kernels found
+    ({value: name}) and the patterns without a kernel. display_name, when
+    given, shortens the names (long C++ names of Extrae traces)."""
+    if comm_kernels:
+        print('==> Kernels counted as Device communication (--comm-kernels):')
+        for value, name in comm_kernels.items():
+            print('    {}: {}'.format(
+                value, display_name(name) if display_name else name))
+    else:
+        print('==WARNING== No kernel of the trace matches --comm-kernels: '
+              'all kernels are useful time.')
+    if unmatched:
+        print('==WARNING== --comm-kernels patterns without a kernel in this '
+              'trace: ' + ', '.join(unmatched))
+
+
+# Longest short kernel name kept with its template arguments.
+SHORT_KERNEL_NAME_MAX = 40
+
+
+def short_kernel_name(name):
+    """Short name of a kernel label of an Extrae .pcf, for the standard
+    output and the report. Extrae labels are 'abbreviated [full name]', and
+    with C++ templates the abbreviation is the same for many kernels
+    ('void clover::par_ranged1d_kernel'), so the short name comes from the
+    full name: the function of the &(name(...)) pattern of the lambdas
+    (CloverLeaf), or the name without 'void ' and the parameters, and
+    without the template arguments when long."""
+    full = name
+    match = re.search(r'\[(.*)\]\s*$', name)
+    if match:
+        full = match.group(1)
+    match = re.search(r'&\(?(\w+)\(', full)
+    if match:
+        return match.group(1)
+    short = re.sub(r'^void\s+', '', full.strip()).split('(')[0].strip()
+    if len(short) > SHORT_KERNEL_NAME_MAX:
+        short = short.split('<')[0].strip()
+    return short or name
+
+
+def comm_kernels_by_trace(raw_data, trace_list):
+    """Kernels given with --comm-kernels, for the report:
+    {trace: (names, time in s)}, only traces where a kernel matched."""
+    result = OrderedDict()
+    for trace in trace_list:
+        names = raw_data.get('comm_kernels', {}).get(trace) or []
+        if not names:
+            continue
+        try:
+            seconds = float(raw_data.get('comm_kernel_time', {}).get(trace)) / 1e6
+        except (TypeError, ValueError):
+            seconds = None
+        result[trace] = (list(names), seconds)
+    return result
+
+
+def _pcf_values(pcf_path, code):
+    """{value: label} of an event of the .pcf; {} without the event."""
+    from rawdata import parse_pcf_event_values
+
+    if code is None:
+        return {}
+    return parse_pcf_event_values(pcf_path, code)
+
+
+def _natural_key(text):
+    """Sort key with the numbers as numbers (node1:D2 before node1:D10)."""
+    return [int(part) if part.isdigit() else part
+            for part in re.split(r'(\d+)', str(text))]
+
+
+def _stream_task(thread_obj):
+    """Task of a GPU stream thread object 'THREAD a.t.s' ('a.t')."""
+    parts = str(thread_obj).split()[-1].split('.')
+    return '.'.join(parts[:2])
+
+
+def _trace_units_per_us(prv_file):
+    """Time units of the trace in one us: ns, unless the header says us."""
+    try:
+        match = _HEADER_END_RE.match(_read_header_line(prv_file))
+        if match and match.group(2) == 'us':
+            return 1.0
+    except (OSError, ValueError):
+        pass
+    return NS_PER_US
+
+
+def scan_kernel_rows(prv_file, kernel_code, threads):
+    """Kernel executions of the GPU stream threads, read from the .prv:
+    list of (thread_obj, start, end, value) in us, one row per execution.
+
+    The kernel event (kernel_code) has the kernel value at the start and 0
+    at the end. The records of nsys2prv traces are not always in time
+    order and the kernels of a stream can overlap (a kernel starts before
+    the previous one ends), so a Paraver timeline of the kernel value cuts
+    those kernels at the next start; here each start is paired with the
+    next end of its thread in the order of the file (first started, first
+    ended). threads: the GPU stream thread objects ('THREAD a.t.th')."""
+    import gzip
+    from collections import deque
+
+    code = str(int(kernel_code))
+    marker = ':' + code + ':'
+    scale = _trace_units_per_us(prv_file)
+    wanted = set(threads)
+    pending = defaultdict(deque)
+    rows = []
+    opener = gzip.open if prv_file.endswith('.gz') else open
+    with opener(prv_file, 'rt') as prv:
+        for line in prv:
+            if marker not in line or not line.startswith('2:'):
+                continue
+            fields = line.rstrip().split(':')
+            thread_obj = 'THREAD {}.{}.{}'.format(*fields[2:5])
+            if thread_obj not in wanted:
+                continue
+            time_ns = float(fields[5])
+            events = fields[6:]
+            for index in range(0, len(events) - 1, 2):
+                if events[index] != code:
+                    continue
+                value = float(events[index + 1])
+                queue = pending[thread_obj]
+                if value > 0:
+                    queue.append((time_ns, value))
+                elif queue:
+                    start_ns, start_value = queue.popleft()
+                    if time_ns > start_ns:
+                        rows.append((thread_obj, start_ns / scale,
+                                     time_ns / scale, start_value))
+    return rows
+
+
+def clip_rows(rows, region):
+    """Rows (thread_obj, start, end, value) in us inside the region analyzed,
+    (begin, end) in us; all of them without a region."""
+    if region is None:
+        return rows
+    return [(thread_obj, max(start, region[0]), min(end, region[1]), value)
+            for thread_obj, start, end, value in rows
+            if min(end, region[1]) > max(start, region[0])]
+
+
+def clip_samples(samples, region):
+    """Counter samples (scan_counter_samples) inside the region analyzed."""
+    if region is None:
+        return samples
+    return {thread_obj: [row for row in rows
+                         if region[0] <= row[0] <= region[1]]
+            for thread_obj, rows in samples.items()}
+
+
+def _shift(intervals, offset):
+    return [(start - offset, end - offset) for start, end in intervals]
+
+
+# Directions of the transfers (kinds of nsys2prvevents; memset is not one).
+TRANSFER_DIRECTIONS = ('h2d', 'd2h', 'd2d')
+
+
+def scan_transfers(prv_file, memcpy_code, size_code, memory_kinds, threads,
+                   region=None):
+    """Memory copies of the GPU streams by direction, read from the .prv:
+    raw data {'transfer_<h2d|d2h|d2d>_count', '_bytes', '_large_count'
+    (SMALL_TRANSFER_BYTES or more)}, as extraegpu.transfers.
+
+    The record of the start of a copy has its direction (memcpy_code) and
+    its size in bytes (size_code). The bytes are left out for a direction
+    with some copy without size, and all of it without the events.
+    memory_kinds: {kind: value of the memcpy event}; region: (begin, end) in
+    us, only the copies that start in it."""
+    import gzip
+    from extraegpu import SMALL_TRANSFER_BYTES
+
+    if memcpy_code is None:
+        return {}
+    code, size_key = str(int(memcpy_code)), str(size_code)
+    marker = ':' + code + ':'
+    kinds = {str(int(memory_kinds[kind])): kind
+             for kind in TRANSFER_DIRECTIONS if kind in memory_kinds}
+    wanted = set(threads)
+    counts = {kind: [0.0, 0.0, 0.0, 0.0] for kind in kinds.values()}
+    scale = _trace_units_per_us(prv_file)
+    opener = gzip.open if prv_file.endswith('.gz') else open
+    with opener(prv_file, 'rt') as prv:
+        for line in prv:
+            if marker not in line or not line.startswith('2:'):
+                continue
+            fields = line.rstrip().split(':')
+            events = dict(zip(fields[6::2], fields[7::2]))
+            kind = kinds.get(events.get(code))
+            if kind is None or ('THREAD {}.{}.{}'.format(*fields[2:5])
+                                not in wanted):
+                continue
+            if region is not None and not (
+                    region[0] <= float(fields[5]) / scale < region[1]):
+                continue
+            entry = counts[kind]
+            entry[0] += 1.0
+            size = events.get(size_key)
+            if size is None:
+                entry[3] += 1.0
+                continue
+            entry[1] += float(size)
+            entry[2] += float(size) >= SMALL_TRANSFER_BYTES
+    raw = {}
+    for kind, (count, volume, large, unsized) in counts.items():
+        raw['transfer_{}_count'.format(kind)] = count
+        if not unsized:
+            raw['transfer_{}_bytes'.format(kind)] = volume
+            raw['transfer_{}_large_count'.format(kind)] = large
+    return raw
+
+
+def _merge_intervals(intervals):
+    merged = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return merged
+
+
+def _intersect_intervals(first, second):
+    result = []
+    i = j = 0
+    while i < len(first) and j < len(second):
+        start = max(first[i][0], second[j][0])
+        end = min(first[i][1], second[j][1])
+        if start < end:
+            result.append([start, end])
+        if first[i][1] < second[j][1]:
+            i += 1
+        else:
+            j += 1
+    return result
+
+
+class _Cover:
+    """Covered length of consecutive windows by sorted merged intervals."""
+
+    def __init__(self, intervals):
+        self.intervals = intervals
+        self.index = 0
+
+    def length(self, start, end):
+        intervals = self.intervals
+        while self.index < len(intervals) and intervals[self.index][1] <= start:
+            self.index += 1
+        total = 0.0
+        k = self.index
+        while k < len(intervals) and intervals[k][0] < end:
+            total += min(end, intervals[k][1]) - max(start, intervals[k][0])
+            k += 1
+        return total
+
+
+def scan_counter_samples(prv_file, codes, metric_threads):
+    """Samples of the GPU counters of the Metrics GPU threads:
+    {thread_obj: [(time_us, {key: value}), ...]} in time order.
+    codes: {key: event code}."""
+    import gzip
+
+    by_code = {str(int(code)): key for key, code in codes.items()}
+    wanted = set(metric_threads)
+    samples = defaultdict(list)
+    scale = NS_PER_US
+    try:
+        match = _HEADER_END_RE.match(_read_header_line(prv_file))
+        if match and match.group(2) == 'us':
+            scale = 1.0
+    except (OSError, ValueError):
+        pass
+    opener = gzip.open if prv_file.endswith('.gz') else open
+    with opener(prv_file, 'rt') as prv:
+        for line in prv:
+            if not line.startswith('2:'):
+                continue
+            fields = line.rstrip().split(':')
+            thread_obj = 'THREAD {}.{}.{}'.format(*fields[2:5])
+            if thread_obj not in wanted:
+                continue
+            values = {}
+            events = fields[6:]
+            for index in range(0, len(events) - 1, 2):
+                key = by_code.get(events[index])
+                if key is not None:
+                    values[key] = float(events[index + 1])
+            if values:
+                samples[thread_obj].append((float(fields[5]) / scale, values))
+    for rows in samples.values():
+        rows.sort(key=lambda row: row[0])
+    return samples
+
+
+def metric_thread_devices(threads):
+    """Device of each Metrics GPU<n> thread: the device D<n> of the GPU
+    streams of the same process. {thread_obj: device_key}."""
+    labels = dict(threads['labels'])
+    result = {}
+    for thread_obj in threads['metrics']:
+        match = re.search(r'GPU\s*(\d+)', labels.get(thread_obj, ''))
+        if not match:
+            continue
+        task = _task_of(thread_obj)
+        for stream, device in threads['streams'].items():
+            device_match = re.search(r'D(\d+)$', device)
+            if (_task_of(stream) == task and device_match
+                    and device_match.group(1) == match.group(1)):
+                result[thread_obj] = device
+                break
+    return result
+
+
+def sample_group(in_compute, in_comm, in_both):
+    """Group of a counter sample by the kernels that run in it: 'compute',
+    'comm' (communication kernels), 'both' or 'none'. A sample has one type
+    only when that type alone takes at least COMPUTE_ONLY_SHARE of the time
+    with kernels."""
+    busy = in_compute + in_comm - in_both
+    if busy <= 0:
+        return 'none'
+    if in_compute - in_both >= COMPUTE_ONLY_SHARE * busy:
+        return 'compute'
+    if in_comm - in_both >= COMPUTE_ONLY_SHARE * busy:
+        return 'comm'
+    return 'both'
+
+
+def compute_only_counters(samples, metric_devices, compute_rows, comm_rows):
+    """Estimate of the GPU counters during the compute kernels only.
+
+    The counters are sampled for the whole GPU (every 100 us by default),
+    so they also count the communication kernels (NCCL, --comm-kernels).
+    The samples where the compute kernels take at least COMPUTE_ONLY_SHARE
+    of the kernel-busy time of the sample are kept; their integrals give
+    the activity of the compute kernels. Each sample covers the time until
+    the next sample of its thread.
+
+    samples: scan_counter_samples; metric_devices: metric_thread_devices;
+    compute_rows, comm_rows: (device, start, end) in us of the compute and
+    communication kernels of the GPU streams.
+
+    Returns the raw data of compute_only_raw_data_doc (integrals in
+    value x ns), or {} without samples, and 'sm_groups': {group of
+    sample_group: {'time': us, 'samples', counter key: integral in value x
+    us}}, for gpuassessment.create_sm_group_factors."""
+    compute = defaultdict(list)
+    comm = defaultdict(list)
+    for device, start, end in compute_rows:
+        compute[device].append((start, end))
+    for device, start, end in comm_rows:
+        comm[device].append((start, end))
+
+    raw = {'hwc_compute_only_time': 0.0, 'hwc_compute_kernel_time': 0.0}
+    integrals = defaultdict(float)
+    groups = {name: defaultdict(float)
+              for name in ('compute', 'comm', 'both', 'none')}
+    gap_total = 0.0
+    gap_count = 0
+    for thread_obj, rows in samples.items():
+        device = metric_devices.get(thread_obj)
+        if device is None or len(rows) < 2:
+            continue
+        compute_merged = _merge_intervals(compute[device])
+        comm_merged = _merge_intervals(comm[device])
+        cover_compute = _Cover(compute_merged)
+        cover_comm = _Cover(comm_merged)
+        cover_both = _Cover(_intersect_intervals(compute_merged, comm_merged))
+        for (start, values), (end, _next) in zip(rows, rows[1:]):
+            length = end - start
+            if length <= 0:
+                continue
+            in_compute = cover_compute.length(start, end)
+            in_comm = cover_comm.length(start, end)
+            in_both = cover_both.length(start, end)
+            busy = in_compute + in_comm - in_both
+            raw['hwc_compute_kernel_time'] += in_compute
+            name = sample_group(in_compute, in_comm, in_both)
+            group = groups[name]
+            group['time'] += length
+            group['samples'] += 1
+            for key, value in values.items():
+                group[key] += value * length
+            if 'gr_active' in values:
+                gap_total += abs(values['gr_active'] - 100.0 * busy / length)
+                gap_count += 1
+            if name != 'compute':
+                continue
+            raw['hwc_compute_only_time'] += in_compute - in_both
+            for key, value in values.items():
+                integrals[key] += value * length * NS_PER_US
+    if not gap_count:
+        return {}
+    raw['hwc_busy_gr_gap'] = gap_total / gap_count
+    raw['sm_groups'] = {name: dict(group) for name, group in groups.items()}
+    for key, _name in COMPUTE_ONLY_COUNTERS:
+        raw['hwc_compute_only_' + key + '_int'] = integrals.get(key, 0.0)
+    return raw
+
+
+def kernel_profile(kernel_rows, kernel_names, stream_to_device,
+                   comm_values=(), useful_by_device=None):
+    """Kernel profile of an nsys2prv trace, with the raw data of the Extrae
+    GPU view (extraegpu), for the Complementary Metrics sections Kernel Time
+    and Profiling, Kernel Scalability and Kernel Distribution Across
+    Devices:
+
+    - extrae_kernels: one entry per kernel name (time added over the
+      streams, launches, minimum and maximum duration; no grid and block),
+      largest time first;
+    - kernel_time_bin_<key>: kernel time in each duration range;
+    - kernel_streams_total / kernel_stream_processes and stream_active_time
+      / stream_concurrent_time / stream_max_concurrent: streams with kernels
+      per process and the time with one / two or more of them running
+      kernels;
+    - extrae_gpus: per GPU, processes, kernel-active time (useful_by_device:
+      the useful time of the device, as the Device Load Balance), kernel
+      time (total and of each kernel) and launches.
+
+    kernel_rows: (thread_obj, start, end, value) in us, one row per kernel
+    execution (scan_kernel_rows); kernel_names:
+    {value: label} of the kernel event in the .pcf; the kernels given with
+    --comm-kernels (comm_values) are Device communication and left out.
+    Rows of threads that are not GPU streams are left out. Returns {}
+    without kernels."""
+    from extraegpu import KERNEL_DURATION_BINS, short_kernel_name
+    from rawdata import merge_intervals, sum_intervals
+
+    comm = {float(value) for value in comm_values}
+    names = {float(value): label for value, label in kernel_names.items()}
+    kernels = OrderedDict()
+    bins = OrderedDict((key, 0.0) for key, _low, _high in KERNEL_DURATION_BINS)
+    by_stream = defaultdict(list)
+    gpus = {}
+    for thread_obj, start, end, value in kernel_rows:
+        device = stream_to_device.get(thread_obj)
+        if device is None or value <= 0.0 or value in comm:
+            continue
+        duration = end - start
+        name = names.get(value, 'Kernel {:g}'.format(value))
+        entry = kernels.setdefault(name, {
+            'name': name, 'short': short_kernel_name(name), 'time_us': 0.0,
+            'launches': 0.0, 'grid_min': None, 'grid_max': None,
+            'block_min': None, 'block_max': None,
+            'duration_min': duration, 'duration_max': duration})
+        entry['time_us'] += duration
+        entry['launches'] += 1.0
+        entry['duration_min'] = min(entry['duration_min'], duration)
+        entry['duration_max'] = max(entry['duration_max'], duration)
+        duration_ns = duration * NS_PER_US
+        for key, low, high in KERNEL_DURATION_BINS:
+            if low <= duration_ns < high or (key == 'lt10us'
+                                             and duration_ns < low):
+                bins[key] += duration
+                break
+        by_stream[thread_obj].append((start, end))
+        gpu = gpus.setdefault(device, {
+            'device': device, 'processes': set(), 'active_us': 0.0,
+            'kernel_time_us': 0.0, 'launches': 0.0, 'kernels': {}})
+        gpu['kernel_time_us'] += duration
+        gpu['kernels'][name] = gpu['kernels'].get(name, 0.0) + duration
+        gpu['launches'] += 1.0
+        gpu['processes'].add(_stream_task(thread_obj))
+    if not kernels:
+        return {}
+
+    raw = {'extrae_kernels': sorted(kernels.values(),
+                                    key=lambda entry: -entry['time_us'])}
+    for key, value in bins.items():
+        raw['kernel_time_bin_' + key] = value
+
+    # Streams of each process with kernels, and the time with one / two or
+    # more of them running kernels at once (sweep over the merged
+    # intervals of each stream).
+    streams_by_task = defaultdict(list)
+    for thread_obj, intervals in by_stream.items():
+        streams_by_task[_stream_task(thread_obj)].append(
+            merge_intervals(intervals))
+    raw['kernel_streams_total'] = float(sum(
+        len(streams) for streams in streams_by_task.values()))
+    raw['kernel_stream_processes'] = float(len(streams_by_task))
+    active = concurrent = 0.0
+    most = 0
+    for streams in streams_by_task.values():
+        points = sorted([(start, 1) for stream in streams
+                         for start, _end in stream]
+                        + [(end, -1) for stream in streams
+                           for _start, end in stream],
+                        key=lambda point: (point[0], point[1]))
+        level = 0
+        previous = None
+        for time_point, step in points:
+            if previous is not None and level > 0:
+                active += time_point - previous
+                if level >= 2:
+                    concurrent += time_point - previous
+            level += step
+            most = max(most, level)
+            previous = time_point
+    raw['stream_active_time'] = active
+    raw['stream_concurrent_time'] = concurrent
+    raw['stream_max_concurrent'] = float(most)
+
+    useful_by_device = useful_by_device or {}
+    result = []
+    for device in sorted(gpus, key=_natural_key):
+        gpu = gpus[device]
+        gpu['processes'] = len(gpu['processes'])
+        gpu['active_us'] = float(useful_by_device.get(
+            device, sum_intervals(merge_intervals(
+                [interval for thread_obj, intervals in by_stream.items()
+                 if stream_to_device[thread_obj] == device
+                 for interval in intervals]))))
+        result.append(gpu)
+    raw['extrae_gpus'] = result
+    return raw
+
+
+def host_mpi_split(host_calls, host_threads, mpi_codes, mpi_names,
+                   kernel_rows, runtime):
+    """MPI calls of the Host units, with the raw data of Extrae traces
+    (extraegpu.host_split and mpi_gpu_state): 'host_calls_mpi' and
+    'host_calls_mpi_count', the MPI calls for 'host_calls_by_name', and the
+    time of the processes in each combination of Host in MPI and kernel
+    running ('mpi_gpu_idle', 'mpi_gpu_busy', 'nompi_gpu_busy',
+    'nompi_gpu_idle').
+
+    host_calls: gpuidle.scan_host_calls; mpi_names: {code: {value: name}};
+    kernel_rows: (thread_obj, start, end) of the GPU streams; us."""
+    raw = {'host_calls_mpi': 0.0, 'host_calls_mpi_count': 0.0,
+           'mpi_gpu_idle': 0.0, 'mpi_gpu_busy': 0.0, 'nompi_gpu_busy': 0.0,
+           'nompi_gpu_idle': 0.0}
+    by_name = OrderedDict()
+    kernels = defaultdict(list)
+    for thread_obj, start, end in kernel_rows:
+        kernels[gpuidle.task_of(thread_obj)].append((start, end))
+    for host in host_threads:
+        intervals = []
+        for start, end, code, value in host_calls.get(host, ()):
+            if code not in mpi_codes:
+                continue
+            name = mpi_names.get(code, {}).get(
+                value, 'MPI call {}'.format(value))
+            entry = by_name.setdefault(name, {'time_us': 0.0, 'count': 0.0})
+            entry['time_us'] += end - start
+            entry['count'] += 1.0
+            raw['host_calls_mpi_count'] += 1.0
+            intervals.append((start, end))
+        in_mpi = gpuidle.merge(intervals)
+        running = gpuidle.merge(kernels.get(gpuidle.task_of(host), ()))
+        mpi_us = gpuidle.length(in_mpi)
+        kernel_us = gpuidle.length(running)
+        both = gpuidle.overlap(in_mpi, running)
+        raw['host_calls_mpi'] += mpi_us
+        raw['mpi_gpu_busy'] += both
+        raw['mpi_gpu_idle'] += mpi_us - both
+        raw['nompi_gpu_busy'] += kernel_us - both
+        raw['nompi_gpu_idle'] += max(0.0, runtime - mpi_us - kernel_us + both)
+    raw['host_calls_by_name'] = by_name
+    return raw
+
+
+def select_comm_kernel_rows(rows, comm_values):
+    """Rows of kernel_values_streams.cfg whose kernel is in comm_values."""
+    values = {float(value) for value in comm_values}
+    return [row for row in rows if row[3] in values]
 
 
 def write_trace_cfgs(cfgs, keys, codes, dest_dir, window=None):
@@ -1052,7 +1763,11 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         'kernels_streams': trace_name + '.kernels_streams.stats.csv',
         'memcpy_streams': trace_name + '.memcpy_streams.stats.csv',
         'nccl_streams': trace_name + '.nccl_streams.stats.csv',
+        'nccl_values_streams': trace_name + '.nccl_values_streams.stats.csv',
         'cuda_calls_host': trace_name + '.cuda_calls_host.stats.csv',
+        'cuda_calls_by_name': trace_name + '.cuda_calls_by_name.stats.csv',
+        'cuda_call_count_by_name':
+            trace_name + '.cuda_call_count_by_name.stats.csv',
     }
     mpi_keys = ()
     if has_mpi:
@@ -1095,14 +1810,32 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         getattr(cmdl_args, 'nsys2prv_events', None))
     trace_cfgs, missing_cfgs = write_trace_cfgs(
         nsys_cfgs, ('kernels_streams', 'memcpy_streams', 'nccl_streams',
-                    'cuda_calls_host') + mpi_keys + tuple(hwc_stats),
+                    'nccl_values_streams', 'cuda_calls_host', 'cuda_calls_by_name',
+                    'cuda_call_count_by_name') + mpi_keys + tuple(hwc_stats),
         events['codes'], os.path.join(local_path_dest, 'cfgs-nsys2prv'),
         window=window)
     trace_cfgs['runtime'] = nsys_cfgs['runtime']
 
+    # --comm-kernels: kernels taken as Device communication. Their ids are
+    # found by name in the .pcf; one more timeline gives the id of each
+    # kernel burst (only computed when a name matches).
+    comm_kernels, comm_unmatched = resolve_comm_kernels(
+        trace_name_control + '.pcf', events['resolution']['kernel'].code,
+        getattr(cmdl_args, 'comm_kernels', None))
+    if getattr(cmdl_args, 'comm_kernels', None):
+        print_comm_kernels(comm_kernels, comm_unmatched)
+    if comm_kernels:
+        stats['kernel_values_streams'] = trace_name + '.kernel_values_streams.stats.csv'
+        written, _missing = write_trace_cfgs(
+            nsys_cfgs, ('kernel_values_streams',), events['codes'],
+            os.path.join(local_path_dest, 'cfgs-nsys2prv'), window=window)
+        trace_cfgs.update(written)
+
     cmd = ['paramedir', trace]
     for key in ('runtime', 'kernels_streams', 'memcpy_streams', 'nccl_streams',
-                'cuda_calls_host') + mpi_keys + tuple(hwc_stats):
+                'nccl_values_streams', 'kernel_values_streams',
+                'cuda_calls_host', 'cuda_calls_by_name',
+                'cuda_call_count_by_name') + mpi_keys + tuple(hwc_stats):
         if key in trace_cfgs:
             cmd.extend([trace_cfgs[key], stats[key]])
 
@@ -1163,7 +1896,8 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
             max(runtime - host_calls.get(thread_obj, 0.0), 0.0)
             for thread_obj in host_threads
         ]
-        outside_mpi = (parse_nsys2prv_host_calls(stats['mpi_outside_host'], threads)
+        outside_mpi = (parse_nsys2prv_host_calls(
+            stats['mpi_outside_host'], threads, inside=False)
                        if has_mpi else {})
         if has_mpi and not outside_mpi:
             print('==WARNING== The time outside MPI calls could not be computed: '
@@ -1201,6 +1935,21 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
                     thread_obj, host_calls.get(thread_obj, 0.0),
                     runtime - host_calls.get(thread_obj, 0.0)))
 
+    # Host time split: time of the host units in each group of CUDA calls.
+    calls_by_name = parse_cuda_calls_by_name(
+        stats['cuda_calls_by_name'], threads['labels'])
+    if host_threads and calls_by_name:
+        trace_raw_data['host_calls_units'] = len(host_threads)
+        for group, time_us in host_call_group_times(
+                calls_by_name, host_threads).items():
+            trace_raw_data['host_calls_' + group] = time_us
+        # CUDA call breakdown: time and number of calls of each call name,
+        # added over the Host units (the counts come from the second cfg).
+        call_counts = parse_cuda_calls_by_name(
+            stats['cuda_call_count_by_name'], threads['labels'], scale=1.0)
+        trace_raw_data['host_calls_by_name'] = host_calls_by_name(
+            calls_by_name, call_counts, host_threads)
+
     # paramedir writes no file when none of the events of a filter is in the
     # trace. Without the kernel timeline the Device useful time is 0, and the
     # Device metrics are 0 or NaN: say why.
@@ -1216,13 +1965,108 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
                   events['resolution']['kernel'].code))
 
     time_agg = time.time()
+    memcpy_rows = parse_nsys2prv_timeline(stats['memcpy_streams'], region)
+    comm_kernel_rows = select_comm_kernel_rows(
+        parse_nsys2prv_timeline(stats.get('kernel_values_streams'), region),
+        comm_kernels)
     gpu_agg = aggregate_nsys2prv_device_metrics(
         parse_nsys2prv_timeline(stats['kernels_streams'], region),
-        parse_nsys2prv_timeline(stats['memcpy_streams'], region),
+        memcpy_rows,
         parse_nsys2prv_timeline(stats['nccl_streams'], region),
         stream_to_device,
         memory_values=events['memory_values'],
+        comm_kernel_rows=comm_kernel_rows,
     )
+
+    # Device communication operations by name (NCCL kernels, memory
+    # operations, --comm-kernels kernels): count and time, for the Device
+    # Communication section of the Complementary Metrics.
+    trace_raw_data['device_comm_by_name'] = device_comm_by_name(
+        stream_to_device,
+        nccl_rows=parse_nsys2prv_timeline(
+            stats.get('nccl_values_streams'), region),
+        nccl_names=_pcf_values(trace_name_control + '.pcf',
+                               events['resolution']['nccl'].code),
+        memcpy_rows=memcpy_rows,
+        memory_names={value: name for value, name in _pcf_values(
+            trace_name_control + '.pcf',
+            events['resolution']['memcpy'].code).items()
+            if float(value) in {float(v) for v in events['memory_values']}},
+        comm_kernel_rows=comm_kernel_rows,
+        comm_kernel_names={int(value): name
+                           for value, name in comm_kernels.items()},
+        useful_by_device={device: values['useful_intervals'] for device, values
+                          in gpu_agg['per_device'].items()},
+    )
+    # Kernel profile (Complementary Metrics): per kernel, per GPU and per
+    # stream, as in Extrae traces. Not written to rawdata.csv except the
+    # duration ranges and the streams.
+    kernel_code = events['resolution']['kernel'].code
+    kernel_rows = (clip_rows(
+        scan_kernel_rows(trace, kernel_code, stream_to_device), region)
+        if kernel_code is not None else [])
+    trace_raw_data.update(kernel_profile(
+        kernel_rows,
+        _pcf_values(trace_name_control + '.pcf',
+                    events['resolution']['kernel'].code),
+        stream_to_device, comm_values=comm_kernels,
+        useful_by_device={device: values['useful_total'] for device, values
+                          in gpu_agg['per_device'].items()}))
+    # Number and bytes of the memory copies of each direction.
+    trace_raw_data.update(scan_transfers(
+        trace, events['resolution']['memcpy'].code,
+        events['resolution']['memcpy_size'].code, events['memory_kinds'],
+        stream_to_device, region=region))
+    # Time of each GPU (computation, communication, idle) and what the Host
+    # does during the idle time (Complementary Metrics; not in rawdata.csv).
+    calls_code = events['resolution']['cuda_calls'].code
+    if trace_raw_data['runtime'] != 'NaN' and gpu_agg['useful_device_total']:
+        call_names = (_pcf_values(trace_name_control + '.pcf', calls_code)
+                      if calls_code is not None else {})
+        groups = {int(value): classify_cuda_call(name)
+                  for value, name in call_names.items()}
+        mpi_codes = MPI_CALL_CODES if has_mpi else ()
+        host_call_rows = gpuidle.scan_host_calls(
+            trace, [calls_code] + list(mpi_codes), host_threads,
+            scale=_trace_units_per_us(trace))
+        # Times from the start of the region analyzed.
+        origin = region[0] if region is not None else 0.0
+        if region is not None:
+            host_call_rows = {
+                thread: [(max(start, region[0]) - origin,
+                          min(end, region[1]) - origin, code, value)
+                         for start, end, code, value in rows
+                         if min(end, region[1]) > max(start, region[0])]
+                for thread, rows in host_call_rows.items()}
+        trace_raw_data['gpu_time'] = gpuidle.gpu_time_split(
+            OrderedDict((device, (_shift(values['useful_intervals'], origin),
+                                  _shift(values['comm_only_intervals'], origin)))
+                        for device, values in sorted(
+                            gpu_agg['per_device'].items(),
+                            key=lambda item: _natural_key(item[0]))),
+            stream_to_device, host_call_rows, host_threads,
+            float(trace_raw_data['runtime']),
+            lambda code, value: ('mpi' if code in mpi_codes
+                                 else groups.get(value, 'other')))
+        if has_mpi:
+            mpi_raw = host_mpi_split(
+                host_call_rows, host_threads, mpi_codes,
+                {code: _pcf_values(trace_name_control + '.pcf', code)
+                 for code in mpi_codes},
+                [(thread, start - origin, end - origin)
+                 for thread, start, end, _value in kernel_rows],
+                float(trace_raw_data['runtime']))
+            by_name = mpi_raw.pop('host_calls_by_name')
+            trace_raw_data.update(mpi_raw)
+            if trace_raw_data.get('host_calls_by_name') is not None:
+                trace_raw_data['host_calls_by_name'].update(by_name)
+    if comm_kernels:
+        trace_raw_data['comm_kernel_time'] = gpu_agg['comm_kernel_total']
+        trace_raw_data['kernel_time_all'] = gpu_agg['kernel_total']
+        # Names for the report (not written to rawdata.csv).
+        trace_raw_data['comm_kernels'] = list(comm_kernels.values())
+        print('==> Time of these kernels: {0:.3f} s (Device communication, '
+              'not useful time)'.format(gpu_agg['comm_kernel_total'] / 1e6))
     time_agg = time.time() - time_agg
     print('Successfully aggregated GPU time in {0:.1f} seconds.'.format(time_agg))
 
@@ -1234,15 +2078,6 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
                 f'communication={vals["memtransfer_total"]:.2f}, '
                 f'communication_only={vals["memtransfer_only_total"]:.2f}, '
                 f'useful_plus_communication={vals["useful_memtransf_total"]:.2f}')
-
-    # Parallel Runtime Model (flattened host threads + GPU streams, as for
-    # GPU applications without MPI in Extrae traces): useful time of each
-    # execution unit.
-    if trace_raw_data['useful_host'] != 'Non-Avail':
-        unit_useful = list(useful_host) + list(gpu_agg['useful_by_stream'].values())
-        trace_raw_data['useful_tot'] = sum(unit_useful)
-        trace_raw_data['useful_avg'] = sum(unit_useful) / len(unit_useful)
-        trace_raw_data['useful_max'] = max(unit_useful)
 
     # GPU hardware counters: integrals added over the Metrics GPU<n> threads.
     # The devices of all counters must match; otherwise they are not used.
@@ -1259,19 +2094,68 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
             trace_raw_data['hwc_' + key + '_int'] = integral
         print("==> GPU hardware counters: {} device(s) with sampled metrics".format(
             trace_raw_data['hwc_devices']))
+        # Estimate of the counters during the compute kernels only.
+        codes = {key: events['resolution'][name].code
+                 for key, name in COMPUTE_ONLY_COUNTERS}
+        metric_devices = metric_thread_devices(threads)
+        if metric_devices and all(code is not None for code in codes.values()):
+            nccl_code = events['resolution']['nccl'].code
+            comm_values = {float(value) for value in comm_kernels}
+            compute_rows = []
+            comm_rows = []
+            for thread_obj, start, end, value in kernel_rows:
+                target = comm_rows if value in comm_values else compute_rows
+                target.append((stream_to_device[thread_obj], start, end))
+            if nccl_code is not None:
+                comm_rows += [(stream_to_device[thread_obj], start, end)
+                              for thread_obj, start, end, _value
+                              in clip_rows(scan_kernel_rows(
+                                  trace, nccl_code, stream_to_device),
+                                  region)]
+            trace_raw_data.update(compute_only_counters(
+                clip_samples(scan_counter_samples(
+                    trace, codes, metric_devices), region),
+                metric_devices, compute_rows, comm_rows))
     elif threads['metrics']:
         missing_hwc = sorted(name for name in nsys2prvevents.HWC_EVENTS
                              if events['resolution'][name].code is None)
+        # paramedir writes no output file when none of the events of a cfg
+        # is in the .prv: the .pcf and .row declare the counters, but the
+        # trace has no sample of them (e.g. a trace recorded without
+        # --gpu-metrics-devices, with the .pcf of another trace).
+        no_samples = sorted(key for key in HWC_KEYS
+                            if not os.path.exists(hwc_stats.get('hwc_' + key, '')))
+        if missing_hwc:
+            reason = (': counters not found in the .pcf: ' + ', '.join(missing_hwc)
+                      + ' (give their codes with --nsys2prv-events)')
+        elif no_samples and len(no_samples) == len(HWC_KEYS):
+            reason = (': the .pcf and .row declare them, but the trace has no '
+                      'sample of any counter (was it recorded with the GPU '
+                      'metrics of Nsight Systems?)')
+        elif no_samples:
+            reason = (': the trace has no sample of: ' + ', '.join(no_samples))
+        else:
+            reason = (': the Metrics GPU threads do not have the same number of '
+                      'devices for every counter')
         print('==WARNING== The GPU hardware counters of the Metrics GPU threads '
-              'could not be computed{}.'.format(
-                  ': counters not found in the .pcf: ' + ', '.join(missing_hwc)
-                  + ' (give their codes with --nsys2prv-events)'
-                  if missing_hwc else ''))
+              'could not be computed{}.'.format(reason))
 
     trace_raw_data['useful_device'] = gpu_agg['useful_device_total']
     trace_raw_data['useful_device_max'] = gpu_agg['useful_device_max']
     trace_raw_data['useful_memtransf_device'] = gpu_agg['useful_memtransf_device_total']
     trace_raw_data['useful_memtransf_device_max'] = gpu_agg['useful_memtransf_device_max']
+
+    # Application level: Host units + physical devices, the streams of each
+    # device flattened (as for Extrae GPU traces); Non-Avail without the
+    # Host useful time.
+    from rawdata import set_gpu_flattened_useful
+    set_gpu_flattened_useful(
+        trace_raw_data,
+        trace_raw_data.get('count_host_threads', 0),
+        trace_raw_data.get('count_devices', 0),
+        available=trace_raw_data['useful_host'] != 'Non-Avail',
+        trace_name=os.path.basename(trace),
+    )
 
     for path in stats.values():
         move_files(path, local_path_dest, cmdl_args)

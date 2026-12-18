@@ -623,6 +623,43 @@ RESOURCE_COUNTS = {
 }
 
 
+# Traditional Speedup and Efficiency, from the elapsed time and the
+# resources only (strong-scaling formulas), kept with a user-defined
+# workload next to the workload-adjusted values.
+TRADITIONAL_KEYS = ('speedup_traditional', 'efficiency_traditional')
+
+# Device factors without the workload ratio (traditional), computed only
+# with a user-defined workload (second Device table of the report); not in
+# modelfactors.csv.
+TRADITIONAL_DEVICE_KEYS = {
+    'dev_comp_scale': 'dev_comp_scale_traditional',
+    'dev_global_eff': 'dev_global_eff_traditional',
+}
+
+
+def traditional_speedup_and_efficiency(other_metrics, raw_data, trace_list,
+                                       trace, proc_ratio):
+    """Store in other_metrics the traditional Speedup (T_ref / T) and
+    Efficiency (Speedup / resource ratio) of a trace."""
+
+    for key in TRADITIONAL_KEYS:
+        other_metrics.setdefault(key, {})
+
+    if len(trace_list) < 2:
+        for key in TRADITIONAL_KEYS:
+            other_metrics[key][trace] = 'Non-Avail'
+        return
+
+    try:
+        speedup = (float(raw_data['runtime'][trace_list[0]])
+                   / float(raw_data['runtime'][trace]))
+        other_metrics['speedup_traditional'][trace] = speedup
+        other_metrics['efficiency_traditional'][trace] = speedup / proc_ratio
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        for key in TRADITIONAL_KEYS:
+            other_metrics[key][trace] = 'NaN'
+
+
 def resource_ratio(raw_data, trace_list, trace, domain):
     """Weak-scaling ratio of a domain (Host threads or devices) for a trace,
     or None when it cannot be computed."""

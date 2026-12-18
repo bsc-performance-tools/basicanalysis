@@ -28,6 +28,54 @@ Simulation-derived metrics are also unavailable when *Dimemas* is not
 installed, when the required simulation cannot be completed, or when
 simulation is explicitly disabled with the ``--skip-simulation`` option.
 
+.. _cut-traces-simulation:
+
+Cut Traces and the Ideal Simulation
+-----------------------------------
+
+*Dimemas* writes a computation burst of a thread as Running in the simulated
+trace only after that thread has processed its first event (other than the
+idle markers that *prv2dim* writes at the start of each process). The bursts
+before that event are simulated, so the ideal execution time is correct, but
+no state is written for them. Serialization Efficiency takes the useful
+computation of the ideal execution from the Running state of the simulated
+trace, so these bursts would be missing.
+
+In a complete *Extrae* trace this does not happen: every thread has events
+(hardware counters) at its start. In a trace cut inside a computation phase
+(for example, one iteration selected in Paraver), every process starts with a
+long burst before its first event. Without a correction, Serialization
+Efficiency is too low and Transfer Efficiency too high, and it can exceed 100%
+(reported as ``Warning!``).
+
+BasicAnalysis therefore checks the *Dimemas* trace (``.dim``) written by
+*prv2dim* and the measured trace. *prv2dim* writes every interval outside MPI
+as a computation burst, whatever its state; the measured trace decides
+whether the time before the first event is computation. A trace cut inside an
+MPI call starts with the rest of that call, and a thread can start in another
+state: these threads are left as they are (that time is not useful
+computation, and their first event makes *Dimemas* draw what follows). For
+each thread whose time before its first event is mostly Running in the
+measured trace, BasicAnalysis inserts one event, with value 0 and an event type that is not in the trace
+and that *Dimemas* does not treat in a special way, just before that first
+burst. In *Dimemas*, this event only marks that the thread has started: the
+simulated execution time, the communications, and the other events do not
+change, and the first bursts are drawn as Running. The standard output prints
+a warning with the number of threads, the longest burst, and the event type
+used. When no thread is affected, the ``.dim`` file is not changed.
+
+Example: TLAB with 4 MPI processes, a 95.8 s cut inside one iteration whose
+first bursts last 0.19 to 4.33 s. Without the correction, Serialization
+Efficiency was 95.33% and Transfer Efficiency 102.37% (``Warning!``). With
+it, they are 99.96% and 97.62%, which agrees with the ideal-network speedup
+:math:`T_{ideal}/T` computed independently of the first burst.
+
+A cut is still best started at an instant when every process is inside a
+blocking MPI call, for example inside a synchronizing collective such as
+``MPI_Allreduce``. A cut inside a non-blocking call (``MPI_Isend``,
+``MPI_Irecv``...) separates a request from its completion, and *prv2dim* warns
+about unmatched communications.
+
 .. _simulated-traces-limitations:
 
 Traces Simulated with Dimemas
@@ -73,7 +121,7 @@ and the following limitations apply:
 Number of Parallel Runtimes
 ---------------------------
 
-The Parallel Runtime Model has been validated for applications with up to two
+The Runtime Model has been validated for applications with up to two
 parallel runtime levels, such as MPI+OpenMP and MPI+GPU.
 
 Applications that combine a GPU runtime (CUDA, HIP, OpenCL) with a CPU
@@ -91,7 +139,7 @@ decided.
 Hierarchical Execution Model
 ----------------------------
 
-The Parallel Runtime Model assumes a hierarchical organization of the parallel
+The Runtime Model assumes a hierarchical organization of the parallel
 runtimes. For hybrid applications, MPI is considered the outer parallel level
 and the second runtime, such as OpenMP, CUDA, or HIP, the inner parallel level.
 
@@ -110,10 +158,10 @@ across runtime levels that the model treats as mutually exclusive, may not be
 fully represented by the runtime decomposition.
 
 
-GPU Execution-Domain Analysis
------------------------------
+Heterogeneous Model of GPU Applications
+---------------------------------------
 
-The Host/Device execution-domain analysis for MPI+CUDA and MPI+HIP applications
+The Heterogeneous Model for MPI+CUDA and MPI+HIP applications
 depends on the accelerator activity represented in the Paraver trace.
 
 GPU traces can contain multiple execution streams associated with the same
@@ -127,9 +175,11 @@ physical devices from the trace information.
 
 Device activity that is not represented in the trace, or accelerator
 configurations for which the stream-to-device mapping cannot be established
-correctly, cannot be fully characterized by the Device execution-domain
-metrics.
+correctly, cannot be fully characterized by the Device metrics of the
+Heterogeneous Model.
 
+
+.. _sec:gpu-trace-sources:
 
 GPU Trace Sources: Extrae and nsys2prv
 --------------------------------------
@@ -147,10 +197,12 @@ different assumptions. The definitions are described in :doc:`06_metrics`.
      - Extrae
      - nsys2prv
    * - Useful Device time
-     - *Running* state of the GPU streams (kernel execution)
+     - *Running* state of the GPU streams (kernel execution), without the NCCL
+       kernels
      - Kernel events (``63000006``) of the GPU streams
    * - Device communication
-     - *Memory transfer* state of the GPU streams
+     - *Memory transfer* state of the GPU streams and NCCL kernels (found by
+       their event or their name)
      - Memory copies and ``memset`` (``63000001``) and NCCL kernels
        (``63000007``)
    * - ``memset`` on the device
@@ -158,8 +210,14 @@ different assumptions. The definitions are described in :doc:`06_metrics`.
        communication; it appears as idle device time
      - Counted as a memory operation (communication)
    * - ``memset`` on the host
-     - Time in the call: Device Offload loss
-     - Time in the call: Device Offload loss
+     - Time in the call: Offloading loss
+     - Time in the call: Offloading loss
+   * - Number and size of the memory copies
+     - From the communications between the Host and the GPU streams. Some
+       calls may be missing: in one application, ``cudaMemcpy2DAsync`` was
+       not recorded
+     - From the ``Memcopy size`` event (``63000002``), with the copies
+       between GPUs
    * - Useful Host time
      - *Running* state of the host threads
      - Elapsed time minus the time in CUDA calls
@@ -185,7 +243,7 @@ different assumptions. The definitions are described in :doc:`06_metrics`.
   elapsed time minus the time inside CUDA runtime and driver calls (and MPI
   calls, when the trace has MPI events). It includes any Host time outside
   those calls, such as interpreter, waiting,
-  or I/O time in Python applications. Device Offload Efficiency is therefore
+  or I/O time in Python applications. Offloading Efficiency is therefore
   an upper bound of the efficiency that would be obtained with state records.
 * **One Host unit per process.** Each process with GPU streams is analyzed
   through the thread with the most time inside CUDA calls; the helper threads
@@ -196,8 +254,7 @@ different assumptions. The definitions are described in :doc:`06_metrics`.
   analyzed as Host. Processes that do not offload work to the accelerator are
   reported in the standard output and are not included in the metrics. When
   their threads call CUDA (for example, a driver process that synchronizes
-  the GPU), they are listed in the *Host threads not analyzed* note of the
-  report, with the reason.
+  the GPU), they are listed in the standard output, with the reason.
 * **Memory operations.** Following the TALP device model, ``memset`` and all
   memory copies count as communication. *nsys2prv* does not distinguish
   Device-to-Device copies within a GPU from copies between GPUs, so both are
@@ -221,6 +278,12 @@ different assumptions. The definitions are described in :doc:`06_metrics`.
   end. BasicAnalysis reports one set of metrics for the analyzed trace and
   does not break them down per NVTX range: comparing phases is part of the
   detailed analysis in Paraver.
+* **No Runtime Model in the report.** The report shows only the
+  Heterogeneous Model for *nsys2prv* traces. The Runtime Model combines
+  the Host units and the devices in a single Load Balance and Global
+  Efficiency, which conflict with the Host and Device metrics. Its values remain in ``modelfactors.csv``. When a report
+  includes Extrae and *nsys2prv* traces, the Runtime Model is not shown
+  for any of them.
 * **Event codes.** The events are looked up in the ``.pcf`` of each trace
   by their known labels, a label pattern, or their usual code (see
   :ref:`sec:nsys2prv-events`). An event with both a new code and a new
@@ -249,9 +312,9 @@ different assumptions. The definitions are described in :doc:`06_metrics`.
   (every 100 µs by default), so they cannot be attributed reliably to
   individual kernels, which are often shorter than the sampling period or
   run concurrently on several streams. BasicAnalysis reports them as
-  averages over the whole execution weighted by the GPU activity (GR
-  Active), which do not need that attribution; they are not valid per
-  kernel. Additional assumptions:
+  averages while the GPU is active (each counter integral divided by the GR
+  Active integral; the GPC clock weighted by GR Active), which do not need
+  that attribution; they are not valid per kernel. Additional assumptions:
 
   * The sampled values are integers, so low percentages (for example, SM
     Issue) lose precision.
@@ -267,6 +330,11 @@ different assumptions. The definitions are described in :doc:`06_metrics`.
     Coverage 46.43% instead of 48.92%) and 0.8% for a busy GPU (94.42%
     instead of 95.18%). SM Issue Efficiency and Achieved Occupancy are not
     affected.
+  * The DRAM bandwidth averages assume that the DRAM traffic happens while
+    GR Active is above 0. Copies done by the copy engines outside kernels
+    (host-device and peer copies) move data through DRAM with GR Active
+    about 0, so they raise DRAM Read and Write Bandwidth, which can then
+    exceed 100% in executions dominated by copies.
   * The GPC clock is recorded in Hz although its label says MHz;
     BasicAnalysis converts averages above 10\ :sup:`5` to MHz.
   * The control window of the configurations assumes that the GPC clock is
@@ -345,7 +413,7 @@ The following assumptions and limitations apply:
 * **Whole-execution aggregation.** The metrics describe the whole execution;
   applications with distinct I/O phases (for example, a write phase and a
   read phase) should be inspected per phase in Paraver.
-* **Critical path.** I/O Load Balance and I/O Critical-Path Efficiency
+* **Critical path.** I/O Load Balance and Global I/O Efficiency
   assume that the units synchronize after each kind of I/O call, so that the
   others wait for the slowest unit. When the I/O of a unit overlaps the
   computation of the others, they underestimate the efficiency.
@@ -397,13 +465,44 @@ analysis or specialized I/O performance-analysis tools may be required for
 further diagnosis.
 
 
+.. _sec:limitations-comparison:
+
 Comparison of Programming Models
 --------------------------------
 
 The comparison of executions that use different programming models is
 supported for Detailed traces of MPI-based programming models, such as MPI,
-MPI+OpenMP, MPI+CUDA, and MPI+HIP. Burst traces and traces without MPI cannot
-be included in such a comparison and must be analyzed separately.
+MPI+OpenMP, MPI+CUDA, and MPI+HIP, and for *nsys2prv* traces. Burst traces and
+other traces without MPI cannot be included in such a comparison and must be
+analyzed separately (Extrae traces of GPU applications without MPI can be
+compared with *nsys2prv* traces).
+
+In *nsys2prv* traces without MPI events, Host Parallel Efficiency and
+Offloading Efficiency count the time in MPI as useful and are not directly
+comparable with those of Extrae traces. With MPI events, both tools have the
+same Host factors. The Device metrics have the same
+definitions in both tools, except that ``memset`` on the GPU is not recorded in
+Extrae traces. Differences between the two tools also
+include their different overhead and, when the traces are cut, the region that
+each one covers.
+
+The duration of the kernels can also differ. In SIESTA (4 to 32 GPUs, the same
+region and practically the same number of kernels with both tools), every
+kernel was on average 5.4 to 5.7 microseconds longer in the Extrae traces. The
+mean kernel duration in the *nsys2prv* traces was only 5 to 7 microseconds, so
+the Device useful time of the Extrae traces was 1.8 to 2.2 times larger, and
+Device Parallel Efficiency was higher (for example, 11.2% and 7.3% with 4
+GPUs). Compare the number of kernels and their mean duration before
+interpreting a difference in the Device metrics.
+
+The time of the CUDA calls on the Host differs too. In the same SIESTA traces, a
+kernel launch took about 12 microseconds in Extrae and 3.2 to 3.6 microseconds
+in *nsys2prv*, and the Host time in CUDA calls was about 3 times larger in
+Extrae. Offloading Efficiency was 64% to 77% in Extrae and 91% to 94% in
+*nsys2prv*. Part of this difference comes from the time in MPI, which is
+excluded in Extrae traces and counts as useful in *nsys2prv* traces. The rest
+comes from the longer CUDA calls. The two values should therefore not be
+compared directly.
 
 Scalability metrics, Global Efficiency, Efficiency, and the detection of the
 scaling model are not computed across programming models, because they would

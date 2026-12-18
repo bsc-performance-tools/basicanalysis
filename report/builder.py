@@ -124,6 +124,10 @@ def build_analysis_context(
                     0,
                 ),
                 mapping=mapping,
+                threads_uniform=item.get(
+                    "threads_uniform",
+                    True,
+                ),
             )
         )
 

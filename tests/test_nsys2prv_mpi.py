@@ -1,3 +1,4 @@
+import argparse
 import importlib.util
 import os
 import shutil
@@ -16,7 +17,9 @@ from tracemetadata import (
     is_mpi_hybrid_mode,
     is_nsys2prv_mode,
     mpi_second_runtime,
-    pcf_has_mpi_events,
+    get_trace_mode,
+    nsys2prv_display_mode,
+    unsupported_model,
 )
 
 
@@ -83,16 +86,80 @@ class ModeTest(unittest.TestCase):
         self.assertEqual(configuration_model_key(NSYS2PRV_MPI_MODE), 'mpi_gpu')
         self.assertEqual(configuration_model_key('nsys2prv+CUDA'), 'nsys2prv')
 
-    def test_pcf_mpi_events(self):
+    def test_display(self):
+        self.assertEqual(nsys2prv_display_mode('nsys2prv+CUDA'), 'nsys2prv')
+        self.assertEqual(nsys2prv_display_mode(NSYS2PRV_MPI_MODE),
+                         NSYS2PRV_MPI_MODE)
+
+    def detect(self, pcf, records='', method='pcf'):
         with tempfile.TemporaryDirectory() as folder:
-            with_mpi = os.path.join(folder, 'a.pcf')
-            without = os.path.join(folder, 'b.pcf')
-            with open(with_mpi, 'w') as pcf:
-                pcf.write(PCF.format(mpi=MPI_PCF))
-            with open(without, 'w') as pcf:
-                pcf.write(PCF.format(mpi=''))
-            self.assertTrue(pcf_has_mpi_events(with_mpi))
-            self.assertFalse(pcf_has_mpi_events(without))
+            prv = os.path.join(folder, 'a.prv')
+            with open(os.path.join(folder, 'a.pcf'), 'w') as out:
+                out.write(pcf + '\nEVENT_TYPE\n0 63000001 CUDA memcpy kernel\n')
+            with open(prv, 'w') as out:
+                out.write('#Paraver (01/01/2026 at 10:00):100_ns:1(1):1:'
+                          '1(9:1)\n' + records)
+            modes = {}
+            get_trace_mode(prv, argparse.Namespace(
+                debug=False, trace_mode_detection=method), modes)
+            return modes[prv]
+
+    def test_the_runtimes_are_detected_as_in_extrae(self):
+        openmp = '\nEVENT_TYPE\n0    60000018 Executed OpenMP parallel function\n'
+        self.assertEqual(self.detect(PCF.format(mpi='')), 'nsys2prv+CUDA')
+        self.assertEqual(self.detect(PCF.format(mpi=MPI_PCF)),
+                         NSYS2PRV_MPI_MODE)
+        mode = self.detect(PCF.format(mpi=MPI_PCF + openmp))
+        self.assertEqual(mode, 'nsys2prv+MPI+OpenMP+CUDA')
+        self.assertIsNotNone(unsupported_model(mode))
+
+    def test_detection_from_the_records(self):
+        cuda = '2:1:1:1:7:5:63000000:1\n'
+        mpi = '2:1:1:1:9:6:9200:4:50000002:8\n'
+        pcf = PCF.format(mpi=MPI_PCF)
+        self.assertEqual(self.detect(pcf, cuda, 'prv'), 'nsys2prv+CUDA')
+        self.assertEqual(self.detect(pcf, cuda + mpi, 'prv'),
+                         NSYS2PRV_MPI_MODE)
+
+
+class HostCallsTableTest(unittest.TestCase):
+
+    def test_table_without_calls(self):
+        # No CUDA call inside MPI in any thread: only the column of the 0.
+        threads = {'labels': [('THREAD 1.1.1', 'a'), ('THREAD 1.1.2', 'b')]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'table.csv')
+            with open(path, 'w') as out:
+                out.write('\t0\t\na\t5000.00\t\nb\t5000.00\t\n\n')
+            parse = nsys2prvmetrics.parse_nsys2prv_host_calls
+            self.assertEqual(parse(path, threads),
+                             {'THREAD 1.1.1': 0.0, 'THREAD 1.1.2': 0.0})
+            self.assertEqual(parse(path, threads, inside=False),
+                             {'THREAD 1.1.1': 5.0, 'THREAD 1.1.2': 5.0})
+
+
+class HostMpiSplitTest(unittest.TestCase):
+
+    def test_split(self):
+        host = 'THREAD 1.1.3'
+        raw = nsys2prvmetrics.host_mpi_split(
+            {host: [(0.0, 30.0, 50000002, 8), (40.0, 50.0, 63000000, 1)]},
+            [host], (50000001, 50000002), {50000002: {8: 'MPI_Barrier'}},
+            [('THREAD 1.1.9', 20.0, 60.0)], 100.0)
+        self.assertEqual(raw['host_calls_mpi'], 30.0)
+        self.assertEqual(raw['host_calls_mpi_count'], 1.0)
+        self.assertEqual(raw['mpi_gpu_busy'], 10.0)
+        self.assertEqual(raw['mpi_gpu_idle'], 20.0)
+        self.assertEqual(raw['nompi_gpu_busy'], 30.0)
+        self.assertEqual(raw['nompi_gpu_idle'], 40.0)
+        self.assertEqual(raw['host_calls_by_name'],
+                         {'MPI_Barrier': {'time_us': 30.0, 'count': 1.0}})
+
+    def test_rows_of_the_region(self):
+        rows = [('a', 0.0, 5.0, 1), ('a', 8.0, 14.0, 2), ('a', 20.0, 30.0, 3)]
+        self.assertEqual(nsys2prvmetrics.clip_rows(rows, (10.0, 20.0)),
+                         [('a', 10.0, 14.0, 2)])
+        self.assertEqual(nsys2prvmetrics.clip_rows(rows, None), rows)
 
 
 class MpiTimesTest(unittest.TestCase):

@@ -9,10 +9,14 @@ import math
 from rawdata import *
 from collections import OrderedDict
 from metrics import SCALE_ANCHORS, efficiency_scale_position, get_default_provider
-from scaling import get_scaling_info
+from scaling import (
+    TRADITIONAL_DEVICE_KEYS,
+    get_scaling_info,
+    traditional_speedup_and_efficiency,
+)
 from iometrics import IO_FACTORS_DOC, io_useful_time, print_io_tables
 from tracemetadata import (
-    NSYS2PRV_DISPLAY_MODE,
+    nsys2prv_display_mode,
     is_host_gpu_mode,
     is_mpi_cuda_mode,
     is_mpi_gpu_mode,
@@ -29,6 +33,7 @@ from comparison import (
     clear_reference_metrics,
     get_comparison_scaling_info,
     get_programming_model,
+    has_nsys2prv_trace,
     is_comparison_mode,
 )
 from configuration import (
@@ -145,7 +150,7 @@ mod_host_factors_doc = OrderedDict([
                                ('mpi_comm_eff', '       -- MPI Communication efficiency'),
                                ('serial_eff', '          -- Serialization efficiency'),
                                ('transfer_eff', '          -- Transfer efficiency'),
-                               ('dev_offload_eff', '   == Device Offload efficiency'),
+                               ('dev_offload_eff', '   == Offloading efficiency'),
                                ('host_comp_scale', '-- Host Computation scalability'),
                                ('host_ipc_scale', '   == IPC scalability'),
                                ('host_inst_scale', '   == Instruction scalability'),
@@ -307,12 +312,14 @@ def create_omp_talp_factors(trace_list):
 
     return omp_talp_factors
 
-def mpi_gpu_useful_per_device(raw_data, trace):
-    """Average and maximum useful time of the application level of MPI+GPU.
+def gpu_useful_per_device(raw_data, trace):
+    """Average and maximum useful time of the application level of GPU traces.
 
-    The units are the Host threads and the physical devices: the streams of
-    a device are flattened, so a device with several streams counts once.
-    Returns None when the Host or Device measures are not available.
+    Used for every GPU trace (MPI+GPU, GPU without MPI, nsys2prv). The units
+    are the Host threads and the physical devices: the streams of a device
+    are flattened, so a device with several streams counts once.
+    Returns None when the Host or Device measures are not available, or
+    when no kernel time is recorded on the devices (activity not traced).
     """
     try:
         useful_total = (float(raw_data['useful_host'][trace])
@@ -325,6 +332,9 @@ def mpi_gpu_useful_per_device(raw_data, trace):
         return None
 
     if devices <= 0 or useful_max <= 0.0:
+        return None
+
+    if float(raw_data['useful_device'][trace]) <= 0.0:
         return None
 
     return useful_total / units, useful_max
@@ -448,6 +458,57 @@ def _build_hybrid_xaxis_label(
         )
 
     return 'Parallel units'
+
+
+def traditional_device_factors(device_factors, raw_data, trace_list, trace):
+    """Device Computation Scalability with ratio 1 (useful device time of
+    the reference / useful device time of the trace, as in strong scaling)
+    and the Device Global Efficiency with it."""
+
+    comp_key = TRADITIONAL_DEVICE_KEYS['dev_comp_scale']
+    global_key = TRADITIONAL_DEVICE_KEYS['dev_global_eff']
+    for key in (comp_key, global_key):
+        device_factors.setdefault(key, {})
+
+    reference = trace_list[0]
+    try:
+        if not (_device_activity_recorded(raw_data, reference)
+                and _device_activity_recorded(raw_data, trace)):
+            device_factors[comp_key][trace] = 'Non-Avail'
+            device_factors[global_key][trace] = 'Non-Avail'
+            return
+
+        comp = (float(raw_data['useful_device'][reference])
+                / float(raw_data['useful_device'][trace]) * 100.0)
+        device_factors[comp_key][trace] = comp
+
+        parallel = device_factors['dev_parallel_eff'].get(trace)
+        if _any_non_avail(parallel, comp):
+            device_factors[global_key][trace] = 'Non-Avail'
+        else:
+            device_factors[global_key][trace] = (
+                float(parallel) / 100.0 * comp / 100.0 * 100.0)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        device_factors[comp_key][trace] = 'NaN'
+        device_factors[global_key][trace] = 'NaN'
+
+
+def _any_non_avail(*values):
+    """True when one of the values is Non-Avail (not measured)."""
+    return any(value == 'Non-Avail' for value in values)
+
+
+def _device_activity_recorded(raw_data, trace):
+    """True when kernel time is recorded on the devices of the trace.
+
+    useful_device = 0 means that the device activity was not traced (e.g.
+    OpenACC with an Extrae without the offload patch): the Device factors
+    are then Non-Avail, not 0 %.
+    """
+    try:
+        return float(raw_data['useful_device'][trace]) > 0.0
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def _is_gpu_trace_mode(mode):
@@ -1007,10 +1068,11 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
         no_simulation = cmdl_args.skip_simulation or is_nsys2prv_mode(trace_mode[trace])
 
         # GPU without MPI (serial host): Host/Device model with the
-        # TALP-style metrics. The classic model uses the simple metrics.
+        # TALP-style metrics. The classic model uses the simple metrics,
+        # except in a comparison, which always shows Host and Device.
         is_host_gpu = (
             is_host_gpu_mode(trace_mode[trace])
-            and cmdl_args.pop_model_to_apply == 'talp'
+            and (cmdl_args.pop_model_to_apply == 'talp' or comparison)
         )
 
         # Control OutMPI values no availables
@@ -1152,23 +1214,32 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
         else:
             other_metrics['io_eff'][trace] = 'Non-Avail'
 
-        # Basic efficiency factors. In MPI+GPU the units are the Host threads
-        # and the physical devices, not the streams.
+        # Basic efficiency factors. In GPU traces (MPI+GPU, GPU without MPI,
+        # nsys2prv) the units are the Host threads and the physical devices,
+        # not the streams.
         useful_avg = raw_data['useful_avg'][trace]
         useful_max = raw_data['useful_max'][trace]
 
-        if is_mpi_gpu and outmpi_measures:
-            useful_per_device = mpi_gpu_useful_per_device(raw_data, trace)
+        # The raw values of GPU traces are already flattened per device
+        # (rawdata.set_gpu_flattened_useful); without the Host or Device
+        # measures they are Non-Avail, never the per-stream values.
+        if _is_gpu_trace_mode(trace_mode[trace]):
+            useful_per_device = gpu_useful_per_device(raw_data, trace)
 
             if useful_per_device is not None:
                 useful_avg, useful_max = useful_per_device
+            else:
+                useful_avg = useful_max = 'Non-Avail'
 
         try:  # except NaN
             #if other_metrics['io_posix'][trace] > 0.0 or other_metrics['flushing'][trace] > 5.0:
             #    mod_factors['load_balance'][trace] = float(raw_data['useful_plus_io_avg'][trace]) \
             #                                         / float(raw_data['useful_plus_io_max'][trace]) * 100.0
             #else:
-            mod_factors['load_balance'][trace] = float(useful_avg) / float(useful_max) * 100.0
+            if _any_non_avail(useful_avg, useful_max):
+                mod_factors['load_balance'][trace] = 'Non-Avail'
+            else:
+                mod_factors['load_balance'][trace] = float(useful_avg) / float(useful_max) * 100.0
         except:
             mod_factors['load_balance'][trace] = 'NaN'
 
@@ -1177,12 +1248,18 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
             #    mod_factors['comm_eff'][trace] = float(raw_data['useful_plus_io_max'][trace] \
             #                                     / raw_data['runtime'][trace] * 100.0)
             #else:
-            mod_factors['comm_eff'][trace] = float(useful_max / raw_data['runtime'][trace] * 100.0)
+            if _any_non_avail(useful_max):
+                mod_factors['comm_eff'][trace] = 'Non-Avail'
+            else:
+                mod_factors['comm_eff'][trace] = float(useful_max / raw_data['runtime'][trace] * 100.0)
         except:
             mod_factors['comm_eff'][trace] = 'NaN'
 
         try:  # except NaN
-            if trace_mode[trace][0:len("Burst")] != 'Burst':
+            if _any_non_avail(mod_factors['load_balance'][trace],
+                              mod_factors['comm_eff'][trace]):
+                mod_factors['parallel_eff'][trace] = 'Non-Avail'
+            elif trace_mode[trace][0:len("Burst")] != 'Burst':
                 #if other_metrics['io_posix'][trace] > 0.0 or other_metrics['flushing'][trace] > 5.0:
                 #    mod_factors['parallel_eff'][trace] = float(raw_data['useful_plus_io_avg'][trace]) \
                 #                                     / float(raw_data['runtime'][trace]) * 100.0
@@ -1336,6 +1413,10 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
                                 float(mod_factors['comp_scale'][trace]),
                             )
                         )
+                elif _any_non_avail(raw_data['useful_tot'][trace_list[0]],
+                                    raw_data['useful_tot'][trace]):
+                    # GPU traces without the Host or Device measures.
+                    mod_factors['comp_scale'][trace] = 'Non-Avail'
                 else:
                     if scaling == 'strong':
                         mod_factors['comp_scale'][trace] = float(raw_data['useful_tot'][trace_list[0]]) \
@@ -1378,7 +1459,11 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
 
 
         try:  # except NaN
-            if len(trace_list) > 1:
+            if _any_non_avail(mod_factors['parallel_eff'][trace]) or (
+                    len(trace_list) > 1
+                    and _any_non_avail(mod_factors['comp_scale'][trace])):
+                mod_factors['global_eff'][trace] = 'Non-Avail'
+            elif len(trace_list) > 1:
                 mod_factors['global_eff'][trace] = float(mod_factors['parallel_eff'][trace]) \
                                                    * float(mod_factors['comp_scale'][trace]) / 100.0
             else:
@@ -1723,6 +1808,12 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
                 device_factors['dev_comm_eff'][trace] = 'Non-Avail'
                 device_factors['dev_orches_eff'][trace] = 'Non-Avail'
                 host_factors['dev_offload_eff'][trace] = 'Non-Avail'
+            elif ((is_mpi_gpu or is_host_gpu)
+                  and not _device_activity_recorded(raw_data, trace)):
+                # No kernel time recorded: device activity not traced.
+                for key in ('dev_parallel_eff', 'dev_load_balance',
+                            'dev_comm_eff', 'dev_orches_eff'):
+                    device_factors[key][trace] = 'Non-Avail'
             elif is_mpi_gpu or is_host_gpu:
                 device_factors['dev_parallel_eff'][trace] = 100 * (float(raw_data['useful_device'][trace])\
                 /(int(raw_data['count_devices'][trace])*float(raw_data['runtime'][trace])))
@@ -1752,7 +1843,12 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
         
         # Device Computation Scalability
         try:
-            if host_device_measures and (len(trace_list) > 1):
+            if host_device_measures and (len(trace_list) > 1) and not (
+                    _device_activity_recorded(raw_data, trace_list[0])
+                    and _device_activity_recorded(raw_data, trace)):
+                device_factors['dev_comp_scale'][trace] = 'Non-Avail'
+
+            elif host_device_measures and (len(trace_list) > 1):
 
                 reference = trace_list[0]
 
@@ -1794,7 +1890,13 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
 
         # Device Global Efficiency
         try:
-            if host_device_measures:
+            if host_device_measures and _any_non_avail(
+                    device_factors['dev_parallel_eff'][trace],
+                    device_factors['dev_comp_scale'][trace]
+                    if len(trace_list) > 1 else None):
+                device_factors['dev_global_eff'][trace] = 'Non-Avail'
+
+            elif host_device_measures:
 
                 if len(trace_list) > 1:
                     device_factors['dev_global_eff'][trace] = (
@@ -1815,6 +1917,14 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
 
         except (TypeError, ValueError, ZeroDivisionError):
             device_factors['dev_global_eff'][trace] = 'NaN'
+
+        # With a user-defined workload: the traditional Device Computation
+        # Scalability and Device Global Efficiency (ratio 1), for the
+        # second Device table of the report.
+        if (host_device_measures and len(trace_list) > 1
+                and scaling_info.mode('device') == 'workload'):
+            traditional_device_factors(
+                device_factors, raw_data, trace_list, trace)
 
     # ------->  Global Hybrid Metric
         try:  # except NaN
@@ -2172,6 +2282,13 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
         except:
             other_metrics['efficiency'][trace] = 'NaN'
 
+        # With a user-defined workload, Speedup and Efficiency above use the
+        # workload ratio. The traditional values (elapsed time and resources
+        # only) are also kept, for the Execution Overview.
+        if scaling == 'workload':
+            traditional_speedup_and_efficiency(
+                other_metrics, raw_data, trace_list, trace, proc_ratio)
+
     if comparison:
         clear_reference_metrics(trace_list, {
             'mod_factors': mod_factors,
@@ -2297,7 +2414,7 @@ def print_mod_factors_table(mod_factors, other_metrics, mod_factors_scale_plus_i
         elif trace_mode[trace] == "Sampling":
             mode_string = trace_mode[trace]
         elif trace_mode[trace].startswith("nsys2prv"):
-            mode_string = NSYS2PRV_DISPLAY_MODE
+            mode_string = nsys2prv_display_mode(trace_mode[trace])
 
         line_trace_mode += mode_string.rjust(value_to_adjust)
         label_trace_mode.append(mode_string)
@@ -2502,7 +2619,7 @@ def print_mod_factors_table_talp(mod_factors, other_metrics, mod_factors_scale_p
         elif trace_mode[trace] == "Sampling":
             mode_string = trace_mode[trace]
         elif trace_mode[trace].startswith("nsys2prv"):
-            mode_string = NSYS2PRV_DISPLAY_MODE
+            mode_string = nsys2prv_display_mode(trace_mode[trace])
 
         line_trace_mode += mode_string.rjust(value_to_adjust)
         label_trace_mode.append(mode_string)
@@ -2649,7 +2766,10 @@ def print_comparison_table(mod_factors, hybrid_factors, device_factors,
         trace_list, trace_mode,
     )
 
-    print('\n Overview of the Efficiency metrics (comparison of programming models):')
+    with_nsys2prv = has_nsys2prv_trace(trace_list, trace_mode)
+    print('\n Overview of the Efficiency metrics (comparison of {}):'.format(
+        'Extrae and nsys2prv traces' if with_nsys2prv
+        else 'programming models'))
 
     longest_name = max(
         len(label)
@@ -2669,6 +2789,8 @@ def print_comparison_table(mod_factors, hybrid_factors, device_factors,
     value_to_adjust = max(
         14,
         max(len(label) for label in configuration_labels) + 1,
+        max(len(get_programming_model(trace_mode[trace]))
+            for trace in trace_list),
     )
 
     line = 'Configuration'.rjust(longest_name)
@@ -2704,6 +2826,17 @@ def print_comparison_table(mod_factors, hybrid_factors, device_factors,
 
     print(''.ljust(len(line_head), '='))
     print('Empty cells: metric not applicable to the programming model.')
+    if with_nsys2prv:
+        if any(trace_mode[trace] == 'nsys2prv+CUDA' for trace in trace_list):
+            print('nsys2prv traces without MPI events: the time in MPI, if any, '
+                  'counts as Host useful time.')
+        print('Device metrics: same definitions in both tools (copies and NCCL '
+              'kernels are Device communication); Extrae does not record memset '
+              'on the GPU.')
+        print('Very short kernels: the tools can measure different durations of '
+              'the kernels and of the CUDA calls.')
+        print('Number of GPUs: nsys2prv traces have no node information; check '
+              'that it is the expected one.')
     if len(warning_simulation) > 0:
         print("===> Warning! Metrics obtained from simulated traces exceed 100%. "
               "Please review original and simulated traces.")
@@ -3181,6 +3314,11 @@ def print_mod_factors_csv(mod_factors, hybrid_factors, trace_list, trace_process
 
     print('======== Output Files: Metrics and Plots  ========')
     print('Model factors written to ' + file_path)
+    # nsys2prv traces: the report does not show this model (2026-12-02).
+    if any(is_nsys2prv_mode(trace_mode.get(trace, "")) for trace in trace_list):
+        print('  Note: nsys2prv traces: the Runtime Model of this file is not '
+              'shown in the report; use the Heterogeneous Model '
+              '(talp_metrics.csv).')
 
 
 def print_other_metrics_csv(other_metrics, trace_list, trace_processes):
@@ -4246,7 +4384,7 @@ def print_device_hwc_table(device_hwc_factors, trace_list, trace_processes,
 
     print('\n Overview of the Device hardware counter metrics (GPU metrics sampled '
           'by Nsight Systems,')
-    print(' averages weighted by the GPU activity; not part of the Host/Device model):')
+    print(' relative to GPU activity; not part of the Host/Device model):')
     print(''.ljust(len(line), '='))
     print(line)
     print(''.ljust(len(line), '='))
