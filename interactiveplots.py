@@ -557,7 +557,8 @@ def _threshold_script():
             .replace("__ANCHORS__", json.dumps(anchors)))
 
 
-# Script that adds a "CSV" button to every table of the report views and
+# Script that adds a CSV icon at the top right of every table of the report
+# views and
 # exposes window.BasicAnalysisCsv, used by the Export menu to save all the
 # tables in one ZIP. A cell gives its data-value (efficiency values, full
 # precision) or else its text as shown, without the workload marks; the
@@ -566,25 +567,26 @@ def _threshold_script():
 _TABLE_CSV_SCRIPT = """
 <style>
 .table-csv-toolbar {
+    box-sizing: border-box;
     display: flex;
-    justify-content: flex-start;
-    padding: 6px 0 0 8px;
-    margin: 0 0 6px 0;
+    justify-content: flex-end;
+    max-width: 100%;
+    margin: 0 0 2px 0;
 }
 .table-csv-button {
-    font: inherit;
-    font-size: 12px;
-    line-height: 1;
-    padding: 3px 8px;
-    color: #44546a;
-    background: #ffffff;
-    border: 1px solid #c9d3df;
+    display: inline-flex;
+    padding: 3px;
+    color: #8a97a6;
+    background: transparent;
+    border: 1px solid transparent;
     border-radius: 4px;
     cursor: pointer;
 }
+.table-csv-button svg { display: block; width: 14px; height: 14px; }
 .table-csv-button:hover,
 .table-csv-button:focus-visible {
     color: #1f4e79;
+    background: #ffffff;
     border-color: #1f4e79;
 }
 @media print {
@@ -596,6 +598,9 @@ _TABLE_CSV_SCRIPT = """
     "use strict";
 
     var SKIP = "[data-basicanalysis-printable-report], #metric-details-modal";
+    var ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        + 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+        + 'aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>';
     var DROP = ".workload-mark, .table-csv-toolbar, [data-csv-skip], script, style";
 
     function slug(value) {
@@ -764,8 +769,9 @@ _TABLE_CSV_SCRIPT = """
             var button = document.createElement("button");
             button.type = "button";
             button.className = "table-csv-button";
-            button.textContent = "\u2913 Download CSV";
+            button.innerHTML = ICON;
             button.title = "Download this table as CSV";
+            button.setAttribute("aria-label", button.title);
             button.addEventListener("click", function (event) {
                 event.stopPropagation();
                 download(toCsv(tableRows(table)),
@@ -774,7 +780,25 @@ _TABLE_CSV_SCRIPT = """
             toolbar.appendChild(button);
             var anchor = table.closest(".efficiency-table-wrapper") || table;
             anchor.parentNode.insertBefore(toolbar, anchor);
+            alignToolbar(toolbar, table);
         });
+    }
+
+    // The icon ends at the right edge of its table, also when the view is
+    // shown or the window changes. A table wider than the page scrolls, and
+    // the icon stays at the right of the visible part (max-width in CSS).
+    function alignToolbar(toolbar, table) {
+        function align() {
+            var width = table.getBoundingClientRect().right
+                - toolbar.getBoundingClientRect().left;
+            if (table.offsetWidth && width > 0) {
+                toolbar.style.width = Math.round(width) + "px";
+            }
+        }
+        align();
+        if (window.ResizeObserver) {
+            new ResizeObserver(align).observe(table);
+        }
     }
 
     window.BasicAnalysisCsv = {

@@ -909,7 +909,8 @@ written in the PNG file as metadata, with the table title: the
 Every table of the report views can also be saved as CSV, to reuse the values
 in a spreadsheet or a script:
 
-* the **Download CSV** button at the top left of a table saves that table;
+* the download icon at the top right of a table (*Download this table as CSV*)
+  saves that table;
 * **All tables (CSV, ZIP)**, in the **Data** group of the export menu, saves
   every table of the report in one ZIP archive, one file per table, named
   after the view and the table (for example
@@ -925,8 +926,8 @@ Execution Overview has no CSV button.
 
 :numref:`fig-report-export-menu` shows the export menu in the Heterogeneous
 Model view: PNG images of the efficiency tables, CSV files of all the tables,
-the printable report and the assessment slides. The **Download CSV** button
-of the Device table is at its top left.
+the printable report and the assessment slides. The download
+icon of each table is at its top right.
 
 **Assessment slides (PowerPoint)**, in the **Report** group of the export menu,
 saves ``basicanalysis-assessment-slides.pptx``: the start of an assessment deck

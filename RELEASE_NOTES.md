@@ -164,7 +164,7 @@
   page, and a table with too many columns is printed in parts that repeat its
   first column.
 - CSV export of the report tables. Each table of the interactive report has
-  a **Download CSV** button at its top left, and the export menu has
+  a small download icon at its top right, and the export menu has
   **All tables (CSV, ZIP)**, which saves every table in one ZIP archive, one
   file per table named after the view and the table. Efficiency values are written with six decimals; other
   cells as shown in the report.
