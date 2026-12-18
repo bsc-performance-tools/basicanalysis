@@ -164,10 +164,13 @@
   page, and a table with too many columns is printed in parts that repeat its
   first column.
 - The plots of the interactive report work without internet. The report now
-  contains the Plotly library of the installed `plotly` Python package (about
-  4 MB; before, it was loaded from internet, and without it the plots were
-  empty). The PNG, ZIP and assessment slides exports still need internet, and
-  show a message without it.
+  contains the Plotly library of the installed `plotly` Python package (4 to
+  5 MB; before, it was loaded from internet, and without it the plots were
+  empty). `plotly` 5.12 or later is required.
+- The PNG, ZIP and assessment slides exports of the report need internet, and
+  show a message without it. To use them without internet, run the new script
+  `get_export_libraries.py` once: it saves their two libraries, which
+  BasicAnalysis does not distribute, and the new reports contain them.
 - CSV export of the report tables. Each table of the interactive report has
   a small download icon at its top right, and the export menu has
   **All tables (CSV, ZIP)**, which saves every table in one ZIP archive, one

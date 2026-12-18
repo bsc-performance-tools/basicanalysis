@@ -50,12 +50,6 @@ analysis views, shown when they apply to the analyzed traces:
 * **I/O Analysis**
 * **Scaling**
 
-The report is one HTML file, which can be copied or sent by e-mail and opened
-with any recent browser. The tables, the plots, the CSV file of each table and
-the printable report work without internet. The PNG images, the ZIP files and
-the assessment slides of the export menu need internet access, because the
-browser loads two libraries for them.
-
 Use the navigation bar shown in
 :numref:`fig-report-report-main-navigation` to move between the different
 report views.
@@ -130,6 +124,78 @@ Tables exported as PNG images use the colors shown in their view. The
 printed report and the static figures written by BasicAnalysis use the
 thresholds of the report.
 
+
+.. _sec:report-internet-access:
+
+Using the report with and without internet
+------------------------------------------
+
+The report is one HTML file, ``basicanalysis_interactive_report.html``. It can
+be copied or sent by e-mail, and opened with any recent browser with JavaScript
+enabled. The results are always in the file. With internet access, or with the
+export libraries described below, all its functions are available.
+
+.. list-table:: Functions of the report without internet access.
+   :header-rows: 1
+   :widths: 56 22 22
+
+   * - Function
+     - Without the export libraries
+     - With the export libraries
+   * - Tables of every view, Metric Details, thresholds and split view
+     - ✓
+     - ✓
+   * - Interactive plots (Scaling, Complementary Metrics and I/O Analysis),
+       and the image of one plot with its camera button
+     - ✓
+     - ✓
+   * - CSV file of one table, with its download icon
+     - ✓
+     - ✓
+   * - **Print / Save as PDF**
+     - ✓
+     - ✓
+   * - **Current efficiency table (PNG)**
+     - –
+     - ✓
+   * - **All efficiency tables (ZIP)**
+     - –
+     - ✓
+   * - **All tables (CSV, ZIP)**
+     - –
+     - ✓
+   * - **Assessment slides (PowerPoint)**
+     - –
+     - ✓
+
+An export that is not available shows a message and changes nothing in the
+report. Open the same file on a computer with internet access to use it: the
+analysis does not have to be repeated.
+
+**Requirements.** The plots use the Plotly library of the ``plotly`` Python
+package, version 5.12 or later, which is written in the report when it is
+generated. It adds 4 to 5 MB to the file.
+
+**Export libraries (optional).** The exports marked with – use two JavaScript
+libraries, *html2canvas* (MIT licence) and *JSZip* (MIT or GPLv3 licence).
+BasicAnalysis does not distribute them, and the browser loads them from
+``cdn.jsdelivr.net`` when the report is opened. To use these exports without
+internet, run this script once on a computer with internet access:
+
+.. code-block:: bash
+
+   get_export_libraries.py
+
+It saves the two libraries in the ``export_libraries`` folder of the
+BasicAnalysis installation, after checking that they are the official files. The
+reports generated from then on contain them (0.3 MB). For an installation
+without internet access, run the script in another copy of BasicAnalysis and copy
+the ``export_libraries`` folder.
+
+**Reports of earlier versions.** In the reports generated with version
+2026.09.17 and earlier, the plots also need internet access. Without it, their
+place is empty. Open them with internet access, or generate them again with the
+current version.
 
 Execution Overview
 ------------------

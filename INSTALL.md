@@ -81,6 +81,20 @@ BasicAnalysis can still compute the performance metrics when optional plotting
 dependencies are not available, but the corresponding plotting functionality
 will be skipped.
 
+## Export Libraries (optional)
+
+The interactive report works without internet, except its PNG, ZIP and
+assessment slides exports, which use two JavaScript libraries (html2canvas and
+JSZip) that BasicAnalysis does not distribute. To have these exports without
+internet too, run once, on a computer with internet access:
+
+```bash
+get_export_libraries.py
+```
+
+The libraries are saved in the `export_libraries` folder of the installation.
+See *Using the report with and without internet* in the User Guide.
+
 ## Gnuplot
 
 Gnuplot is required only for Gnuplot-based output. When this output is used,

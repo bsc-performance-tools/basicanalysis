@@ -39,6 +39,7 @@ from comparison import (
     trace_groups,
 )
 import gpuassessment
+from get_export_libraries import EXPORT_LIBRARIES, read_library
 from iometrics import (
     ACCESS_PATTERN_CLASSES as IO_ACCESS_PATTERN_CLASSES,
     ACCESS_PATTERN_DESCRIPTIONS as IO_ACCESS_PATTERN_DESCRIPTIONS,
@@ -821,24 +822,25 @@ _TABLE_CSV_SCRIPT = """
 """
 
 
-# Libraries used only by the PNG (html2canvas) and ZIP and slides (JSZip)
-# exports. They are loaded from internet in the background: without it, the
-# report works and these exports show a message.
-EXPORT_LIBRARIES = (
-    "https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js",
-    "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js",
-)
-
-
 def _report_libraries_html():
-    """Scripts with the libraries of the report. The library of the plots is
-    the one of the plotly Python package that makes them, written in the
-    report, so the plots do not need internet."""
-    return "\n".join(
-        ["<script>{}</script>".format(
-            get_plotlyjs().replace("</script", "<\\/script"))]
-        + ['<script async src="{}"></script>'.format(address)
-           for address in EXPORT_LIBRARIES])
+    """Scripts with the libraries of the report.
+
+    Plots: the library of the plotly Python package that makes them, written
+    in the report, so they do not need internet.
+    PNG, ZIP and slides exports: written in the report when the user saved
+    them with get_export_libraries.py. Otherwise they are loaded from
+    internet in the background: without it, the report works and these
+    exports show a message."""
+    def inline(code):
+        return "<script>{}</script>".format(
+            code.replace("</script", "<\\/script"))
+
+    scripts = [inline(get_plotlyjs())]
+    for name, address, checksum, _licence in EXPORT_LIBRARIES:
+        code = read_library(name, checksum)
+        scripts.append(inline(code) if code else
+                       '<script async src="{}"></script>'.format(address))
+    return "\n".join(scripts)
 
 
 # Assessment slides (Export menu): the script fills the layouts of the slide
