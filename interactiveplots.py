@@ -1786,6 +1786,9 @@ def _format_overview_value(key, value):
     except Exception:
         return str(value)
 
+    if key and key.startswith("resources_"):
+        return "{:g}".format(value)
+
     return "{:.2f}".format(value)
 
 
@@ -1847,13 +1850,38 @@ def _overview_rows(other_metrics, trace_list, has_gpu=False,
     With a user-defined workload, Efficiency and Speedup are shown twice:
     the traditional values (elapsed time and resources only) and the
     workload-adjusted values. In GPU traces, IPC and frequency are those of
-    the Host (CPU counters, Extrae) and of the Device (GPU counters)."""
+    the Host (CPU counters, Extrae) and of the Device (GPU counters), and
+    Efficiency and Speedup are given for the Device (GPUs) and the Host
+    (processes and threads), with the number of units and of nodes."""
 
     def values(key):
         return other_metrics.get(key, {})
 
+    workload = _has_values(values("efficiency_traditional"), trace_list)
+    domains = (("Device", "dev"), ("Host", "host"))
     performance = []
-    if _has_values(values("efficiency_traditional"), trace_list):
+    resources = []
+    if "host_speedup" in other_metrics:
+        if workload:
+            performance += [
+                ("{} efficiency (-)".format(name), None,
+                 values(key + "_efficiency_traditional"))
+                for name, key in domains]
+            performance.append(
+                ("Speedup (\u00d7)", None, values("speedup_traditional")))
+        for name, key in domains:
+            performance += [
+                (label.format("Workload-adjusted " + name if workload
+                              else name), key + metric, values(key + metric))
+                for label, metric in (("{} efficiency (-)", "_efficiency"),
+                                      ("{} speedup (\u00d7)", "_speedup"))]
+        resources = [("Resources", [
+            ("Nodes", "resources_nodes", values("resources_nodes")),
+            ("GPUs", "resources_devices", values("resources_devices")),
+            ("Host processes and threads", "resources_host",
+             values("resources_host")),
+        ])]
+    elif workload:
         performance += [
             ("Efficiency (-)", None, values("efficiency_traditional")),
             ("Speedup (\u00d7)", None, values("speedup_traditional")),
@@ -1884,6 +1912,7 @@ def _overview_rows(other_metrics, trace_list, has_gpu=False,
     return [
         ("Runtime", [(OVERVIEW_LABELS["elapsed_time"], "elapsed_time",
                       values("elapsed_time"))]),
+    ] + resources + [
         ("Performance", performance),
         ("Microarchitecture", microarchitecture),
     ]
@@ -7302,6 +7331,14 @@ def _workload_marks(scaling_info, trace_list):
 
     # Speedup and Efficiency use the application-level ratio.
     levels += ((("speedup", "efficiency"), (None,)),)
+    # In GPU traces, the ratio of each domain.
+    with_domains = bool(scaling_info.domain_modes)
+    levels += (
+        (("host_speedup", "host_efficiency"),
+         ("host",) if with_domains else (None,)),
+        (("dev_speedup", "dev_efficiency"),
+         ("device",) if with_domains else (None,)),
+    )
 
     for keys, domains in levels:
         text = _workload_mark_text(scaling_info, trace_list, domains)
@@ -7522,11 +7559,11 @@ def _build_scaling_levels_html(scaling_model):
         scaling_model, raw_data=_SCALING_CONTEXT.get("raw_data"))
     domains = {"Application": None, "Host": "host", "Device": "device"}
     descriptions = {
-        "Application": "Speedup, Efficiency{}".format(
-            "" if scaling_model.domain_modes
-            else ", and the scalability metrics"),
-        "Host": "Host scalability metrics",
-        "Device": "Device scalability metrics",
+        "Application": (
+            "Whole application" if scaling_model.domain_modes
+            else "Speedup, Efficiency, and the scalability metrics"),
+        "Host": "Host Speedup, Efficiency, and scalability metrics",
+        "Device": "Device Speedup, Efficiency, and scalability metrics",
     }
 
     def ratio_text(value, ratio):
@@ -7715,12 +7752,39 @@ def _build_scaling_model_panel_html(scaling_model, group=""):
     )
 
 
+def _build_scaling_trends_section_html(
+        scalability_data, trace_labels, configuration_description):
+    """Speedup and Efficiency plots: those of the Device and of the Host
+    with GPU traces, otherwise those of the application."""
+
+    if not scalability_data.device_trend_values:
+        return _build_scaling_trends_html(
+            scalability_data.trend_values, trace_labels,
+            configuration_description)
+
+    return _build_scaling_trends_html(
+        scalability_data.device_trend_values, trace_labels,
+        configuration_description, "Device",
+        "Units: GPUs. Compare the Speedup with the growth in the number of"
+        " GPUs (ideal) to know how well the added GPUs are used."
+    ) + _build_scaling_trends_html(
+        scalability_data.trend_values, trace_labels,
+        configuration_description, "Host",
+        "Units: Host processes and threads (all the processes and threads in"
+        " traces without GPUs). Compare the Speedup with the growth in the"
+        " number of units (ideal)."
+    )
+
+
 def _build_scaling_trends_html(
         trend_values,
         trace_labels,
-        configuration_description):
+        configuration_description,
+        domain="",
+        description=""):
     """
-    Build interactive Speedup and Efficiency trend plots.
+    Build interactive Speedup and Efficiency trend plots, of one execution
+    domain (Host or Device) or of the application.
 
     The x-axis uses report configuration labels as ordered categories.
     This avoids introducing artificial numeric offsets when several
@@ -7866,7 +7930,7 @@ def _build_scaling_trends_html(
 
     speedup_fig.update_layout(
         title=dict(
-            text="Speedup",
+            text=(domain + " Speedup").strip(),
             x=0.02,
             xanchor="left",
         ),
@@ -7989,11 +8053,12 @@ def _build_scaling_trends_html(
     efficiency_upper = max(
         1.10,
         max_efficiency + 0.10,
+        max_efficiency * 1.12,
     )
 
     efficiency_fig.update_layout(
         title=dict(
-            text="Efficiency",
+            text=(domain + " Efficiency").strip(),
             x=0.02,
             xanchor="left",
         ),
@@ -8062,10 +8127,9 @@ def _build_scaling_trends_html(
         aria-label="Performance scaling trends"
     >
         <div class="scaling-trends-header">
-            <h3>Performance scaling</h3>
+            <h3>{title}</h3>
                 <p>
-                    Compare measured Speedup and Efficiency with the ideal
-                    scaling behavior defined by the selected scaling model.
+                    {description}
                 </p>
         </div>
 
@@ -8082,6 +8146,10 @@ def _build_scaling_trends_html(
     """.format(
         speedup_html=speedup_html,
         efficiency_html=efficiency_html,
+        title=(domain + " Performance scaling").strip(),
+        description=description or (
+            "Compare measured Speedup and Efficiency with the ideal scaling"
+            " behavior defined by the selected scaling model."),
     )
 
 
@@ -10506,8 +10574,8 @@ def _build_printable_scaling_section(
         scalability_data.scaling_info
     )
 
-    scaling_trends_html = _build_scaling_trends_html(
-        trend_values=scalability_data.trend_values,
+    scaling_trends_html = _build_scaling_trends_section_html(
+        scalability_data=scalability_data,
         trace_labels=trace_labels,
         configuration_description=trace_column_description,
     )
@@ -18157,8 +18225,8 @@ def build_basicanalysis_interactive_report_html(metrics_result,
             report
         )
 
-        scaling_trends_html = _build_scaling_trends_html(
-            trend_values=scalability_data.trend_values,
+        scaling_trends_html = _build_scaling_trends_section_html(
+            scalability_data=scalability_data,
             trace_labels=trace_labels,
             configuration_description=configuration_description,
         )   

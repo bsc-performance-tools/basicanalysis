@@ -4400,15 +4400,57 @@ Let:
    * - :math:`T(n)`
      - Execution time of configuration :math:`n`.
    * - :math:`P(0)`
-     - Application-level parallel-unit count of the reference configuration.
+     - Resources of the application in the reference configuration.
    * - :math:`P(n)`
-     - Application-level parallel-unit count of configuration :math:`n`.
+     - Resources of the application in configuration :math:`n`.
 
-The parallel-unit count is the application-level execution-unit count used by
-BasicAnalysis to represent each configuration in the overall scaling
-experiment. It should not be confused with the Host execution-unit count or
-the number of physical devices used by the corresponding execution-domain
-scalability metrics.
+In traces without GPUs, the resources are the parallel units of the
+execution: MPI ranks, threads, or MPI ranks times threads.
+
+
+Host and Device Speedup and Efficiency
+--------------------------------------
+
+The Host and the GPUs are different resources and do not always grow
+together, so one count cannot describe both. In traces with GPUs, Speedup and
+Efficiency are therefore given for each execution domain, with the same
+formulas and its own units:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 80
+
+   * - Domain
+     - Units :math:`P`
+   * - Host
+     - Host processes and threads, the units of Host Parallel Efficiency
+   * - Device
+     - GPUs
+
+The GPU streams are not counted: their number depends on the application, not
+on the hardware used. With strong scaling, the measured Speedup is the same in
+both domains, because it is a ratio of elapsed times; the ideal Speedup and
+the Efficiency are different. For example, with the same 27 MPI ranks on 1 and
+4 GPUs and a Speedup of 3.23:
+
+* Device Efficiency is 3.23 / 4 = 0.81: how well the added GPUs are used;
+
+* Host Efficiency is 3.23 / 1 = 3.23: the same Host units finish the work 3.23
+  times faster. A value above 1 is normal when only the GPUs grow.
+
+Three points must be considered when reading these values:
+
+* they are relative to the first execution. If it already uses a small part of
+  each node, the others can have a high Efficiency and use the same small part;
+
+* the trace records the units that run, not the idle cores and GPUs of the
+  nodes. With the same processes and GPUs on more nodes, the Efficiency does
+  not show the additional nodes. The report therefore shows the number of nodes
+  with the Host units and the GPUs (not available in *nsys2prv* traces);
+
+* *Extrae* also records the helper threads of the runtimes, which count as Host
+  units, while *nsys2prv* traces count the processes. The Host Efficiency of the
+  two tools can therefore differ for the same execution.
 
 
 Speedup

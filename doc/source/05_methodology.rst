@@ -918,8 +918,8 @@ scaling from the execution measurements.
 The first execution in the ordered trace list is used as the reference.
 BasicAnalysis evaluates three indicators across the remaining configurations:
 
-* the growth in useful instructions relative to the growth in the number of
-  processes;
+* the growth in useful instructions relative to the growth in the resources of
+  the application (MPI ranks or threads; in traces with GPUs, the GPUs);
 
 * the evolution of execution time relative to the reference;
 
@@ -982,13 +982,13 @@ A domain without its own workload takes the ratio of the application,
 from the measurements of that domain only, with the indicators of
 `Determining the scaling model`_ computed on the Host threads or on the
 devices, or forced with ``--scaling``; its ratio is then 1 (strong) or its
-resource ratio (weak). Speedup and Scaling Efficiency use the ratio of the
-application: that of ``--workload``, or that of ``--device-workload`` when
-only the Device workload is given. The Application Computation Scalability
+resource ratio (weak). Host and Device Speedup and Efficiency use the ratio
+of their domain, and the Speedup and Efficiency of traces without GPUs that of
+the application. The Application Computation Scalability
 compares the useful time with the ideal useful time of both domains (see
 :doc:`06_metrics`). The resource ratios of weak scaling follow the same
-pattern: processes for the application, Host threads for the Host, and
-devices for the device.
+pattern: processes for the application (GPUs in traces with GPUs), Host
+threads for the Host, and devices for the device.
 
 The scaling used for each level, and how it was obtained, is shown in the
 scaling summary and in the **Scaling** section of the report. When the

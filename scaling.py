@@ -637,6 +637,160 @@ TRADITIONAL_DEVICE_KEYS = {
 }
 
 
+def application_resources(raw_data, trace_list, trace_processes):
+    """Units of the whole application in each trace, for the detection of
+    the scaling and the weak-scaling ratio of the application level. Speedup
+    and Efficiency of GPU traces have Host and Device values instead (see
+    add_domain_scaling).
+
+        traces with GPUs  GPUs
+        other traces      parallel units of the trace (ranks, threads)
+
+    The rows of a GPU trace are not resources: they include the GPU streams
+    and the helper threads of the runtimes, whose number depends on the
+    application and on the tracing tool.
+    """
+    resources = {}
+    for trace in trace_list:
+        try:
+            devices = int(raw_data['count_devices'][trace])
+        except (KeyError, TypeError, ValueError):
+            devices = 0
+        resources[trace] = devices if devices > 0 else trace_processes[trace]
+    return resources
+
+
+# Speedup and Efficiency of each execution domain in analyses with GPU
+# traces, instead of the single values: (key, label), in output order.
+DOMAIN_SCALING_DOC = (
+    ('host_efficiency', 'Host Efficiency'),
+    ('host_speedup', 'Host Speedup'),
+    ('dev_efficiency', 'Device Efficiency'),
+    ('dev_speedup', 'Device Speedup'),
+)
+
+DOMAIN_SCALING_KEYS = tuple(key for key, _label in DOMAIN_SCALING_DOC)
+
+
+def has_gpu_resources(raw_data, trace_list):
+    """Whether some trace of the analysis uses GPUs."""
+    return any(_device_count(raw_data, trace) > 0 for trace in trace_list)
+
+
+def _device_count(raw_data, trace):
+    try:
+        return int(raw_data['count_devices'][trace])
+    except (KeyError, TypeError, ValueError):
+        return 0
+
+
+def add_domain_scaling(other_metrics, raw_data, trace_list, trace_processes,
+                       scaling_info, nodes=None, not_applicable=''):
+    """Speedup and Efficiency of the Host and of the Device, relative to the
+    first trace of trace_list (one group of a comparison).
+
+        Host    units: Host processes and threads (the units of Host
+                Parallel Efficiency); in traces without GPUs, all the
+                parallel units of the trace
+        Device  units: GPUs; empty in traces without GPUs
+
+        Speedup    = T_ref / T * work ratio of the domain
+        Efficiency = Speedup / (units / units_ref)
+
+    The work ratio is 1 with strong scaling, the ratio of units with weak
+    scaling, and the workload ratio with a user-defined workload. The units
+    and the nodes are also stored, for the ideal Speedup and the tables.
+    """
+    for key in DOMAIN_SCALING_KEYS + (
+            'host_efficiency_traditional', 'dev_efficiency_traditional',
+            'resources_nodes', 'resources_host', 'resources_devices'):
+        other_metrics.setdefault(key, {})
+
+    reference = trace_list[0]
+    units = {'host': {}, 'dev': {}}
+    for trace in trace_list:
+        devices = _device_count(raw_data, trace)
+        units['dev'][trace] = devices
+        units['host'][trace] = (
+            (raw_data.get('count_host_threads') or {}).get(trace, 0)
+            if devices else trace_processes[trace])
+
+    for trace in trace_list:
+        other_metrics['resources_nodes'][trace] = (
+            (nodes or {}).get(trace) or 'Non-Avail')
+        for name, unit_key in (('host', 'resources_host'),
+                               ('dev', 'resources_devices')):
+            efficiency, speedup = name + '_efficiency', name + '_speedup'
+            traditional = name + '_efficiency_traditional'
+            if name == 'dev' and not units['dev'][trace]:
+                for key in (efficiency, speedup, traditional, unit_key):
+                    other_metrics[key][trace] = not_applicable
+                continue
+            other_metrics[unit_key][trace] = units[name][trace] or 'Non-Avail'
+            for key in (efficiency, speedup, traditional):
+                other_metrics[key][trace] = 'Non-Avail'
+            if len(trace_list) < 2:
+                continue
+            domain = None
+            if units['dev'][trace]:
+                domain = 'host' if name == 'host' else 'device'
+            try:
+                time_ratio = (float(raw_data['runtime'][reference])
+                              / float(raw_data['runtime'][trace]))
+                growth = (float(units[name][trace])
+                          / float(units[name][reference]))
+                work = float(scaling_info.work_ratio(trace, growth, domain))
+                other_metrics[speedup][trace] = time_ratio * work
+                other_metrics[efficiency][trace] = time_ratio * work / growth
+                other_metrics[traditional][trace] = time_ratio / growth
+            except (KeyError, TypeError, ValueError, ZeroDivisionError):
+                pass
+
+
+def other_metrics_rows(doc, other_metrics):
+    """(key, label) of the rows of other_metrics: with GPU traces, the Host
+    and Device Speedup and Efficiency replace the single values."""
+    if 'host_speedup' not in other_metrics:
+        return list(doc.items())
+    rows = []
+    for key, label in doc.items():
+        if key == 'efficiency':
+            rows.extend(DOMAIN_SCALING_DOC)
+        elif key != 'speedup':
+            rows.append((key, label))
+    return rows
+
+
+def scaling_plot_lines(names, rows, raw_data, trace_list, trace_processes):
+    """Lines of the static Speedup and Efficiency plots, from the rows of
+    other_metrics.csv: (speedup, ideal speedup, efficiency), each a list of
+    (label, values). Equal Host and Device lines are drawn once."""
+    by_name = dict(zip([str(name).strip() for name in names], rows))
+
+    def growth(units):
+        return [float(value) / float(units[0]) if value and units[0]
+                else float('nan') for value in units]
+
+    parallel_units = [trace_processes[trace] for trace in trace_list]
+    if 'Host Speedup' not in by_name:
+        return ([('Measured', by_name['Speedup'])],
+                [('Ideal', growth(parallel_units))],
+                [('Measured', by_name['Efficiency'])])
+
+    def merge(prefix, host, device):
+        if str(host) == str(device):
+            return [(prefix, host)]
+        return [(prefix + ' (Host)', host), (prefix + ' (Device)', device)]
+
+    host_units = (raw_data or {}).get('count_host_threads') or {}
+    return (
+        merge('Measured', by_name['Host Speedup'], by_name['Device Speedup']),
+        merge('Ideal', growth([host_units.get(t, 0) for t in trace_list]),
+              growth([_device_count(raw_data, t) for t in trace_list])),
+        merge('Measured', by_name['Host Efficiency'],
+              by_name['Device Efficiency']))
+
+
 def traditional_speedup_and_efficiency(other_metrics, raw_data, trace_list,
                                        trace, proc_ratio):
     """Store in other_metrics the traditional Speedup (T_ref / T) and

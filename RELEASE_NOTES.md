@@ -616,6 +616,23 @@
 
 ### Fixes
 
+- **Host and Device Speedup and Efficiency in traces with GPUs.** Efficiency and
+  the ideal Speedup counted every row of the trace as a resource, including the
+  GPU streams, so they depended on the number of streams (SIESTA, from 4 to 8
+  GPUs: ideal Speedup 2.66 instead of 2) or did not see the GPUs (LULESH, 27
+  ranks from 1 to 4 GPUs: Efficiency 3.23). Traces with GPUs now have two
+  values: Host (units: Host processes and threads) and Device (units: GPUs;
+  LULESH 0.81).
+  - **Report:** four rows in *General metrics*, with the number of nodes, GPUs,
+    and Host units, and Device and Host plots in the Scaling view.
+  - **`other_metrics.csv` and standard output:** *Host Efficiency*, *Host
+    Speedup*, *Device Efficiency*, and *Device Speedup* replace *Efficiency* and
+    *Speedup*. Scripts that read these two rows must use the new names.
+  - **Scaling detection** of the application, and its weak-scaling Computation
+    Scalability with `-pop-model classic` or `-m simple`, use the number of GPUs
+    instead of the rows of the trace.
+  - Traces without GPUs do not change. In a comparison with GPU traces, their
+    values are in the Host rows.
 - GPU traces: the Application level now takes the Host units and the
   physical devices as units, with the streams of a device flattened, for
   every trace source (Extrae MPI+GPU, Extrae GPU without MPI, nsys2prv) and

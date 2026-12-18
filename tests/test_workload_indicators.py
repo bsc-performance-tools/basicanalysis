@@ -39,7 +39,9 @@ class WorkloadMarkTests(unittest.TestCase):
         marks = ip._workload_marks(_info(_args(workload="1,4,16"), False), TRACES)
         self.assertEqual(
             set(marks),
-            {"comp_scale", "global_eff", "inst_scale", "speedup", "efficiency"})
+            {"comp_scale", "global_eff", "inst_scale", "speedup", "efficiency",
+             "host_speedup", "host_efficiency", "dev_speedup",
+             "dev_efficiency"})
         self.assertIn("--workload (ratios 1, 4, 16)", marks["comp_scale"])
 
     def test_device_workload_marks_only_device_and_application(self):

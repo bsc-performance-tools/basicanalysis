@@ -112,7 +112,9 @@ class ScalabilityAnalysisData:
     trace_count: int
     accelerator_limited_model: bool
     scaling_info: Any = None
+    # With GPU traces, trend_values are those of the Host.
     trend_values: Tuple[ScalingTrendValue, ...] = ()
+    device_trend_values: Tuple[ScalingTrendValue, ...] = ()
 
 
 class ScalabilityAnalysisBuilder:
@@ -194,10 +196,15 @@ class ScalabilityAnalysisBuilder:
             ),
         )
 
-        trend_values = self._build_scaling_trend_values(
-            context=context,
-            other_metrics=other_metrics,
-        )
+        device_trend_values = ()
+        if "host_speedup" in other_metrics:
+            trend_values = self._build_scaling_trend_values(
+                context, other_metrics, "host", "resources_host")
+            device_trend_values = self._build_scaling_trend_values(
+                context, other_metrics, "dev", "resources_devices")
+        else:
+            trend_values = self._build_scaling_trend_values(
+                context, other_metrics)
 
         payload = ScalabilityAnalysisData(
             analysis=analysis,
@@ -207,6 +214,7 @@ class ScalabilityAnalysisBuilder:
             accelerator_limited_model=has_accelerator,
             scaling_info=context.scaling_info,
             trend_values=trend_values,
+            device_trend_values=device_trend_values,
         )
 
         section = ReportSection(
@@ -241,18 +249,23 @@ class ScalabilityAnalysisBuilder:
         self,
         context: AnalysisContext,
         other_metrics: Mapping[str, Any],
+        domain: str = "",
+        units_key: str = "",
     ) -> Tuple[ScalingTrendValue, ...]:
         """
-        Build Speedup/Efficiency trend information in trace order.
+        Build Speedup/Efficiency trend information in trace order, of one
+        execution domain ("host" or "dev") or of the application.
         """
 
+        prefix = domain + "_" if domain else ""
+
         speedup_values = other_metrics.get(
-            "speedup",
+            prefix + "speedup",
             {},
         )
 
         efficiency_values = other_metrics.get(
-            "efficiency",
+            prefix + "efficiency",
             {},
         )
 
@@ -273,7 +286,11 @@ class ScalabilityAnalysisBuilder:
             trend_values.append(
                 ScalingTrendValue(
                     trace_id=trace.trace_id,
-                    parallel_units=trace.processes,
+                    parallel_units=(
+                        self._get_trace_metric_value(
+                            metric_values=other_metrics.get(units_key, {}),
+                            trace=trace)
+                        if units_key else trace.processes),
                     speedup=(
                         float(speedup)
                         if self._is_number(speedup)

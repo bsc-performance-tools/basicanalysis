@@ -8,7 +8,13 @@ import sys
 from rawdata import *
 from collections import OrderedDict
 from metrics import SCALE_ANCHORS, efficiency_scale_position, get_default_provider
-from scaling import get_scaling_info, traditional_speedup_and_efficiency
+from scaling import (
+    DOMAIN_SCALING_KEYS,
+    other_metrics_rows,
+    scaling_plot_lines,
+    get_scaling_info,
+    traditional_speedup_and_efficiency,
+)
 from iometrics import IO_FACTORS_DOC, io_useful_time, print_io_tables
 from tracemetadata import nsys2prv_display_mode, print_trace_mode_header
 from configuration import (
@@ -560,9 +566,16 @@ def _plot_efficiency_heatmap(df, output_name, separator_row=None, caption=None):
     plt.close(fig)
 
 
-def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, list_mpi_procs_count, cmdl_args):
+def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, list_mpi_procs_count, cmdl_args,
+                          trace_resources=None):
     """Computes the model factors from the gathered raw data and returns the
-    according dictionary of model factors."""
+    according dictionary of model factors.
+
+    trace_resources: resources of the application in each trace (see
+    scaling.application_resources); without it, the parallel units."""
+    if trace_resources is None:
+        trace_resources = trace_processes
+
     mod_factors = create_mod_factors(trace_list)
     other_metrics = create_other_metrics(trace_list)
     mod_factors_scale_plus_io = create_mod_factors_scale_io(trace_list)
@@ -572,7 +585,7 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
     scaling_info = get_scaling_info(
         raw_data,
         trace_list,
-        trace_processes,
+        trace_resources,
         cmdl_args,
     )
 
@@ -581,7 +594,7 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
     # Loop over all traces
     for trace in trace_list:
 
-        proc_ratio = float(trace_processes[trace]) / float(trace_processes[trace_list[0]])
+        proc_ratio = float(trace_resources[trace]) / float(trace_resources[trace_list[0]])
         # Multiplier of the weak-scaling formulas: the process ratio, or the
         # user workload ratio in workload mode.
         work_ratio = scaling_info.work_ratio(trace, proc_ratio)
@@ -1338,7 +1351,8 @@ def print_other_metrics_table(
         sorted(
             [
                 label
-                for key, label in other_metrics_doc.items()
+                for key, label in other_metrics_rows(
+                    other_metrics_doc, other_metrics)
                 if key not in IO_FACTORS_DOC
             ],
             key=len
@@ -1416,9 +1430,10 @@ def print_other_metrics_table(
     # General performance indicators
     # --------------------------------------------------
 
-    for mod_key in other_metrics_doc:
+    for mod_key, label in other_metrics_rows(
+            other_metrics_doc, other_metrics):
 
-        line = other_metrics_doc[mod_key].ljust(
+        line = label.ljust(
             longest_name
         )
 
@@ -1430,7 +1445,7 @@ def print_other_metrics_table(
                 'freq',
                 'elapsed_time',
                 'efficiency',
-            ]:
+            ] or mod_key in DOMAIN_SCALING_KEYS:
 
                 for trace in trace_list:
 
@@ -1743,8 +1758,9 @@ def print_other_metrics_csv(other_metrics, trace_list, trace_processes):
             line += str(trace_processes[trace])
         output.write(line + '\n')
 
-        for mod_key in other_metrics_doc:
-            line = "\"" + other_metrics_doc[mod_key].replace('  ', '', 2) +"\""
+        for mod_key, label in other_metrics_rows(
+                other_metrics_doc, other_metrics):
+            line = "\"" + label.replace('  ', '', 2) +"\""
             for trace in trace_list:
                 line += delimiter
                 try:  # except NaN
@@ -1943,7 +1959,8 @@ def plots_speedup_matplot(
         trace_tasks,
         trace_threads,
         cmdl_args,
-        trace_mode=None):
+        trace_mode=None,
+        raw_data=None):
     """
     Plot measured Speedup and Efficiency against their ideal values.
 
@@ -1985,16 +2002,8 @@ def plots_speedup_matplot(
 
         list_data.append(list_temp)
 
-    # Current other_metrics.csv ordering:
-    #
-    # 0 elapsed_time
-    # 1 efficiency
-    # 2 speedup
-    # 3 ipc
-    # 4 freq
-    # ...
-    efficiency_values = list_data[1]
-    speedup_values = list_data[2]
+    speedup_lines, ideal_lines, efficiency_lines = scaling_plot_lines(
+        df.iloc[:, 0], list_data, raw_data, trace_list, trace_processes)
 
     # --------------------------------------------------
     # Configuration labels
@@ -2032,15 +2041,6 @@ def plots_speedup_matplot(
     # Ideal values
     # --------------------------------------------------
 
-    reference_units = float(
-        trace_processes[trace_list[0]]
-    )
-
-    ideal_speedup = [
-        float(trace_processes[trace]) / reference_units
-        for trace in trace_list
-    ]
-
     ideal_efficiency = [
         1.0
         for _ in trace_list
@@ -2055,29 +2055,31 @@ def plots_speedup_matplot(
         constrained_layout=True
     )
 
-    ax.plot(
-        x_values,
-        speedup_values,
-        marker='o',
-        linewidth=2.0,
-        markersize=7,
-        label='Measured'
-    )
+    for label, values in speedup_lines:
+        ax.plot(
+            x_values,
+            values,
+            marker='o',
+            linewidth=2.0,
+            markersize=7,
+            label=label
+        )
 
-    ax.plot(
-        x_values,
-        ideal_speedup,
-        marker='o',
-        linewidth=1.6,
-        markersize=6,
-        linestyle='--',
-        label='Ideal'
-    )
+    for label, values in ideal_lines:
+        ax.plot(
+            x_values,
+            values,
+            marker='o',
+            linewidth=1.6,
+            markersize=6,
+            linestyle='--',
+            label=label
+        )
 
     # Numeric annotations for measured values.
-    for x, y in zip(
-            x_values,
-            speedup_values):
+    for x, y in (
+            point for _label, values in speedup_lines
+            for point in zip(x_values, values)):
 
         if np.isnan(y):
             continue
@@ -2152,14 +2154,15 @@ def plots_speedup_matplot(
         constrained_layout=True
     )
 
-    ax.plot(
-        x_values,
-        efficiency_values,
-        marker='o',
-        linewidth=2.0,
-        markersize=7,
-        label='Measured'
-    )
+    for label, values in efficiency_lines:
+        ax.plot(
+            x_values,
+            values,
+            marker='o',
+            linewidth=2.0,
+            markersize=7,
+            label=label
+        )
 
     ax.plot(
         x_values,
@@ -2170,9 +2173,9 @@ def plots_speedup_matplot(
     )
 
     # Numeric annotations for measured values.
-    for x, y in zip(
-            x_values,
-            efficiency_values):
+    for x, y in (
+            point for _label, values in efficiency_lines
+            for point in zip(x_values, values)):
 
         if np.isnan(y):
             continue
@@ -2213,7 +2216,8 @@ def plots_speedup_matplot(
     # Leave a little room above the ideal-efficiency line.
     finite_efficiency = [
         value
-        for value in efficiency_values
+        for _label, values in efficiency_lines
+        for value in values
         if not np.isnan(value)
     ]
 
@@ -2225,7 +2229,8 @@ def plots_speedup_matplot(
 
     upper_limit = max(
         1.10,
-        max_efficiency + 0.10
+        max_efficiency + 0.10,
+        max_efficiency * 1.10
     )
 
     ax.set_ylim(

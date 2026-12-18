@@ -97,7 +97,10 @@ The main files include:
 ``other_metrics.csv``
    Contains complementary performance quantities such as elapsed time,
    Speedup, Efficiency, IPC, processor frequency, tracer flushing information,
-   and I/O Efficiency with its Data Access and File Management factors.
+   and I/O Efficiency with its Data Access and File Management factors. In
+   analyses with GPU traces, the rows *Host Efficiency*, *Host Speedup*,
+   *Device Efficiency*, and *Device Speedup* replace *Efficiency* and
+   *Speedup*.
 
 ``io_metrics.csv``
    Written when File I/O is detected. Contains I/O Efficiency, its factors,
@@ -251,7 +254,8 @@ When multiple execution configurations are analyzed, BasicAnalysis also
 generates plots showing the evolution of performance metrics across the
 configurations. In the Speedup and Efficiency plots, the configurations are
 placed in the order of their trace identifier (``T1``, ``T2``, ...), evenly
-spaced, as the columns of the tables. These include Speedup and Efficiency plots and, depending on
+spaced, as the columns of the tables; in GPU traces, they show the Host and
+the Device lines when they are different. These include Speedup and Efficiency plots and, depending on
 the programming model and available data, plots for:
 
 * Global Efficiency and Parallel Efficiency;

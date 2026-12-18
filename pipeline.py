@@ -14,6 +14,7 @@ from report import build_analysis_context, build_report_model
 import html_to_pdf
 import os
 from tracemetadata import (
+    get_execution_mapping,
     is_host_gpu_mode,
     is_mpi_gpu_mode,
     is_mpi_hybrid_mode,
@@ -24,8 +25,9 @@ from simulatedtraces import (clear_simulated_metrics,
                              inconsistent_simulation_warnings)
 from nsys2prvmetrics import create_device_hwc_factors, comm_kernels_by_trace
 import gpuassessment
-from scaling import (describe_detected, describe_domains, describe_scaling,
-                     workload_table)
+from scaling import (add_domain_scaling, application_resources,
+                     describe_detected, describe_domains, describe_scaling,
+                     has_gpu_resources, workload_table)
 from comparison import (
     fill_mpi_level,
     clear_openmp_factors,
@@ -119,12 +121,31 @@ def count_hybrid_traces(trace_list, trace_mode):
     return trace_metrics
 
 
+def _add_domain_scaling(other_metrics, raw_data, groups, trace_processes,
+                        trace_mode):
+    """Host and Device Speedup and Efficiency of the analyses with GPU
+    traces; groups: [(name, traces, scaling_info)]."""
+    traces = [trace for _name, group, _info in groups for trace in group]
+    if not has_gpu_resources(raw_data, traces):
+        return
+    # The .prv of nsys2prv traces does not have the nodes.
+    nodes = {
+        trace: get_execution_mapping(trace, trace_mode[trace]).get("nodes")
+        for trace in traces if not is_nsys2prv_mode(trace_mode[trace])}
+    for _name, group, info in groups:
+        add_domain_scaling(other_metrics, raw_data, group, trace_processes,
+                           info, nodes)
+
+
 def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
                     trace_threads, trace_mode, cmdl_args, trace_metrics):
     """Compute either hybrid or simple metrics."""
     raw_data = analysis_result["raw_data"]
     list_mpi_procs_count = analysis_result["list_mpi_procs_count"]
     io_data = analysis_result.get("io_data") or {}
+
+    trace_resources = application_resources(
+        raw_data, trace_list, trace_processes)
 
     # Traces with different programming models are always compared
     # with the hybrid metrics, which cover every MPI-based model.
@@ -156,6 +177,7 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
                 list_mpi_procs_count,
                 cmdl_args,
                 comparison_group=comparison,
+                trace_resources=trace_resources,
             )
             for group in groups.values()
         ]
@@ -191,6 +213,8 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
                                   for _name, group, info in scaling_groups])
 
         add_io_metrics(other_metrics, raw_data, io_data, trace_list)
+        _add_domain_scaling(other_metrics, raw_data, scaling_groups,
+                            trace_processes, trace_mode)
         kernel_launch_config = gpuassessment.create_kernel_launch_config(
             raw_data, trace_list)
 
@@ -264,9 +288,13 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
         trace_mode,
         list_mpi_procs_count,
         cmdl_args,
+        trace_resources=trace_resources,
     )
 
     add_io_metrics(other_metrics, raw_data, io_data, trace_list)
+    _add_domain_scaling(other_metrics, raw_data,
+                        [('', trace_list, scaling_info)], trace_processes,
+                        trace_mode)
 
     return _without_simulated_metrics(raw_data, {
         "kind": "simple",
@@ -774,7 +802,8 @@ def generate_simple_plots(metrics_result, analysis_result, report,
         if len(trace_list) > 1:
             plots.plot_simple_metrics(mod_factors, trace_list, trace_processes, trace_mode, cmdl_args)
             plots_speedup_matplot(trace_list, trace_processes, trace_tasks, trace_threads, cmdl_args,
-                                  trace_mode=trace_mode)
+                                  trace_mode=trace_mode,
+                                  raw_data=analysis_result["raw_data"])
 
     if len(trace_list) == 1:
         subprocess.check_output(["rm", "efficiency_table.gp"])

@@ -166,6 +166,11 @@ Efficiency, IPC, and processor frequency when available:
   shown twice: the traditional values, from the elapsed times and the
   resources only, and the **Workload-adjusted** values, which use the
   workload ratio (see :doc:`06_metrics`);
+* in GPU traces, Efficiency and Speedup are given for the Device (GPUs) and
+  for the Host (processes and threads), and the **Resources** rows show what
+  they count: GPUs, Host processes and threads, and also the number of nodes
+  (not available in *nsys2prv* traces), because the Efficiency does not include
+  the idle part of the nodes (see :doc:`06_metrics`);
 * in GPU traces, IPC and frequency are given separately for the Host and the
   Device: **Host average IPC** and **Host average frequency**, from the CPU
   hardware counters of the Host threads (Extrae traces), and **Device average
@@ -728,13 +733,16 @@ across the analyzed execution configurations.
 
 :numref:`fig-report-scaling-performance` shows the first part of the Scaling
 view, which reports the detected and selected scaling model and compares the
-measured Speedup and Efficiency with their ideal behavior.
+measured Speedup and Efficiency with their ideal behavior. In GPU traces there
+is one pair of plots for the Device and one for the Host, each with the ideal
+Speedup of its units.
 
 When a workload is given (``--workload``, ``--host-workload``,
 ``--device-workload``), or the analysis has Host and Device domains, the
-**Scaling model** is a table with one row per level: **Application**
-(Speedup, Efficiency, and, with a single domain, the scalability metrics),
-**Host**, and **Device**. Each row gives the scaling used (user-defined
+**Scaling model** is a table with one row per level: **Application** (with a
+single domain, Speedup, Efficiency, and the scalability metrics), **Host**,
+and **Device** (the Speedup, Efficiency, and scalability metrics of each
+domain). Each row gives the scaling used (user-defined
 workload, weak scaling with the resource of its ratio, or strong scaling),
 how it was chosen, and the ratio of each trace. Weak scaling is shown only
 when it was detected or forced for that level. In the efficiency tables,
@@ -983,7 +991,9 @@ are:
   Overview names these references. With Extrae and *nsys2prv* traces, it also
   explains the differences between the metrics of both tools.
 * **Empty cells** are metrics that do not apply to a trace, such as the Device
-  metrics of an MPI execution.
+  metrics of an MPI execution. When some traces use GPUs, the Speedup and
+  Efficiency of the traces without GPUs are in the Host rows, with all their
+  processes and threads as units.
 * **Scaling.** The view shows the scaling model of each group, and the lines of
   the plots are not joined between groups. The kernels whose time grows, in
   the Complementary Metrics, are also shown per group.
