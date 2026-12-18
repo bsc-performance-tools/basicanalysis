@@ -195,8 +195,7 @@ also writes:
    same rows as the comparison table printed on the terminal. Cells of
    metrics that do not apply to a programming model are empty. The
    reference-based metrics of this file, ``modelfactors.csv``, and
-   ``other_metrics.csv`` are relative to the first trace of each programming
-   model or tool. ``kernel_scaling.csv`` is written once per group, for example
+   ``other_metrics.csv`` are relative to the first trace. ``kernel_scaling.csv`` is written once per group, for example
    ``kernel_scaling_Extrae.csv`` and ``kernel_scaling_nsys2prv.csv``.
 
 The availability of individual files and metrics depends on the programming

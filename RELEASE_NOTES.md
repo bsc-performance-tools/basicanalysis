@@ -129,15 +129,15 @@
   any other analysis**, with all the traces in the same views, instead of one
   tab with all the traces and one tab per group. The name of each column
   includes its group, for example `4 × 1 GPU [nsys2prv]`.
-- **Comparisons: scalability per group.** Each programming model or tool has
-  its first trace as reference: Speedup, Efficiency, Global Efficiency, the
-  scalability metrics, and the scaling detection are computed inside each
-  group, with the values of an analysis of that group alone (before: Speedup
-  relative to the first trace of all, and the others `N/A`). The comparison
+- **Comparisons: strong scaling, relative to the first trace.** Speedup,
+  Efficiency, Global Efficiency, and the scalability metrics of all the traces
+  have the same reference (before, only Speedup, and the others were `N/A`).
+  The Device metrics are relative to the first trace with GPUs. The scaling is
+  not detected, and `--scaling weak` is ignored with a warning. The comparison
   table and `comparison_metrics.csv` have new rows with the Global Efficiency
   and the scalability of the Host and the Device. The CSV files of the
   Complementary Metrics are also written, with one `kernel_scaling_<group>.csv`
-  per group.
+  per programming model or tool.
 - Trace configuration and Execution mapping of a comparison: the columns of all
   the programming models (before, only those of the first trace, so the GPUs
   could be missing).

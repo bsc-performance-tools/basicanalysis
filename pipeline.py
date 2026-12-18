@@ -37,6 +37,7 @@ from comparison import (
     is_comparison_mode,
     merge_factors,
     print_comparison_info,
+    set_common_reference,
     trace_groups,
 )
 
@@ -121,20 +122,18 @@ def count_hybrid_traces(trace_list, trace_mode):
     return trace_metrics
 
 
-def _add_domain_scaling(other_metrics, raw_data, groups, trace_processes,
-                        trace_mode):
+def _add_domain_scaling(other_metrics, raw_data, traces, scaling_info,
+                        trace_processes, trace_mode):
     """Host and Device Speedup and Efficiency of the analyses with GPU
-    traces; groups: [(name, traces, scaling_info)]."""
-    traces = [trace for _name, group, _info in groups for trace in group]
+    traces."""
     if not has_gpu_resources(raw_data, traces):
         return
     # The .prv of nsys2prv traces does not have the nodes.
     nodes = {
         trace: get_execution_mapping(trace, trace_mode[trace]).get("nodes")
         for trace in traces if not is_nsys2prv_mode(trace_mode[trace])}
-    for _name, group, info in groups:
-        add_domain_scaling(other_metrics, raw_data, group, trace_processes,
-                           info, nodes)
+    add_domain_scaling(other_metrics, raw_data, traces, trace_processes,
+                       scaling_info, nodes)
 
 
 def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
@@ -165,9 +164,13 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
     )
 
     if (cmdl_args.metrics == 'hybrid' and trace_metrics > 0) or comparison or host_gpu:
-        # Each group of a comparison (programming model or tool) has its own
-        # scaling, relative to its first trace; one group without comparison.
+        # The efficiencies of a comparison are computed for each group
+        # (programming model or tool), and the metrics relative to a
+        # reference for all the traces; one group without comparison.
         groups = trace_groups(trace_list, trace_mode)
+        comparison_info = get_comparison_scaling_info(
+            raw_data, trace_list, trace_resources, cmdl_args
+        ) if comparison else None
         parts = [
             hybridmetrics.compute_model_factors(
                 raw_data,
@@ -176,8 +179,8 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
                 trace_mode,
                 list_mpi_procs_count,
                 cmdl_args,
-                comparison_group=comparison,
                 trace_resources=trace_resources,
+                comparison_info=comparison_info,
             )
             for group in groups.values()
         ]
@@ -198,8 +201,11 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
              [merge_factors(factors) for factors in zip(
                  *(part[:-1] for part in parts))])
         if comparison:
-            scaling_info = get_comparison_scaling_info(
-                [info for _name, _group, info in scaling_groups])
+            scaling_info = comparison_info
+            set_common_reference(
+                raw_data, trace_list, trace_mode, trace_resources,
+                scaling_info, mod_factors, host_factors, device_factors,
+                other_metrics)
             clear_openmp_factors(omp_talp_factors, trace_list, trace_mode)
             fill_host_level(host_factors, device_factors, mod_factors,
                             hybrid_factors, trace_list, trace_mode)
@@ -207,13 +213,8 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
         else:
             scaling_info = parts[0][-1]
 
-        def by_group(create):
-            """Metrics relative to the first trace of each group."""
-            return merge_factors([create(raw_data, group, info)
-                                  for _name, group, info in scaling_groups])
-
         add_io_metrics(other_metrics, raw_data, io_data, trace_list)
-        _add_domain_scaling(other_metrics, raw_data, scaling_groups,
+        _add_domain_scaling(other_metrics, raw_data, trace_list, scaling_info,
                             trace_processes, trace_mode)
         kernel_launch_config = gpuassessment.create_kernel_launch_config(
             raw_data, trace_list)
@@ -229,10 +230,10 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
             "host_factors": host_factors,
             "omp_talp_factors": omp_talp_factors,
             "device_hwc_factors": create_device_hwc_factors(raw_data, trace_list),
-            "device_work_factors": by_group(
-                gpuassessment.create_device_work_factors),
-            "work_ratio_factors": by_group(
-                gpuassessment.create_work_ratio_factors),
+            "device_work_factors": gpuassessment.create_device_work_factors(
+                raw_data, trace_list, scaling_info, comparison),
+            "work_ratio_factors": gpuassessment.create_work_ratio_factors(
+                raw_data, trace_list, scaling_info, comparison),
             "kernel_pct_factors": gpuassessment.create_kernel_pct_factors(
                 raw_data, trace_list),
             "sm_groups_factors": gpuassessment.create_sm_group_factors(
@@ -293,8 +294,7 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
 
     add_io_metrics(other_metrics, raw_data, io_data, trace_list)
     _add_domain_scaling(other_metrics, raw_data,
-                        [('', trace_list, scaling_info)], trace_processes,
-                        trace_mode)
+                        trace_list, scaling_info, trace_processes, trace_mode)
 
     return _without_simulated_metrics(raw_data, {
         "kind": "simple",
@@ -321,9 +321,8 @@ def _without_simulated_metrics(raw_data, metrics_result, trace_list, trace_mode,
     return metrics_result
 
 
-def print_scaling_info(scaling_info, raw_data=None, group=''):
-    """Print the scaling model used by the analysis (of one group of traces
-    in a comparison)."""
+def print_scaling_info(scaling_info, raw_data=None):
+    """Print the scaling model used by the analysis."""
 
     if (
         scaling_info is None
@@ -336,8 +335,7 @@ def print_scaling_info(scaling_info, raw_data=None, group=''):
     selected, selection = describe_scaling(scaling_info)
 
     ##print("")
-    print("Scaling model{}:".format(" ({} traces)".format(group)
-                                    if group else ""))
+    print("Scaling model:")
     print("  Detected scaling : {}".format(detected))
     print("  Scaling used     : {}".format(selected))
     print("  Selection        : {}".format(selection))
@@ -458,10 +456,7 @@ def generate_reports(metrics_result, analysis_result, trace_list, trace_processe
     comparison = is_comparison_mode(trace_list, trace_mode)
     if comparison:
         print_comparison_info(trace_list, trace_mode)
-        for name, _group, scaling_info in metrics_result["scaling_groups"]:
-            print_scaling_info(scaling_info, raw_data, name)
-    else:
-        print_scaling_info(metrics_result.get("scaling_info"), raw_data)
+    print_scaling_info(metrics_result.get("scaling_info"), raw_data)
 
     if metrics_result["kind"] == "hybrid":
         mod_factors = metrics_result["mod_factors"]

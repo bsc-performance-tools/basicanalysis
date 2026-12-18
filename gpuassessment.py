@@ -449,7 +449,21 @@ def _raw(raw_data, key, trace):
     return raw_data.get(key, {}).get(trace, 'Non-Avail')
 
 
-def create_device_work_factors(raw_data, trace_list, scaling_info):
+def _reference_of(raw_data, trace_list, comparison):
+    """Function with the reference trace of a raw value: the first trace, and
+    in a comparison the first one that has the value (the counters are only
+    in nsys2prv traces)."""
+    def reference(key):
+        if comparison:
+            for trace in trace_list:
+                if _number(_raw(raw_data, key, trace)):
+                    return trace
+        return trace_list[0]
+    return reference
+
+
+def create_device_work_factors(raw_data, trace_list, scaling_info,
+                               comparison=False):
     """Device work metrics: {metric key: {trace: value}}."""
     factors = OrderedDict(
         (key, {trace: 'Non-Avail' for trace in trace_list})
@@ -458,7 +472,8 @@ def create_device_work_factors(raw_data, trace_list, scaling_info):
     if not trace_list:
         return factors
 
-    reference = trace_list[0]
+    reference_of = _reference_of(raw_data, trace_list, comparison)
+    reference = reference_of('useful_device')
     multi = len(trace_list) > 1
     device_mode = scaling_info.mode('device') if scaling_info else 'strong'
 
@@ -494,7 +509,8 @@ def create_device_work_factors(raw_data, trace_list, scaling_info):
 
         for key, integral_key in DEVICE_WORK_INTEGRALS.items():
             integral = _number(_raw(raw_data, integral_key, trace))
-            integral_ref = _number(_raw(raw_data, integral_key, reference))
+            integral_ref = _number(_raw(
+                raw_data, integral_key, reference_of(integral_key)))
             if integral is None or integral_ref is None:
                 continue
             factors[key][trace] = (
@@ -504,7 +520,8 @@ def create_device_work_factors(raw_data, trace_list, scaling_info):
     return factors
 
 
-def create_work_ratio_factors(raw_data, trace_list, scaling_info):
+def create_work_ratio_factors(raw_data, trace_list, scaling_info,
+                              comparison=False):
     """Work ratios of the report: {metric key: {trace: I / I_ref}}.
 
     The workload row is the expected ratio, the multiplier of the Device
@@ -519,7 +536,8 @@ def create_work_ratio_factors(raw_data, trace_list, scaling_info):
     if len(trace_list) < 2:
         return factors
 
-    reference = trace_list[0]
+    reference_of = _reference_of(raw_data, trace_list, comparison)
+    reference = reference_of('useful_device')
     devices_ref = _number(_raw(raw_data, 'count_devices', reference))
     kernel_ref = _number(_raw(raw_data, 'useful_device', reference))
     for trace in trace_list:
@@ -537,7 +555,8 @@ def create_work_ratio_factors(raw_data, trace_list, scaling_info):
             factors['dev_kernel_time_ratio'][trace] = kernel_time / kernel_ref
         for key, integral_key in WORK_RATIO_INTEGRALS.items():
             integral = _number(_raw(raw_data, integral_key, trace))
-            integral_ref = _number(_raw(raw_data, integral_key, reference))
+            integral_ref = _number(_raw(
+                raw_data, integral_key, reference_of(integral_key)))
             if integral is None or integral_ref is None:
                 continue
             factors[key][trace] = (integral / integral_ref

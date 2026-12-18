@@ -1158,25 +1158,37 @@ compared:
 Reference execution and Speedup
 -------------------------------
 
-Scalability metrics, such as Computation Scalability and its IPC,
-Instruction, and Frequency factors, compare the computation of an execution
-with that of a reference execution. Between programming models, this
-would mix different kinds of computation, for example CPU-only useful
-computation and CPU+GPU useful computation, and the resulting values would not
-be meaningful. Between tools, it would mix their different overheads.
+A comparison has one reference execution, the first trace of the analysis, and
+always uses strong scaling: the executions are expected to solve the same
+problem. Speedup, Efficiency, Global Efficiency, Computation Scalability, and its
+IPC, Instruction, and Frequency factors are relative to it, so the values of all
+the columns can be read together. The other efficiency metrics do not depend on
+a reference.
 
-BasicAnalysis therefore makes one group with the traces of each programming
-model or tool. The reference execution of a group is its first trace.
-Scaling detection, Speedup, Efficiency, Global Efficiency, and the scalability
-metrics are computed inside each group, with the same definitions and the
-same values as in an analysis of the traces of that group alone. A group with
-one trace has no scalability metrics.
+A metric that the first trace does not have is relative to the first trace that
+has it: the Device metrics, to the first trace with GPUs, and the metrics of the
+GPU hardware counters, to the first *nsys2prv* trace with them. The Host useful
+time is the useful time outside the GPU calls in traces with GPUs, and all the
+useful time in the other traces.
 
-To know whether an implementation is faster than another one, compare the
-elapsed time of their executions. Speedup values of different groups have
-different references: they show which implementation scales better, not which
-one is faster. IPC and processor frequency are reported for each execution as
-general metrics.
+Values relative to a trace of another programming model or tool include the
+differences between them, and can be above 100%:
+
+* **Between programming models**, Host Computation Scalability is far above 100%
+  when the work was moved from the Host to the GPU.
+* **Between tools**, Device Computation Scalability includes the different
+  durations that they measure. With the same 4 GPUs, it was 175% in an
+  *nsys2prv* trace of SIESTA relative to the Extrae trace, because the kernels
+  were longer in Extrae and not because the execution scaled better. To know how
+  an execution scales, compare the traces of the same tool.
+* **Host Efficiency** must not be compared between tools: Extrae also counts the
+  helper threads of the runtimes as Host units.
+
+Speedup is a ratio of elapsed times, so it shows directly which execution is
+faster. The tables by kernel and by communication operation (kernel scaling and
+Device communication breakdown) are the exception: they match the names of the
+kernels, which differ between tools, so they are computed inside each
+programming model or tool.
 
 
 Complementary analytical views

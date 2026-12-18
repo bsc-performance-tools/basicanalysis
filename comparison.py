@@ -8,9 +8,10 @@ When the analyzed traces do not share the same programming model
 
     - Each trace keeps the efficiency metrics of its own programming model.
     - Metrics that do not apply to a programming model are left empty.
-    - The traces of each programming model are a group with its own
-      reference execution, its first trace: Speedup, Efficiency, scalability
-      and scaling detection are computed inside each group.
+    - The reference is the first trace of all, with strong scaling, for
+      Speedup, Efficiency and the scalability metrics.
+    - The traces of each programming model are a group: the name of the group
+      is in the labels, and the lines of the plots join only its traces.
     - The report is the usual one, with all the traces.
 
 Traces of two tools (Extrae and nsys2prv) are compared in the same way:
@@ -19,10 +20,12 @@ the nsys2prv traces are one more group.
 
 from __future__ import print_function, division
 
+import copy
 import sys
 from collections import OrderedDict
 
-from scaling import ScalingInfo
+from scaling import (ScalingInfo, TRADITIONAL_DEVICE_KEYS, get_scaling_info,
+                     has_gpu_resources, traditional_speedup_and_efficiency)
 from tracemetadata import (
     is_host_gpu_mode,
     is_mpi_gpu_mode,
@@ -33,6 +36,9 @@ from tracemetadata import (
 
 
 GPU_RUNTIMES = ("CUDA", "HIP")
+
+# How the scaling of a comparison is chosen.
+COMPARISON_SELECTION = "Comparison"
 
 # Cell content for metrics that do not apply to a programming model.
 NOT_APPLICABLE = ''
@@ -91,6 +97,10 @@ NSYS2PRV_COMPARISON_NOTES = (
     "Time in CUDA calls: the Host time of the same calls (kernel launches, "
     "copies, synchronization) can also differ between the tools. With many "
     "short kernels this changes Offloading Efficiency.",
+    "Scalability between the tools: longer kernels in Extrae traces give a "
+    "Device Computation Scalability above 100% in nsys2prv traces for the same "
+    "work. Extrae also counts the helper threads of the runtimes as Host "
+    "units, so do not compare Host Efficiency between the tools.",
     "Number of GPUs: nsys2prv traces have no node information. When the GPU "
     "metrics rows show that the node is missing, each process is assumed to "
     "use its own GPUs. Check that the number of GPUs is the expected one.",
@@ -207,28 +217,180 @@ def check_comparison_support(trace_list, trace_mode):
     sys.exit(1)
 
 
-def get_comparison_scaling_info(group_infos):
-    """Return the scaling information used in comparison mode.
+def get_comparison_scaling_info(raw_data, trace_list, trace_resources,
+                                cmdl_args):
+    """Scaling of a comparison: always strong scaling, relative to the first
+    trace. The executions are expected to solve the same problem, so the
+    scaling is not detected and --scaling weak is ignored. Workloads given by
+    the user (--workload and the Host and Device ones) are used."""
+    if cmdl_args.scaling == 'weak':
+        print("==Warning== --scaling weak ignored: a comparison always uses "
+              "strong scaling.")
+        print("")
+    if (getattr(cmdl_args, 'workload_map', None)
+            or getattr(cmdl_args, 'domain_workload_maps', None)):
+        args = copy.copy(cmdl_args)
+        args.scaling = 'auto'
+        info = get_scaling_info(raw_data, trace_list, trace_resources, args,
+                                has_domains=has_gpu_resources(
+                                    raw_data, trace_list))
+        for domain, mode in info.domain_modes.items():
+            if mode != 'workload':
+                info.domain_modes[domain] = 'strong'
+                info.domain_selection[domain] = COMPARISON_SELECTION
+        if info.selected == 'workload':
+            return info
+    else:
+        info = ScalingInfo(has_scaling_analysis=True, detected=None,
+                           selected='strong', selection_mode='comparison',
+                           overridden=False)
+    info.detected = None
+    info.selected = 'strong'
+    info.selection_mode = 'comparison'
+    return info
 
-    There is no scaling between programming models or tools: each group of
-    traces has its own scaling information, group_infos (metrics_result
-    ["scaling_groups"]). There is scaling analysis when a group has it.
-    """
-    return ScalingInfo(
-        has_scaling_analysis=any(
-            info.has_scaling_analysis for info in group_infos),
-        detected=None,
-        selected="strong",
-        selection_mode="implicit",
-        overridden=False,
-        status_message="Comparison of different programming models",
-    )
+
+def _number(value):
+    """Positive number, or None."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if 0.0 < number < float('inf') else None
+
+
+def _relative(values, trace_list, info=None, domain=None, inverse=True):
+    """{trace: %} of a value relative to the first trace that has it:
+    reference / value x work ratio, or value / reference (inverse False).
+    'Non-Avail' in the traces without the value."""
+    numbers = {trace: _number(values.get(trace)) for trace in trace_list}
+    reference = next((t for t in trace_list if numbers[t]), None)
+    result = {}
+    for trace in trace_list:
+        if not numbers[trace]:
+            result[trace] = 'Non-Avail'
+        elif not inverse:
+            result[trace] = 100.0 * numbers[trace] / numbers[reference]
+        else:
+            work = (info.work_ratio(trace, 1.0, domain)
+                    / info.work_ratio(reference, 1.0, domain))
+            result[trace] = 100.0 * numbers[reference] / numbers[trace] * work
+    return result
+
+
+def _product(*percentages):
+    """Product of percentages, or 'Non-Avail'."""
+    result = 100.0
+    for value in percentages:
+        if _number(value) is None:
+            return 'Non-Avail'
+        result *= float(value) / 100.0
+    return result
+
+
+def set_common_reference(raw_data, trace_list, trace_mode, trace_resources,
+                         info, mod_factors, host_factors, device_factors,
+                         other_metrics):
+    """Scalability metrics, Global Efficiency, Speedup and Efficiency of a
+    comparison, relative to the first trace of all. The other metrics do not
+    depend on a reference. A metric that the first trace does not have (the
+    Device metrics of an MPI execution) is relative to the first trace that
+    has it.
+
+    The useful time of the Host is the useful time outside the GPU calls in
+    the traces with GPU, and the useful time of the trace in the others."""
+    def raw(key):
+        return raw_data.get(key) or {}
+
+    gpu = [t for t in trace_list if has_device_metrics(trace_mode[t])]
+    domain = 'host' if info.domain_modes else None
+    useful = {t: (raw('useful_host') if t in gpu else raw('useful_tot')).get(t)
+              for t in trace_list}
+    busy = {t: (raw('useful_host') if t in gpu
+                else raw('useful_not_0_tot')).get(t) for t in trace_list}
+    frequency = {}
+    for trace in trace_list:
+        cycles, time = _number(raw('useful_cyc').get(trace)), _number(
+            busy[trace])
+        frequency[trace] = cycles / time if cycles and time else None
+
+    host = {
+        'comp_scale': _relative(useful, trace_list, info, domain),
+        'inst_scale': _relative(raw('useful_ins'), trace_list, info, domain),
+        'ipc_scale': _relative(other_metrics['ipc'], trace_list,
+                               inverse=False),
+        'freq_scale': _relative(frequency, trace_list, inverse=False),
+    }
+    for key, values in host.items():
+        mod_factors[key].update(values)
+        host_factors['host_' + key].update({t: values[t] for t in gpu})
+
+    # Application level of the traces with GPU: useful time of Host and
+    # Device, as in the analysis of one programming model.
+    if gpu:
+        kernels = {t: _number(raw('useful_device').get(t)) for t in gpu}
+        device_domain = 'device' if info.domain_modes else None
+        parts = {t: (_number(useful[t]), kernels.get(t, 0.0))
+                 for t in trace_list}
+        complete = [t for t in trace_list if None not in parts[t]]
+        for trace in trace_list:
+            mod_factors['comp_scale'][trace] = 'Non-Avail'
+        for trace in complete:
+            ideal = sum(
+                value * info.work_ratio(trace, 1.0, level)
+                / info.work_ratio(complete[0], 1.0, level)
+                for value, level in zip(
+                    parts[complete[0]], (domain, device_domain)))
+            mod_factors['comp_scale'][trace] = (
+                100.0 * ideal / sum(parts[trace]))
+        device_factors['dev_comp_scale'].update(
+            _relative(kernels, gpu, info, device_domain))
+        traditional = device_factors.get(
+            TRADITIONAL_DEVICE_KEYS['dev_comp_scale'])
+        if traditional is not None:
+            traditional.update({
+                t: value / info.work_ratio(t, 1.0, device_domain)
+                * info.work_ratio(gpu[0], 1.0, device_domain)
+                if _number(value) else value
+                for t, value in device_factors['dev_comp_scale'].items()
+                if t in gpu})
+
+    for trace in trace_list:
+        mod_factors['global_eff'][trace] = _product(
+            mod_factors['parallel_eff'][trace],
+            mod_factors['comp_scale'][trace])
+    for trace in gpu:
+        host_factors['host_global_eff'][trace] = _product(
+            host_factors['host_parallel_eff'][trace],
+            host_factors['host_comp_scale'][trace])
+        for global_key, comp_key in [
+                ('dev_global_eff', 'dev_comp_scale'),
+                tuple(TRADITIONAL_DEVICE_KEYS[key] for key in (
+                    'dev_global_eff', 'dev_comp_scale'))]:
+            if comp_key in device_factors:
+                device_factors[global_key][trace] = _product(
+                    device_factors['dev_parallel_eff'][trace],
+                    device_factors[comp_key][trace])
+
+    # One value for the application (traces without GPU); with GPU traces,
+    # see scaling.add_domain_scaling.
+    reference = trace_list[0]
+    for trace in trace_list:
+        speedup = (float(raw('runtime')[reference])
+                   / float(raw('runtime')[trace]))
+        growth = (float(trace_resources[trace])
+                  / float(trace_resources[reference]))
+        work = info.work_ratio(trace, growth)
+        other_metrics['speedup'][trace] = speedup * work
+        other_metrics['efficiency'][trace] = speedup * work / growth
+        if info.selected == 'workload':
+            traditional_speedup_and_efficiency(
+                other_metrics, raw_data, trace_list, trace, growth)
 
 
 def trace_groups(trace_list, trace_mode):
     """Groups of the traces of a comparison, one per programming model and
-    tool, in order of appearance: {name: traces}. Each group has its own
-    reference execution, its first trace. The name is the tool when the only
+    tool, in order of appearance: {name: traces}. The name is the tool when the only
     difference is the tool (Extrae, nsys2prv), and the programming model
     otherwise (MPI, MPI+OpenMP). One group without name for one model."""
     groups = OrderedDict()
@@ -317,6 +479,24 @@ def clear_openmp_factors(omp_talp_factors, trace_list, trace_mode):
                 values[trace] = NOT_APPLICABLE
 
 
+# How to read values relative to a trace of another group.
+REFERENCE_NOTE = (
+    "Values relative to a trace of another programming model or tool also "
+    "include the differences between them: work moved from the Host to the "
+    "GPU, or the durations that each tool measures. They can be above 100%.")
+
+
+def reference_descriptions(trace_list, trace_mode):
+    """The reference of a comparison, and that of the Device metrics when
+    the first trace has no GPU."""
+    texts = ["Reference: {}".format(trace_list[0])]
+    device = next((trace for trace in trace_list
+                   if has_device_metrics(trace_mode[trace])), None)
+    if device is not None and device != trace_list[0]:
+        texts.append("Reference of the Device metrics: {}".format(device))
+    return texts
+
+
 def print_comparison_info(trace_list, trace_mode):
     """Print the comparison-mode notice."""
     models = get_programming_models(trace_list, trace_mode)
@@ -329,10 +509,11 @@ def print_comparison_info(trace_list, trace_mode):
     else:
         print("Comparison of programming models:")
         print("  Programming models : {}".format(", ".join(models)))
-    print("  Speedup, Efficiency and scalability metrics: relative to the "
-          "first trace of each group")
-    for name, traces in trace_groups(trace_list, trace_mode).items():
-        print("    {}: {}".format(name, traces[0]))
+    print("  Speedup, Efficiency and scalability metrics: strong scaling, "
+          "relative to the first trace")
+    for text in reference_descriptions(trace_list, trace_mode):
+        print("    " + text)
+    print("  " + REFERENCE_NOTE)
     if with_nsys2prv:
         for note in nsys2prv_comparison_notes(trace_list, trace_mode):
             print("  " + note)

@@ -568,6 +568,9 @@ def describe_detected(scaling_info):
     if scaling_info.selected == "workload":
         return "Not used (workload given)"
 
+    if scaling_info.selection_mode == "comparison":
+        return "Not used (comparison)"
+
     if scaling_info.detected:
         return scaling_info.detected.capitalize()
 
@@ -595,6 +598,8 @@ def describe_scaling(scaling_info):
         selection = "Automatic"
     elif scaling_info.selection_mode == "manual":
         selection = "Manual"
+    elif scaling_info.selection_mode == "comparison":
+        selection = "Comparison (always strong)"
     else:
         selection = "Implicit"
 
@@ -687,7 +692,7 @@ def _device_count(raw_data, trace):
 def add_domain_scaling(other_metrics, raw_data, trace_list, trace_processes,
                        scaling_info, nodes=None, not_applicable=''):
     """Speedup and Efficiency of the Host and of the Device, relative to the
-    first trace of trace_list (one group of a comparison).
+    first trace (for the Device, the first trace with GPUs).
 
         Host    units: Host processes and threads (the units of Host
                 Parallel Efficiency); in traces without GPUs, all the
@@ -706,7 +711,6 @@ def add_domain_scaling(other_metrics, raw_data, trace_list, trace_processes,
             'resources_nodes', 'resources_host', 'resources_devices'):
         other_metrics.setdefault(key, {})
 
-    reference = trace_list[0]
     units = {'host': {}, 'dev': {}}
     for trace in trace_list:
         devices = _device_count(raw_data, trace)
@@ -715,6 +719,8 @@ def add_domain_scaling(other_metrics, raw_data, trace_list, trace_processes,
             (raw_data.get('count_host_threads') or {}).get(trace, 0)
             if devices else trace_processes[trace])
 
+    references = {'host': trace_list[0], 'dev': next(
+        (t for t in trace_list if units['dev'][t]), trace_list[0])}
     for trace in trace_list:
         other_metrics['resources_nodes'][trace] = (
             (nodes or {}).get(trace) or 'Non-Avail')
@@ -731,6 +737,7 @@ def add_domain_scaling(other_metrics, raw_data, trace_list, trace_processes,
                 other_metrics[key][trace] = 'Non-Avail'
             if len(trace_list) < 2:
                 continue
+            reference = references[name]
             domain = None
             if units['dev'][trace]:
                 domain = 'host' if name == 'host' else 'device'
@@ -739,7 +746,9 @@ def add_domain_scaling(other_metrics, raw_data, trace_list, trace_processes,
                               / float(raw_data['runtime'][trace]))
                 growth = (float(units[name][trace])
                           / float(units[name][reference]))
-                work = float(scaling_info.work_ratio(trace, growth, domain))
+                work = (float(scaling_info.work_ratio(trace, growth, domain))
+                        / float(scaling_info.work_ratio(
+                            reference, 1.0, domain)))
                 other_metrics[speedup][trace] = time_ratio * work
                 other_metrics[efficiency][trace] = time_ratio * work / growth
                 other_metrics[traditional][trace] = time_ratio / growth
@@ -768,8 +777,9 @@ def scaling_plot_lines(names, rows, raw_data, trace_list, trace_processes):
     by_name = dict(zip([str(name).strip() for name in names], rows))
 
     def growth(units):
-        return [float(value) / float(units[0]) if value and units[0]
-                else float('nan') for value in units]
+        first = next((value for value in units if value), None)
+        return [float(value) / float(first) if value else float('nan')
+                for value in units]
 
     parallel_units = [trace_processes[trace] for trace in trace_list]
     if 'Host Speedup' not in by_name:

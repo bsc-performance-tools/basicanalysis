@@ -1,3 +1,4 @@
+import argparse
 import collections
 import io
 import unittest
@@ -20,6 +21,7 @@ from comparison import (
     is_gpu_model,
     merge_factors,
     print_comparison_info,
+    set_common_reference,
     trace_groups,
 )
 
@@ -310,7 +312,7 @@ class ComparisonCellsTests(_ComparisonFixture):
 
 
 class TraceGroupsTests(unittest.TestCase):
-    """Each programming model or tool is a group with its own reference."""
+    """Each programming model or tool is a group."""
 
     MODES = {"e4": "Detailed+MPI+CUDA", "n4": "nsys2prv+MPI+CUDA",
              "e8": "Detailed+MPI+CUDA", "n8": "nsys2prv+MPI+CUDA"}
@@ -325,13 +327,6 @@ class TraceGroupsTests(unittest.TestCase):
             ["MPI", "MPI+OpenMP"])
         self.assertEqual(
             dict(trace_groups(["e4", "e8"], self.MODES)), {"": ["e4", "e8"]})
-
-    def test_scaling_analysis_when_a_group_has_it(self):
-        info = collections.namedtuple("Info", "has_scaling_analysis")
-        self.assertTrue(get_comparison_scaling_info(
-            [info(False), info(True)]).has_scaling_analysis)
-        self.assertFalse(get_comparison_scaling_info(
-            [info(False), info(False)]).has_scaling_analysis)
 
     def test_merge_factors(self):
         self.assertEqual(
@@ -371,6 +366,76 @@ class TraceGroupsTests(unittest.TestCase):
                           OMP: NOT_APPLICABLE})
 
 
+class CommonReferenceTests(unittest.TestCase):
+    """Strong scaling relative to the first trace, in every comparison."""
+
+    MODES = {"mpi": "Detailed+MPI", "c1": "Detailed+MPI+CUDA",
+             "n1": "nsys2prv+MPI+CUDA"}
+    RAW = {
+        "runtime": {"mpi": 100.0, "c1": 50.0, "n1": 40.0},
+        "useful_tot": {"mpi": 800.0, "c1": 0.0, "n1": 0.0},
+        "useful_not_0_tot": {"mpi": 800.0, "c1": 900.0, "n1": "Non-Avail"},
+        "useful_host": {"mpi": "Non-Avail", "c1": 200.0, "n1": 160.0},
+        "useful_device": {"mpi": "Non-Avail", "c1": 60.0, "n1": 30.0},
+        "useful_ins": {"mpi": 1600.0, "c1": 200.0, "n1": "Non-Avail"},
+        "useful_cyc": {"mpi": 1600.0, "c1": 400.0, "n1": "Non-Avail"},
+        "count_devices": {"mpi": "Non-Avail", "c1": 4, "n1": 4},
+        "count_host_threads": {"mpi": 0, "c1": 4, "n1": 4}}
+
+    def _compute(self, traces, **options):
+        args = argparse.Namespace(scaling="auto", debug=False, **options)
+        units = {trace: 8 if trace == "mpi" else 4 for trace in traces}
+        info = get_comparison_scaling_info(self.RAW, traces, units, args)
+        mod = {key: {} for key in ("comp_scale", "inst_scale", "ipc_scale",
+                                   "freq_scale", "global_eff")}
+        mod["parallel_eff"] = {trace: 50.0 for trace in traces}
+        host = {"host_" + key: {} for key in mod}
+        host["host_parallel_eff"] = {trace: 50.0 for trace in traces}
+        device = {"dev_parallel_eff": {trace: 10.0 for trace in traces},
+                  "dev_comp_scale": {}, "dev_global_eff": {}}
+        other = {"ipc": {"mpi": 1.0, "c1": 0.5, "n1": "Non-Avail"},
+                 "speedup": {}, "efficiency": {}}
+        set_common_reference(self.RAW, traces, self.MODES, units, info, mod,
+                             host, device, other)
+        return info, mod, host, device, other
+
+    def test_tools_relative_to_the_first_trace(self):
+        info, _mod, host, device, other = self._compute(["c1", "n1"])
+        self.assertEqual((info.selected, info.selection_mode),
+                         ("strong", "comparison"))
+        self.assertEqual(host["host_comp_scale"], {"c1": 100.0, "n1": 125.0})
+        self.assertEqual(host["host_global_eff"], {"c1": 50.0, "n1": 62.5})
+        self.assertEqual(device["dev_comp_scale"], {"c1": 100.0, "n1": 200.0})
+        self.assertEqual(device["dev_global_eff"], {"c1": 10.0, "n1": 20.0})
+        self.assertEqual(host["host_ipc_scale"]["n1"], "Non-Avail")
+        self.assertEqual(other["speedup"], {"c1": 1.0, "n1": 1.25})
+
+    def test_device_relative_to_the_first_trace_with_gpu(self):
+        _info, mod, host, device, _other = self._compute(["mpi", "c1", "n1"])
+        self.assertEqual(mod["comp_scale"]["mpi"], 100.0)
+        self.assertEqual(host["host_comp_scale"]["c1"], 400.0)
+        self.assertEqual(device["dev_comp_scale"], {"c1": 100.0, "n1": 200.0})
+        # The factors explain the Computation Scalability.
+        self.assertAlmostEqual(
+            host["host_ipc_scale"]["c1"] * host["host_inst_scale"]["c1"]
+            * host["host_freq_scale"]["c1"] / 1e4,
+            host["host_comp_scale"]["c1"])
+
+    def test_weak_is_ignored_and_the_workload_is_used(self):
+        args = argparse.Namespace(scaling="weak", debug=False)
+        with redirect_stdout(io.StringIO()) as out:
+            info = get_comparison_scaling_info(
+                self.RAW, ["c1", "n1"], {"c1": 4, "n1": 4}, args)
+        self.assertIn("--scaling weak ignored", out.getvalue())
+        self.assertEqual(info.selected, "strong")
+        info, _mod, host, _device, other = self._compute(
+            ["c1", "n1"], workload_map={"c1": 1.0, "n1": 2.0},
+            workload_option="--workload")
+        self.assertEqual(info.selected, "workload")
+        self.assertEqual(host["host_comp_scale"]["n1"], 250.0)
+        self.assertEqual(other["speedup"]["n1"], 2.5)
+
+
 class SingleReportTests(unittest.TestCase):
     """A comparison uses the report of any other analysis."""
 
@@ -404,13 +469,17 @@ class SingleReportTests(unittest.TestCase):
         self.assertEqual(self.ip._split_lines(["a", "b"], [1, 2]),
                          [["a", "b"], [1, 2]])
 
-    def test_notice_names_the_reference_of_each_group(self):
+    def test_notice_names_the_reference(self):
         modes = TraceGroupsTests.MODES
         notice = self.ip._build_comparison_notice_html(list(modes), modes)
-        self.assertIn("<code>e4</code> (Extrae)", notice)
-        self.assertIn("<code>n4</code> (nsys2prv)", notice)
+        self.assertIn("Reference: <code>e4</code>", notice)
+        self.assertNotIn("<code>n4</code>", notice)
         self.assertEqual(self.ip._build_comparison_notice_html(
             ["e4", "e8"], modes), "")
+        modes = {MPI: "Detailed+MPI", CUDA: "Detailed+MPI+CUDA"}
+        notice = self.ip._build_comparison_notice_html([MPI, CUDA], modes)
+        self.assertIn("Reference of the Device metrics: <code>{}</code>".format(
+            CUDA), notice)
 
     def test_inner_level_with_two_runtimes(self):
         modes = {MPI: "Detailed+MPI", OMP: "Detailed+MPI+OpenMP",

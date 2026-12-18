@@ -408,18 +408,20 @@ In the comparison:
 * Each trace is described with the efficiency metrics of its own programming
   model. Metrics that do not apply to a programming model, such as Device
   metrics for an MPI execution, are left empty.
-* The traces of each programming model form a group with its own reference
-  execution, the first trace of the group. Scaling detection, Speedup,
-  Efficiency, Global Efficiency, and the scalability metrics are computed
-  inside each group. They are never computed between different programming
-  models.
+* Speedup, Efficiency, Global Efficiency, and the scalability metrics always use
+  strong scaling and are relative to the first trace of the analysis. The
+  scaling is not detected, and ``--scaling weak`` is ignored with a warning.
+  When the executions do not solve the same problem, give their workloads with
+  ``--workload``.
+* A metric that the first trace does not have is relative to the first trace
+  that has it. For example, after an MPI trace, the Device metrics are relative
+  to the first trace with GPUs.
 * The interactive report is the usual one, with all the traces. Each column is
   named with its group, for example ``8 [MPI]`` and ``4 × 1 GPU [MPI+CUDA]``.
 
-By default, traces are ordered
-according to their parallel configuration (see `Trace ordering`_). To use a
-specific execution as the reference of its group, list it before the other
-traces of the group and preserve the input order:
+By default, traces are ordered according to their parallel configuration (see
+`Trace ordering`_), which also decides the reference. To choose the reference,
+list it first and preserve the input order:
 
 .. code-block:: sh
 
@@ -441,8 +443,8 @@ same way:
                    app_nsys_1N.prv app_nsys_2N.prv
 
 Extrae traces of GPU applications without MPI are also accepted in this case.
-The groups are then the tools: the Extrae traces are relative to the first
-Extrae trace, and the *nsys2prv* traces to the first *nsys2prv* trace. Compare regions of the execution that are
+All of them are relative to the first trace of the list.
+Compare regions of the execution that are
 equivalent in both tools. *nsys2prv* traces have the MPI metrics when they were
 converted with the MPI events (``nsys2prv -t mpi_event_trace``), and the tools can measure different durations (see
 :ref:`sec:methodology-programming-model-comparison`).

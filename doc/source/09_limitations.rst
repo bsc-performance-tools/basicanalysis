@@ -504,13 +504,12 @@ events, the same definition as in Extrae. The rest of the difference comes from
 the longer CUDA calls. The two values should therefore not be compared
 directly.
 
-Scalability metrics, Global Efficiency, Efficiency, Speedup, and the detection
-of the scaling model are computed for the traces of each programming model or
-tool, relative to the first trace of the group. They are not computed between
-groups, because they would compare computation performed on different kinds of
-resources or measured with different overheads. Compare the elapsed times to
-know which implementation is faster, and only when the executions solve the
-same problem.
+Scalability metrics, Global Efficiency, Efficiency, and Speedup are relative to
+the first trace, also between programming models and tools, with strong scaling.
+Between groups they compare computation performed on different kinds of resources
+or measured with different overheads (see
+:ref:`sec:methodology-programming-model-comparison`). Use them to know which
+implementation is faster only when the executions solve the same problem.
 
 The comparison relates metrics that represent the same performance factor in
 each programming model, but these metrics may be computed from different

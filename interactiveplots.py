@@ -27,11 +27,14 @@ from tracemetadata import (
 )
 from simulatedtraces import simulated_trace_note_html
 from comparison import (
+    COMPARISON_SELECTION,
     NOT_APPLICABLE,
+    REFERENCE_NOTE,
     has_device_metrics,
     has_nsys2prv_trace,
     is_comparison_mode,
     nsys2prv_comparison_notes,
+    reference_descriptions,
     trace_groups,
 )
 import gpuassessment
@@ -1930,9 +1933,9 @@ def _build_comparison_notice_html(trace_list, trace_mode):
         <h3>{title}</h3>
         <p>
             Each column is named with its group, {kind}. Speedup, Efficiency
-            and the scalability metrics are relative to the first trace of
-            each group: {references}. Empty cells are metrics that do not
-            apply to a trace.
+            and the scalability metrics use strong scaling and are relative
+            to the first trace. {references}. {reading} Empty cells are
+            metrics that do not apply to a trace.
         </p>
         {notes}
     </div>
@@ -1941,10 +1944,13 @@ def _build_comparison_notice_html(trace_list, trace_mode):
                else "Comparison of programming models"),
         kind=("the tool or programming model of the trace" if with_nsys2prv
               else "the programming model of the trace"),
-        references=", ".join(
-            "<code>{}</code> ({})".format(
-                html.escape(os.path.basename(traces[0])), html.escape(name))
-            for name, traces in trace_groups(trace_list, trace_mode).items()),
+        references=". ".join(
+            "{}: <code>{}</code>".format(
+                label, html.escape(os.path.basename(trace)))
+            for label, trace in (
+                text.split(": ", 1) for text in reference_descriptions(
+                    trace_list, trace_mode))),
+        reading=html.escape(REFERENCE_NOTE),
         notes="<ul>{}</ul>".format("".join(
             "<li>{}</li>".format(html.escape(note))
             for note in nsys2prv_comparison_notes(trace_list, trace_mode)))
@@ -6095,7 +6101,7 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         cards["kernel_profile"] = _build_kernel_time_profile_html(
             kernels, trace_list, trace_labels, printable=printable)
         # Device Computation Scalability: only what changes.
-        # Each group of a comparison with its own reference.
+        # Matched by kernel name: each group of a comparison apart.
         scaling = metrics_result.get("kernel_scaling") or [
             ("", trace_list, [])]
         for name, group, rows in scaling:
@@ -7427,20 +7433,16 @@ def _gpu_columns(trace_list, trace_labels, trace_mode):
 
 def _set_scaling_context(metrics_result, raw_data, trace_list):
     """Prepare the scaling notes of the Metric Details and the Host metrics
-    to dim, for the report being built. In a comparison, each group of
-    traces has its own scaling and reference execution."""
+    to dim, for the report being built, and the groups of a comparison."""
 
     groups = metrics_result.get("scaling_groups") or [
         ("", trace_list, metrics_result.get("scaling_info"))]
     notes = {}
     dimmed = set()
-    workload = {}
-    for _name, group, scaling_info in groups:
-        _add_scaling_notes(
-            notes, dimmed, scaling_info, raw_data, trace_list, group)
-        for key, text in _workload_marks(scaling_info, group).items():
-            workload[key] = (workload[key] + " " + text
-                             if workload.get(key, text) != text else text)
+    scaling_info = metrics_result.get("scaling_info")
+    _add_scaling_notes(
+        notes, dimmed, scaling_info, raw_data, trace_list, trace_list)
+    workload = _workload_marks(scaling_info, trace_list)
 
     _SCALING_CONTEXT["notes"] = notes
     _SCALING_CONTEXT["dimmed"] = frozenset(dimmed)
@@ -7524,6 +7526,10 @@ def _scaling_level_source(scaling_model, domain):
     else:
         selection = scaling_model.domain_selection.get(domain, "")
         selection_mode = "manual" if selection.startswith("Manual") else "auto"
+
+    if scaling_model.domain_selection.get(domain) == COMPARISON_SELECTION or (
+            selection_mode == "comparison"):
+        return "Always strong in a comparison"
 
     if selection_mode == "manual":
         return "Forced with --scaling"
@@ -7628,26 +7634,12 @@ def _build_scaling_levels_html(scaling_model):
 
 
 def _build_scaling_model_html(scaling_model):
-    """Build the scaling-model summary shown in Computation Scalability: one
-    per group of traces in a comparison."""
+    """Build the scaling-model summary shown in Computation Scalability."""
 
     if scaling_model is None:
         return ""
 
-    groups = _SCALING_CONTEXT["groups"]
-    if len(groups) < 2:
-        return _build_scaling_model_panel_html(scaling_model)
-    return "".join(
-        _build_scaling_model_panel_html(group_model, name)
-        for name, _indices, group_model in groups
-        if group_model.has_scaling_analysis)
-
-
-def _build_scaling_model_panel_html(scaling_model, group=""):
-    """Scaling model of the traces, or of one group of a comparison."""
-
-    title = "Scaling model" + (
-        " of the {} traces".format(html.escape(group)) if group else "")
+    title = "Scaling model"
 
     if (scaling_model.workload_ratios is not None
             or scaling_model.domain_modes):
@@ -7833,18 +7825,11 @@ def _build_scaling_trends_html(
     # Ideal speedup
     # --------------------------------------------------
 
-    # Relative to the first execution (of each group in a comparison).
-    ideal_speedup = [None] * len(parallel_units)
-    for indices in _group_indices(len(parallel_units)):
-        reference_units = next(
-            (parallel_units[index] for index in indices
-             if parallel_units[index] is not None), None)
-        if not reference_units:
-            continue
-        for index in indices:
-            if parallel_units[index] is not None:
-                ideal_speedup[index] = (
-                    parallel_units[index] / reference_units)
+    # Relative to the first execution with units (GPUs in the Device plots).
+    reference_units = next((units for units in parallel_units if units), None)
+    ideal_speedup = [
+        units / reference_units if units is not None and reference_units
+        else None for units in parallel_units]
 
     # Efficiency is represented as a ratio in other_metrics.
     ideal_efficiency = [

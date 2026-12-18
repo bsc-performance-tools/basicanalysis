@@ -986,17 +986,17 @@ are:
   ``4 × 1 GPU [MPI+CUDA]``, or the tool when Extrae and *nsys2prv* traces of the
   same programming model are compared, ``4 × 1 GPU [Extrae]`` and
   ``4 × 1 GPU [nsys2prv]``.
-* **Reference of each group.** Speedup, Efficiency, and the scalability metrics
-  are relative to the first trace of each group. A notice in the Execution
-  Overview names these references. With Extrae and *nsys2prv* traces, it also
-  explains the differences between the metrics of both tools.
+* **Reference.** Speedup, Efficiency, and the scalability metrics use strong
+  scaling and are relative to the first trace. A notice in the Execution
+  Overview names it, and the reference of the Device metrics when the first
+  trace has no GPU. With Extrae and *nsys2prv* traces, it also explains the
+  differences between the metrics of both tools.
 * **Empty cells** are metrics that do not apply to a trace, such as the Device
   metrics of an MPI execution. When some traces use GPUs, the Speedup and
   Efficiency of the traces without GPUs are in the Host rows, with all their
   processes and threads as units.
-* **Scaling.** The view shows the scaling model of each group, and the lines of
-  the plots are not joined between groups. The kernels whose time grows, in
-  the Complementary Metrics, are also shown per group.
+* **Scaling.** The lines of the plots are not joined between groups. The kernels
+  whose time grows, in the Complementary Metrics, are shown per group.
 
 .. _fig-report-programming-model-comparison:
 

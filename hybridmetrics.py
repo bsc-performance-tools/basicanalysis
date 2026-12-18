@@ -35,7 +35,6 @@ from comparison import (
     build_comparison_rows,
     get_programming_model,
     has_nsys2prv_trace,
-    is_comparison_mode,
 )
 from configuration import (
     add_plot_trace_ids,
@@ -1016,12 +1015,15 @@ def _plot_efficiency_heatmap(df, output_name, separator_row=None, caption=None):
 
 
 def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, list_mpi_procs_count, cmdl_args,
-                          comparison_group=False, trace_resources=None):
+                          trace_resources=None, comparison_info=None):
     """Computes the model factors from the gathered raw data and returns the
     according dictionary of model factors.
 
     trace_resources: resources of the application in each trace (see
-    scaling.application_resources); without it, the parallel units."""
+    scaling.application_resources); without it, the parallel units.
+    comparison_info: scaling of a comparison (trace_list is one of its
+    groups); the metrics relative to a reference are set later, by
+    comparison.set_common_reference."""
     if trace_resources is None:
         trace_resources = trace_processes
 
@@ -1037,7 +1039,7 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
 
     # Detect and select the scaling model.
     # Host and device workloads apply to the Host/Device model only.
-    scaling_info = get_scaling_info(
+    scaling_info = comparison_info or get_scaling_info(
         raw_data,
         trace_list,
         trace_resources,
@@ -1074,7 +1076,7 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
         # except in a comparison, which always shows Host and Device.
         is_host_gpu = (
             is_host_gpu_mode(trace_mode[trace])
-            and (cmdl_args.pop_model_to_apply == 'talp' or comparison_group)
+            and (cmdl_args.pop_model_to_apply == 'talp' or comparison_info)
         )
 
         # Control OutMPI values no availables
@@ -2953,12 +2955,8 @@ def print_other_metrics_table(
     # General performance indicators
     # --------------------------------------------------
 
-    # Efficiency is relative to the reference trace resources and is
-    # not computed across programming models.
-    multi_trace_keys = ['speedup', 'ipc', 'freq', 'elapsed_time']
-    if not is_comparison_mode(trace_list, trace_mode):
-        multi_trace_keys.append('efficiency')
-    # Computed for each group of a comparison.
+    multi_trace_keys = ['speedup', 'ipc', 'freq', 'elapsed_time',
+                        'efficiency']
     multi_trace_keys.extend(DOMAIN_SCALING_KEYS)
 
     for mod_key, label in other_metrics_rows(
