@@ -6583,6 +6583,8 @@ def _has_complementary_metrics(metrics_result, trace_list, trace_mode=None):
     traces will get their own view (kernel launch configuration, Host time
     per runtime). The values are still written to the CSV files."""
 
+    if not metrics_result.get("complementary", True):
+        return False  # --no-complementary
     if trace_mode is not None and not any(
             is_nsys2prv_mode(trace_mode.get(trace, ""))
             for trace in trace_list):
@@ -9507,6 +9509,17 @@ def _metric_value_color(value, thresholds=None):
 
 
 
+def _build_no_complementary_note_html(metrics_result):
+    """Note under the Device table with --no-complementary; "" without it."""
+    if (metrics_result or {}).get("complementary", True):
+        return ""
+    return (
+        "<p class='trace-header-note'>The Complementary Metrics, which "
+        "explain the factors of this model, were not calculated "
+        "(<code>--no-complementary</code>). Run BasicAnalysis without this "
+        "option to get them.</p>")
+
+
 def _build_comm_kernels_note_html(comm_kernels, trace_list, trace_labels):
     """Note under the Device table: kernels given with --comm-kernels
     (nsys2prv), counted as Device communication instead of useful time.
@@ -9612,6 +9625,7 @@ def _build_execution_domains_section(host_metric_keys, device_metric_keys, host_
 
     comm_kernels_html = _build_comm_kernels_note_html(
         (metrics_result or {}).get("comm_kernels") or {}, trace_list, trace_labels)
+    comm_kernels_html += _build_no_complementary_note_html(metrics_result)
 
     # With a user-defined workload, two Device tables: the traditional
     # values (without the workload ratio) and the workload-adjusted ones.
@@ -10333,6 +10347,7 @@ def _build_printable_execution_domains_section(
         trace_column_description,
         section_number,
         comm_kernels=None,
+        notes_html="",
         device_factors=None):
     """Build one combined Host + Device printable analysis. With a
     user-defined workload, the traditional Device table comes first."""
@@ -10368,7 +10383,7 @@ def _build_printable_execution_domains_section(
     # --------------------------------------------------
 
     comm_kernels_html = _build_comm_kernels_note_html(
-        comm_kernels or {}, trace_list, trace_labels)
+        comm_kernels or {}, trace_list, trace_labels) + notes_html
 
     traditional_sources = _traditional_device_sources(
         device_sources, device_factors)
@@ -20072,6 +20087,8 @@ def _build_basicanalysis_printable_report_html(
                         execution_domains_section_number
                     ),
                     comm_kernels=metrics_result.get("comm_kernels"),
+                    notes_html=_build_no_complementary_note_html(
+                        metrics_result),
                     device_factors=device_factors,
                 )
             )

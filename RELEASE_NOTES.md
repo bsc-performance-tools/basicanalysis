@@ -597,6 +597,11 @@
   32 GPUs: Extrae trace (850 MB) 312 s instead of 469 s, with 1.1 GB of
   temporary files instead of 2.8 GB; *nsys2prv* trace (660 MB) 102 s instead
   of 117 s.
+- New option `--no-complementary` for GPU traces: only the efficiency
+  metrics, with the same values, and a shorter analysis. The report has no
+  Complementary Metrics view, and its CSV files are not written. SIESTA with
+  32 GPUs: 203 s instead of 312 s (Extrae) and 32 s instead of 102 s
+  (*nsys2prv*). By default, the Complementary Metrics are still calculated.
 - Larger efficiency values in the interactive report, so that the number
   fills the colored badge (asked by the POP assessment team, who use captures
   of the report in their assessments). The values now have the size of the

@@ -49,7 +49,7 @@ from tracemetadata import (
     NSYS2PRV_METRICS_LABEL_RE,
 )
 from prvscan import event_records, thread_keys
-from utils import run_command, move_files
+from utils import complementary_enabled, run_command, move_files
 import gpuidle
 import nsys2prvevents
 from gpuassessment import (classify_cuda_call, host_calls_raw_data_doc, parse_cuda_calls_by_name,
@@ -110,6 +110,8 @@ HWC_KEYS = tuple(key for key, _event, _label in HWC_COUNTERS)
 # them only the DRAM metrics are Non-Avail. (Before 26.12 the DRAM averages
 # used integrals multiplied by GR Active, which counted the partly idle
 # samples twice; those integrals are no longer computed.)
+# Counters of the Device frequency (Execution Overview).
+HWC_CLOCK_KEYS = ('gr_active', 'gpc_clock')
 HWC_DRAM_KEYS = ('dram_read_unweighted', 'dram_write_unweighted')
 
 # Raw data of the hardware counters. They are only printed in rawdata.csv
@@ -758,15 +760,26 @@ def compute_device_hwc_factors(raw_data, trace):
         return value in ('Non-Avail', 'NaN', None)
 
     integrals = {key: raw('hwc_' + key + '_int') for key in HWC_KEYS}
-    if any(missing(value) for key, value in integrals.items()
-           if key not in HWC_DRAM_KEYS):
-        return factors
 
     def ratio(numerator, denominator, scale=100.0):
         try:
             return scale * float(numerator) / float(denominator)
         except (TypeError, ValueError, ZeroDivisionError):
             return 'NaN'
+
+    def clock_mhz():
+        clock = ratio(integrals['gpc_clock'], integrals['gr_active'], scale=1.0)
+        if clock != 'NaN' and clock > HWC_CLOCK_HZ_THRESHOLD:
+            clock /= 1.0e6
+        return clock
+
+    if any(missing(value) for key, value in integrals.items()
+           if key not in HWC_DRAM_KEYS):
+        # --no-complementary: only the Device frequency.
+        if not any(missing(integrals[key]) for key in HWC_CLOCK_KEYS) and raw(
+                'complementary_skipped') is True:
+            factors['dev_hwc_gpc_clock'] = clock_mhz()
+        return factors
 
     gr = integrals['gr_active']
 
@@ -791,10 +804,7 @@ def compute_device_hwc_factors(raw_data, trace):
         if not missing(integrals[key]):
             factors[metric] = ratio(integrals[key], gr)
 
-    clock = ratio(integrals['gpc_clock'], gr, scale=1.0)
-    if clock != 'NaN' and clock > HWC_CLOCK_HZ_THRESHOLD:
-        clock /= 1.0e6
-    factors['dev_hwc_gpc_clock'] = clock
+    factors['dev_hwc_gpc_clock'] = clock_mhz()
 
     return factors
 
@@ -1740,9 +1750,12 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         stats['cuda_calls_in_mpi'] = trace_name + '.cuda_calls_in_mpi.stats.csv'
 
     # GPU hardware counters, only when the trace has Metrics GPU<n> threads.
+    # Without the Complementary Metrics, only those of the Device frequency.
+    complementary = complementary_enabled(cmdl_args)
+    hwc_keys = HWC_KEYS if complementary else HWC_CLOCK_KEYS
     hwc_stats = {}
     if threads['metrics']:
-        for key in HWC_KEYS:
+        for key in hwc_keys:
             hwc_stats['hwc_' + key] = trace_name + '.hwc_' + key + '.stats.csv'
     stats.update(hwc_stats)
 
@@ -1772,10 +1785,12 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
     events = resolve_nsys2prv_events(
         trace_name_control + '.pcf',
         getattr(cmdl_args, 'nsys2prv_events', None))
+    complementary_keys = ('nccl_values_streams', 'cuda_calls_by_name',
+                          'cuda_call_count_by_name') if complementary else ()
     trace_cfgs, missing_cfgs = write_trace_cfgs(
         nsys_cfgs, ('kernels_streams', 'memcpy_streams', 'nccl_streams',
-                    'nccl_values_streams', 'cuda_calls_host', 'cuda_calls_by_name',
-                    'cuda_call_count_by_name') + mpi_keys + tuple(hwc_stats),
+                    'cuda_calls_host') + complementary_keys + mpi_keys
+        + tuple(hwc_stats),
         events['codes'], os.path.join(local_path_dest, 'cfgs-nsys2prv'),
         window=window)
     trace_cfgs['runtime'] = nsys_cfgs['runtime']
@@ -1797,9 +1812,9 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
 
     cmd = ['paramedir', trace]
     for key in ('runtime', 'kernels_streams', 'memcpy_streams', 'nccl_streams',
-                'nccl_values_streams', 'kernel_values_streams',
-                'cuda_calls_host', 'cuda_calls_by_name',
-                'cuda_call_count_by_name') + mpi_keys + tuple(hwc_stats):
+                'kernel_values_streams',
+                'cuda_calls_host') + complementary_keys + mpi_keys + tuple(
+                    hwc_stats):
         if key in trace_cfgs:
             cmd.extend([trace_cfgs[key], stats[key]])
 
@@ -1900,8 +1915,9 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
                     runtime - host_calls.get(thread_obj, 0.0)))
 
     # Host time split: time of the host units in each group of CUDA calls.
-    calls_by_name = parse_cuda_calls_by_name(
+    calls_by_name = (parse_cuda_calls_by_name(
         stats['cuda_calls_by_name'], threads['labels'])
+        if complementary else {})
     if host_threads and calls_by_name:
         trace_raw_data['host_calls_units'] = len(host_threads)
         for group, time_us in host_call_group_times(
@@ -1942,88 +1958,92 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         comm_kernel_rows=comm_kernel_rows,
     )
 
-    # Device communication operations by name (NCCL kernels, memory
-    # operations, --comm-kernels kernels): count and time, for the Device
-    # Communication section of the Complementary Metrics.
-    trace_raw_data['device_comm_by_name'] = device_comm_by_name(
-        stream_to_device,
-        nccl_rows=parse_nsys2prv_timeline(
-            stats.get('nccl_values_streams'), region),
-        nccl_names=_pcf_values(trace_name_control + '.pcf',
-                               events['resolution']['nccl'].code),
-        memcpy_rows=memcpy_rows,
-        memory_names={value: name for value, name in _pcf_values(
-            trace_name_control + '.pcf',
-            events['resolution']['memcpy'].code).items()
-            if float(value) in {float(v) for v in events['memory_values']}},
-        comm_kernel_rows=comm_kernel_rows,
-        comm_kernel_names={int(value): name
-                           for value, name in comm_kernels.items()},
-        useful_by_device={device: values['useful_intervals'] for device, values
-                          in gpu_agg['per_device'].items()},
-    )
-    # Kernel profile (Complementary Metrics): per kernel, per GPU and per
-    # stream, as in Extrae traces. Not written to rawdata.csv except the
-    # duration ranges and the streams.
-    kernel_code = events['resolution']['kernel'].code
-    kernel_rows = (clip_rows(
-        scan_kernel_rows(trace, kernel_code, stream_to_device), region)
-        if kernel_code is not None else [])
-    trace_raw_data.update(kernel_profile(
-        kernel_rows,
-        _pcf_values(trace_name_control + '.pcf',
-                    events['resolution']['kernel'].code),
-        stream_to_device, comm_values=comm_kernels,
-        useful_by_device={device: values['useful_total'] for device, values
-                          in gpu_agg['per_device'].items()}))
-    # Number and bytes of the memory copies of each direction.
-    trace_raw_data.update(scan_transfers(
-        trace, events['resolution']['memcpy'].code,
-        events['resolution']['memcpy_size'].code, events['memory_kinds'],
-        stream_to_device, region=region))
-    # Time of each GPU (computation, communication, idle) and what the Host
-    # does during the idle time (Complementary Metrics; not in rawdata.csv).
-    calls_code = events['resolution']['cuda_calls'].code
-    if trace_raw_data['runtime'] != 'NaN' and gpu_agg['useful_device_total']:
-        call_names = (_pcf_values(trace_name_control + '.pcf', calls_code)
-                      if calls_code is not None else {})
-        groups = {int(value): classify_cuda_call(name)
-                  for value, name in call_names.items()}
-        mpi_codes = MPI_CALL_CODES if has_mpi else ()
-        host_call_rows = gpuidle.scan_host_calls(
-            trace, [calls_code] + list(mpi_codes), host_threads,
-            scale=_trace_units_per_us(trace))
-        # Times from the start of the region analyzed.
-        origin = region[0] if region is not None else 0.0
-        if region is not None:
-            host_call_rows = {
-                thread: [(max(start, region[0]) - origin,
-                          min(end, region[1]) - origin, code, value)
-                         for start, end, code, value in rows
-                         if min(end, region[1]) > max(start, region[0])]
-                for thread, rows in host_call_rows.items()}
-        trace_raw_data['gpu_time'] = gpuidle.gpu_time_split(
-            OrderedDict((device, (_shift(values['useful_intervals'], origin),
-                                  _shift(values['comm_only_intervals'], origin)))
-                        for device, values in sorted(
-                            gpu_agg['per_device'].items(),
-                            key=lambda item: _natural_key(item[0]))),
-            stream_to_device, host_call_rows, host_threads,
-            float(trace_raw_data['runtime']),
-            lambda code, value: ('mpi' if code in mpi_codes
-                                 else groups.get(value, 'other')))
-        if has_mpi:
-            mpi_raw = host_mpi_split(
-                host_call_rows, host_threads, mpi_codes,
-                {code: _pcf_values(trace_name_control + '.pcf', code)
-                 for code in mpi_codes},
-                [(thread, start - origin, end - origin)
-                 for thread, start, end, _value in kernel_rows],
-                float(trace_raw_data['runtime']))
-            by_name = mpi_raw.pop('host_calls_by_name')
-            trace_raw_data.update(mpi_raw)
-            if trace_raw_data.get('host_calls_by_name') is not None:
-                trace_raw_data['host_calls_by_name'].update(by_name)
+    kernel_rows = []
+    if complementary:
+        # Device communication operations by name (NCCL kernels, memory
+        # operations, --comm-kernels kernels): count and time, for the Device
+        # Communication section of the Complementary Metrics.
+        trace_raw_data['device_comm_by_name'] = device_comm_by_name(
+            stream_to_device,
+            nccl_rows=parse_nsys2prv_timeline(
+                stats.get('nccl_values_streams'), region),
+            nccl_names=_pcf_values(trace_name_control + '.pcf',
+                                   events['resolution']['nccl'].code),
+            memcpy_rows=memcpy_rows,
+            memory_names={value: name for value, name in _pcf_values(
+                trace_name_control + '.pcf',
+                events['resolution']['memcpy'].code).items()
+                if float(value) in {float(v) for v in events['memory_values']}},
+            comm_kernel_rows=comm_kernel_rows,
+            comm_kernel_names={int(value): name
+                               for value, name in comm_kernels.items()},
+            useful_by_device={device: values['useful_intervals'] for device, values
+                              in gpu_agg['per_device'].items()},
+        )
+        # Kernel profile (Complementary Metrics): per kernel, per GPU and per
+        # stream, as in Extrae traces. Not written to rawdata.csv except the
+        # duration ranges and the streams.
+        kernel_code = events['resolution']['kernel'].code
+        kernel_rows = (clip_rows(
+            scan_kernel_rows(trace, kernel_code, stream_to_device), region)
+            if kernel_code is not None else [])
+        trace_raw_data.update(kernel_profile(
+            kernel_rows,
+            _pcf_values(trace_name_control + '.pcf',
+                        events['resolution']['kernel'].code),
+            stream_to_device, comm_values=comm_kernels,
+            useful_by_device={device: values['useful_total'] for device, values
+                              in gpu_agg['per_device'].items()}))
+        # Number and bytes of the memory copies of each direction.
+        trace_raw_data.update(scan_transfers(
+            trace, events['resolution']['memcpy'].code,
+            events['resolution']['memcpy_size'].code, events['memory_kinds'],
+            stream_to_device, region=region))
+        # Time of each GPU (computation, communication, idle) and what the Host
+        # does during the idle time (Complementary Metrics; not in rawdata.csv).
+        calls_code = events['resolution']['cuda_calls'].code
+        if trace_raw_data['runtime'] != 'NaN' and gpu_agg['useful_device_total']:
+            call_names = (_pcf_values(trace_name_control + '.pcf', calls_code)
+                          if calls_code is not None else {})
+            groups = {int(value): classify_cuda_call(name)
+                      for value, name in call_names.items()}
+            mpi_codes = MPI_CALL_CODES if has_mpi else ()
+            host_call_rows = gpuidle.scan_host_calls(
+                trace, [calls_code] + list(mpi_codes), host_threads,
+                scale=_trace_units_per_us(trace))
+            # Times from the start of the region analyzed.
+            origin = region[0] if region is not None else 0.0
+            if region is not None:
+                host_call_rows = {
+                    thread: [(max(start, region[0]) - origin,
+                              min(end, region[1]) - origin, code, value)
+                             for start, end, code, value in rows
+                             if min(end, region[1]) > max(start, region[0])]
+                    for thread, rows in host_call_rows.items()}
+            trace_raw_data['gpu_time'] = gpuidle.gpu_time_split(
+                OrderedDict((device, (_shift(values['useful_intervals'], origin),
+                                      _shift(values['comm_only_intervals'], origin)))
+                            for device, values in sorted(
+                                gpu_agg['per_device'].items(),
+                                key=lambda item: _natural_key(item[0]))),
+                stream_to_device, host_call_rows, host_threads,
+                float(trace_raw_data['runtime']),
+                lambda code, value: ('mpi' if code in mpi_codes
+                                     else groups.get(value, 'other')))
+            if has_mpi:
+                mpi_raw = host_mpi_split(
+                    host_call_rows, host_threads, mpi_codes,
+                    {code: _pcf_values(trace_name_control + '.pcf', code)
+                     for code in mpi_codes},
+                    [(thread, start - origin, end - origin)
+                     for thread, start, end, _value in kernel_rows],
+                    float(trace_raw_data['runtime']))
+                by_name = mpi_raw.pop('host_calls_by_name')
+                trace_raw_data.update(mpi_raw)
+                if trace_raw_data.get('host_calls_by_name') is not None:
+                    trace_raw_data['host_calls_by_name'].update(by_name)
+    else:
+        trace_raw_data['complementary_skipped'] = True
     if comm_kernels:
         trace_raw_data['comm_kernel_time'] = gpu_agg['comm_kernel_total']
         trace_raw_data['kernel_time_all'] = gpu_agg['kernel_total']
@@ -2047,7 +2067,7 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
     # The devices of all counters must match; otherwise they are not used.
     hwc_values = {
         key: parse_nsys2prv_hwc_integral(hwc_stats.get('hwc_' + key))
-        for key in HWC_KEYS
+        for key in hwc_keys
     }
     hwc_devices = {value[1] for value in hwc_values.values() if value}
     if all(hwc_values.values()) and len(hwc_devices) == 1:
@@ -2062,7 +2082,8 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         codes = {key: events['resolution'][name].code
                  for key, name in COMPUTE_ONLY_COUNTERS}
         metric_devices = metric_thread_devices(threads)
-        if metric_devices and all(code is not None for code in codes.values()):
+        if (complementary and metric_devices
+                and all(code is not None for code in codes.values())):
             nccl_code = events['resolution']['nccl'].code
             comm_values = {float(value) for value in comm_kernels}
             compute_rows = []
@@ -2087,12 +2108,12 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         # is in the .prv: the .pcf and .row declare the counters, but the
         # trace has no sample of them (e.g. a trace recorded without
         # --gpu-metrics-devices, with the .pcf of another trace).
-        no_samples = sorted(key for key in HWC_KEYS
+        no_samples = sorted(key for key in hwc_keys
                             if not os.path.exists(hwc_stats.get('hwc_' + key, '')))
         if missing_hwc:
             reason = (': counters not found in the .pcf: ' + ', '.join(missing_hwc)
                       + ' (give their codes with --nsys2prv-events)')
-        elif no_samples and len(no_samples) == len(HWC_KEYS):
+        elif no_samples and len(no_samples) == len(hwc_keys):
             reason = (': the .pcf and .row declare them, but the trace has no '
                       'sample of any counter (was it recorded with the GPU '
                       'metrics of Nsight Systems?)')

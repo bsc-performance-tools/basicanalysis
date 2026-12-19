@@ -628,6 +628,29 @@ to ``cfgs-<trace name>`` (or the folder given with ``-o``), and the codes
 used are printed.
 
 
+.. _sec:no-complementary:
+
+Efficiency metrics only (GPU traces)
+====================================
+
+For GPU traces, BasicAnalysis also calculates the *Complementary Metrics*,
+which explain the factors of the Heterogeneous Model. They take an important
+part of the analysis time. When only the efficiency metrics are needed:
+
+.. code-block:: text
+
+   --no-complementary
+
+The efficiency metrics do not change. The report has no *Complementary
+Metrics* view, and the CSV files of the view are not written. In
+``rawdata.csv``, the values used only by them are ``Non-Avail``. The standard
+output and the *Heterogeneous Model* view say that they were not calculated;
+run BasicAnalysis again without the option to get them.
+
+In a distributed analysis, give the option to ``analyze_trace.py``, which
+does the work that the option saves. If one of the traces was analyzed with
+it, the report has no *Complementary Metrics* for any trace.
+
 .. _sec:comm-kernels:
 
 Kernels counted as Device communication

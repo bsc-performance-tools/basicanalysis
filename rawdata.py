@@ -18,7 +18,8 @@ from nsys2prvmetrics import (process_one_nsys2prv_trace, optional_raw_data_doc,
 import extraegpu
 import gpuidle
 from tracemetadata import human_readable, get_tasks_threads, get_device_stream_id_mapping, get_execution_mapping, is_gpu_stream_label, is_host_gpu_mode, is_nsys2prv_mode, CUDA_LEGACY_LABEL_RE
-from utils import run_command, move_files,remove_files, create_temp_folder
+from utils import (complementary_enabled, run_command, move_files, remove_files,
+                   create_temp_folder)
 from simulatedtraces import skip_resimulation
 from dimemasdim import mark_first_bursts
 
@@ -3311,6 +3312,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
     
     gpu_useful_stats = None
     extrae_gpu_runs = {}
+    complementary = complementary_enabled(cmdl_args)
     gpu_memtransfer_stats = None
     gpu_comm_kernel_stats = None
     gpu_nccl_stats = None
@@ -3444,8 +3446,9 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
         # of the Host, kernels and their launch configuration (cfgs with the
         # event codes of the .pcf of the trace).
         extrae_gpu_codes = extraegpu.resolve_codes(trace_name_control + '.pcf')
-        extrae_gpu_runs = extraegpu.prepare_cfgs(
-            trace_name, extrae_gpu_codes, with_mpi=is_mpi_gpu)
+        if complementary:
+            extrae_gpu_runs = extraegpu.prepare_cfgs(
+                trace_name, extrae_gpu_codes, with_mpi=is_mpi_gpu)
         for extrae_cfg, extrae_stats in extrae_gpu_runs.values():
             cmd_base.extend([extrae_cfg, extrae_stats])
         # --comm-kernels: kernels taken as Device communication. Their
@@ -3936,27 +3939,30 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
         trace_raw_data['useful_memtransf_device_max'] = 0.0
         gpu_agg = {}
 
-        extrae_gpu_stats = {name: stats_path for name, (_cfg, stats_path)
-                            in extrae_gpu_runs.items()}
-        trace_raw_data.update(
-            extraegpu.host_split(extrae_gpu_stats, with_mpi=is_mpi_gpu))
-        trace_raw_data.update(extraegpu.mpi_gpu_state(extrae_gpu_stats))
-        trace_raw_data.update(
-            extraegpu.kernel_duration_bins(extrae_gpu_stats))
-        if extrae_gpu_runs:
-            trace_raw_data.update(extraegpu.scan_transfers(
-                trace, build_thread_to_device_map_from_row(row_path)))
-        trace_raw_data.update(extraegpu.stream_usage(extrae_gpu_stats))
         # Kernels counted as Device communication (NCCL, --comm-kernels) are
         # not part of the kernel profile, as in nsys2prv traces.
         comm_values = list(comm_kernels) + list(nccl_kernels)
         comm_names = list(comm_kernels.values()) + list(nccl_kernels.values())
-        if comm_values:
-            trace_raw_data.update(extraegpu.compute_kernel_usage(
-                gpu_comm_kernel_stats,
-                build_thread_to_device_map_from_row(row_path), comm_values))
-        trace_raw_data['extrae_kernels'] = extraegpu.parse_kernels(
-            extrae_gpu_stats, comm_names=comm_names)
+        if complementary:
+            extrae_gpu_stats = {name: stats_path for name, (_cfg, stats_path)
+                                in extrae_gpu_runs.items()}
+            trace_raw_data.update(
+                extraegpu.host_split(extrae_gpu_stats, with_mpi=is_mpi_gpu))
+            trace_raw_data.update(extraegpu.mpi_gpu_state(extrae_gpu_stats))
+            trace_raw_data.update(
+                extraegpu.kernel_duration_bins(extrae_gpu_stats))
+            if extrae_gpu_runs:
+                trace_raw_data.update(extraegpu.scan_transfers(
+                    trace, build_thread_to_device_map_from_row(row_path)))
+            trace_raw_data.update(extraegpu.stream_usage(extrae_gpu_stats))
+            if comm_values:
+                trace_raw_data.update(extraegpu.compute_kernel_usage(
+                    gpu_comm_kernel_stats,
+                    build_thread_to_device_map_from_row(row_path), comm_values))
+            trace_raw_data['extrae_kernels'] = extraegpu.parse_kernels(
+                extrae_gpu_stats, comm_names=comm_names)
+        else:
+            trace_raw_data['complementary_skipped'] = True
 
         if gpu_useful_stats and os.path.exists(gpu_useful_stats):
             time_gpu_agg = time.time()
@@ -3999,31 +4005,32 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             trace_raw_data['useful_memtransf_device'] = gpu_agg['useful_memtransf_device_total']
             trace_raw_data['useful_memtransf_device_max'] = gpu_agg['useful_memtransf_device_max']
             gpu_measures = True
-            # Work of each GPU (Complementary Metrics of Extrae traces).
-            thread_to_device = build_thread_to_device_map_from_row(row_path)
-            trace_raw_data['extrae_gpus'] = extraegpu.per_gpu(
-                extrae_gpu_stats,
-                [(thread_obj, thread_to_device.get(thread_obj))
-                 for thread_obj in parse_row_thread_labels(row_path)],
-                {device: values['useful_total']
-                 for device, values in gpu_agg['per_device'].items()},
-                comm_names=comm_names)
-            # Device communication operations by name (Complementary
-            # Metrics; not written to rawdata.csv).
-            trace_raw_data['device_comm_by_name'] = extraegpu.device_comm(
-                trace, trace_name_control + '.pcf', gpu_agg['per_device'],
-                thread_to_device, transfer_stats=gpu_memtransfer_stats,
-                kernel_stats=gpu_comm_kernel_stats, nccl_stats=gpu_nccl_stats,
-                nccl_code=nccl_code, nccl_kernels=nccl_kernels,
-                comm_kernels=comm_kernels)
-            # Time of each GPU (computation, communication, idle) and what
-            # the Host does during the idle time (Complementary Metrics).
-            if (trace_raw_data['runtime'] != 'NaN'
-                    and gpu_agg['useful_device_total'] > 0.0):
-                trace_raw_data['gpu_time'] = extraegpu.gpu_time(
-                    trace, trace_name_control + '.pcf', extrae_gpu_codes,
-                    gpu_agg['per_device'], thread_to_device,
-                    float(trace_raw_data['runtime']), with_mpi=is_mpi_gpu)
+            if complementary:
+                # Work of each GPU (Complementary Metrics of Extrae traces).
+                thread_to_device = build_thread_to_device_map_from_row(row_path)
+                trace_raw_data['extrae_gpus'] = extraegpu.per_gpu(
+                    extrae_gpu_stats,
+                    [(thread_obj, thread_to_device.get(thread_obj))
+                     for thread_obj in parse_row_thread_labels(row_path)],
+                    {device: values['useful_total']
+                     for device, values in gpu_agg['per_device'].items()},
+                    comm_names=comm_names)
+                # Device communication operations by name (Complementary
+                # Metrics; not written to rawdata.csv).
+                trace_raw_data['device_comm_by_name'] = extraegpu.device_comm(
+                    trace, trace_name_control + '.pcf', gpu_agg['per_device'],
+                    thread_to_device, transfer_stats=gpu_memtransfer_stats,
+                    kernel_stats=gpu_comm_kernel_stats, nccl_stats=gpu_nccl_stats,
+                    nccl_code=nccl_code, nccl_kernels=nccl_kernels,
+                    comm_kernels=comm_kernels)
+                # Time of each GPU (computation, communication, idle) and what
+                # the Host does during the idle time (Complementary Metrics).
+                if (trace_raw_data['runtime'] != 'NaN'
+                        and gpu_agg['useful_device_total'] > 0.0):
+                    trace_raw_data['gpu_time'] = extraegpu.gpu_time(
+                        trace, trace_name_control + '.pcf', extrae_gpu_codes,
+                        gpu_agg['per_device'], thread_to_device,
+                        float(trace_raw_data['runtime']), with_mpi=is_mpi_gpu)
 
             if gpu_agg['unknown_useful_threads']:
                 print('==WARNING== Unknown useful thread ids: ' +
@@ -4471,6 +4478,9 @@ def merge_trace_results(results, trace_list):
         # report and gpu_distribution.csv; not written to rawdata.csv.
         raw_data.setdefault('gpu_time', {})[trace] = \
             trace_raw_data.get('gpu_time', [])
+        # Analyzed with --no-complementary; not written to rawdata.csv.
+        raw_data.setdefault('complementary_skipped', {})[trace] = \
+            trace_raw_data.get('complementary_skipped', False)
 
         io_data[trace] = result["io_data"]
 

@@ -25,6 +25,7 @@ from simulatedtraces import (clear_simulated_metrics,
                              inconsistent_simulation_warnings)
 from nsys2prvmetrics import create_device_hwc_factors, comm_kernels_by_trace
 import gpuassessment
+from utils import complementary_enabled
 from scaling import (add_domain_scaling, application_resources,
                      describe_detected, describe_domains, describe_scaling,
                      has_gpu_resources, workload_table)
@@ -221,6 +222,11 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
 
         return _without_simulated_metrics(raw_data, {
             "kind": "hybrid",
+            # False with --no-complementary, now or in the analysis of one of
+            # the traces: no Complementary Metrics in the output and report.
+            "complementary": complementary_enabled(cmdl_args) and not any(
+                raw_data.get("complementary_skipped", {}).get(trace)
+                for trace in trace_list),
             "mod_factors": mod_factors,
             "mod_factors_scale_plus_io": mod_factors_scale_plus_io,
             "hybrid_factors": hybrid_factors,
@@ -370,6 +376,13 @@ def print_complementary_metrics(metrics_result, trace_list, trace_processes,
                                 trace_tasks, trace_threads, trace_mode,
                                 raw_data):
     """Tables and CSV files of the Complementary Metrics (GPU traces)."""
+    if not metrics_result.get("complementary", True):
+        print("==INFO== The Complementary Metrics were not calculated "
+              "(--no-complementary). Run BasicAnalysis without this option "
+              "to get them.")
+        print("")
+        return
+
     trace_list = [trace for trace in trace_list
                   if has_device_metrics(trace_mode[trace])]
 
@@ -676,7 +689,9 @@ def generate_hybrid_plots(metrics_result, analysis_result, report,
             )
 
             device_hwc_factors = metrics_result.get("device_hwc_factors")
-            if hybridmetrics.has_device_hwc_metrics(device_hwc_factors, trace_list):
+            if (metrics_result.get("complementary", True)
+                    and hybridmetrics.has_device_hwc_metrics(
+                        device_hwc_factors, trace_list)):
                 hybridmetrics.plots_device_hwc_table_matplot(
                     device_hwc_factors, trace_list, trace_processes, trace_tasks,
                     trace_threads, trace_mode, raw_data

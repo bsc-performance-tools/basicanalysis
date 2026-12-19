@@ -127,6 +127,11 @@ def build_argument_parser():
                         help='nsys2prv traces with MPI events: analyze the whole trace. By default '
                              'the region analyzed goes from the end of MPI_Init to the start of '
                              'MPI_Finalize, as in Extrae traces, which start after MPI_Init')
+    parser.add_argument("--no-complementary", dest="complementary", action="store_false",
+                        help='GPU traces: do not calculate the Complementary Metrics, only the '
+                             'efficiency metrics. The analysis is faster; the report has no '
+                             'Complementary Metrics view, and the CSV files of the view are not '
+                             'written. The efficiency metrics do not change')
     parser.add_argument("--thresholds", metavar="CRITICAL,ATTENTION", type=_thresholds_argument,
                         default=None,
                         help='efficiency thresholds, in %%, of the colors of the efficiency tables and '
@@ -165,6 +170,11 @@ def build_argument_parser():
     parser.add_argument('--no-log', action='store_true',
                         help='do not save the command line and the standard output in a file')
     return parser
+
+
+def complementary_enabled(cmdl_args):
+    """Whether the Complementary Metrics are calculated (--no-complementary)."""
+    return getattr(cmdl_args, 'complementary', True)
 
 
 class _DeprecatedOrderAction(argparse.Action):
