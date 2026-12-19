@@ -3915,7 +3915,6 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
         trace_raw_data['mpiio_std'] = 0.0
 
     # GPU metrics
-    time_gpu_agg = 0.0
     gpu_measures = False
     if ((is_mpi_gpu or is_host_gpu) and os.path.exists(row_path)):
         trace_raw_data['useful_device'] = 0.0
@@ -3931,7 +3930,9 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
         trace_raw_data.update(extraegpu.mpi_gpu_state(extrae_gpu_stats))
         trace_raw_data.update(
             extraegpu.kernel_duration_bins(extrae_gpu_stats))
-        trace_raw_data.update(extraegpu.transfers(extrae_gpu_stats))
+        if extrae_gpu_runs:
+            trace_raw_data.update(extraegpu.scan_transfers(
+                trace, build_thread_to_device_map_from_row(row_path)))
         trace_raw_data.update(extraegpu.stream_usage(extrae_gpu_stats))
         # Kernels counted as Device communication (NCCL, --comm-kernels) are
         # not part of the kernel profile, as in nsys2prv traces.
@@ -4384,7 +4385,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
     time_prs = time.time() - time_prs
     time_tot = time.time() - time_tot
 
-    print('Finished successfully in {0:.1f} seconds.'.format(time_tot+time_gpu_agg))
+    print('Finished successfully in {0:.1f} seconds.'.format(time_tot))
 
     print('')
 

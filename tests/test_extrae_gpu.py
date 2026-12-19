@@ -2,15 +2,16 @@
 from the .pcf, kernel table and Host time split from the paramedir tables,
 and the kernel launch configuration of the report."""
 
+import gzip
+import json
 import os
 import tempfile
-import json
-import tracemalloc
 import unittest
 
 import extraegpu
 import gpuassessment
 import interactiveplots
+import prvscan
 
 PCF_513 = """EVENT_TYPE
 0    63000000    CUDA library call
@@ -340,56 +341,56 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(factors['dev_kernel_time_lt10us']['t'], 'Non-Avail')
 
 
-    def test_transfer_tables_are_not_kept_in_memory(self):
-        # One column per partner: streams x streams cells. With 7,792
-        # threads, keeping the table needed about 7 GB.
-        size = 800
-        path = os.path.join(self.dir.name, 'wide.csv')
-        with open(path, 'w') as out:
-            out.write('\t' + '\t'.join(
-                'GPU-D1.S%d' % k for k in range(size)) + '\t\n')
-            for k in range(size):
-                cells = ['0.00'] * size
-                cells[k] = '2.00'
-                label = 'THREAD 1.1.1' if k == 0 else 'GPU-D1.S%d' % k
-                out.write(label + '\t' + '\t'.join(cells) + '\t\n')
-            out.write('\n')
-        tracemalloc.start()
-        total = extraegpu._sum_stream_rows(path)
-        _now, peak = tracemalloc.get_traced_memory()
-        tracemalloc.stop()
-        self.assertEqual(total, 2.0 * (size - 1))  # without the Host row
-        self.assertLess(peak, 2e6)
+    # Process 1: Host thread 1 and streams 2 and 3; process 2: the same.
+    COMMS = (
+        '#Paraver (01/01/26 at 00:00):1000_ns:1(4):1:2(3:1,3:1)\n'
+        '1:1:1:1:1:0:1000:1\n'
+        '3:1:1:1:1:10:10:1:1:1:2:20:20:0:7\n'          # kernel launch
+        '3:1:1:1:1:30:30:1:1:1:2:40:40:2000:7\n'       # H2D, small
+        '3:1:1:1:1:31:31:1:1:1:3:41:41:2048:7\n'       # H2D, large
+        '3:1:1:1:2:50:50:1:1:1:1:60:60:4096:7\n'       # D2H
+        '3:1:1:1:1:70:70:2:1:2:1:80:80:9999:7\n'       # MPI message
+        '2:2:1:2:1:85:63000000:3:1:1\n'
+        '3:2:1:2:1:90:90:2:1:2:2:95:95:100:7')         # H2D, end of the file
 
-    def test_transfers(self):
-        # Columns are states (added); the Host rows (MPI messages) are left
-        # out.
-        labels = ['THREAD 1.1.1', 'GPU-D1.S1', 'THREAD 1.2.1', 'GPU-D2.S1']
-        values = {'transfer_h2d_count': [[9, 9], [3, 1], [9, 9], [2, 0]],
-                  'transfer_h2d_bytes': [[9, 9], [4000, 0], [9, 9],
-                                         [1000, 0]],
-                  'transfer_d2h_count': [[9, 9], [1, 0], [9, 9], [1, 0]],
-                  'transfer_d2h_bytes': [[9, 9], [2e6, 0], [9, 9],
-                                         [0, 0]]}
-        stats = {name: self.write(name, table(list(zip(labels, rows)),
-                                              ['Running', 'Memory']))
-                 for name, rows in values.items()}
-        raw = extraegpu.transfers(stats)
-        self.assertEqual(raw['transfer_h2d_count'], 6.0)
-        self.assertEqual(raw['transfer_h2d_bytes'], 5000.0)
-        self.assertEqual(raw['transfer_d2h_count'], 2.0)
-        # Without the tables of the large transfers: no small share.
-        self.assertNotIn('transfer_h2d_large_count', raw)
-        self.assertEqual(extraegpu.transfers({}), {})
+    def test_scan_transfers(self):
+        path = self.write('trace.prv', self.COMMS)
+        streams = {'THREAD 1.1.2': 'D1', 'THREAD 1.1.3': 'D1',
+                   'THREAD 1.2.2': 'D2', 'THREAD 1.2.3': 'D2'}
+        raw = extraegpu.scan_transfers(path, streams)
+        self.assertEqual(raw, {
+            'transfer_h2d_count': 3.0, 'transfer_h2d_bytes': 4148.0,
+            'transfer_h2d_large_count': 1.0,
+            'transfer_d2h_count': 1.0, 'transfer_d2h_bytes': 4096.0,
+            'transfer_d2h_large_count': 1.0})
+        # Without the names of the GPUs: all but the first thread.
+        self.assertEqual(extraegpu.scan_transfers(path, {}), raw)
+        # Only the streams of the list: not the helper threads of the Host.
+        raw = extraegpu.scan_transfers(path, {'THREAD 1.2.2': 'D2'})
+        self.assertEqual(raw['transfer_h2d_bytes'], 100.0)
+        self.assertEqual(raw['transfer_d2h_count'], 0.0)
+
+    def test_record_blocks_do_not_cut_records(self):
+        path = self.write('blocks.prv', self.COMMS)
+        zipped = path + '.gz'
+        with gzip.open(zipped, 'wt') as out:
+            out.write(self.COMMS)
+        lines = self.COMMS.encode().split(b'\n')
+        for name in (path, zipped):
+            for size in (1, 7, 50, 10 ** 6):
+                found = []
+                for block in prvscan.record_blocks(name, size):
+                    self.assertEqual((block[:1], block[-1:]),
+                                     (b'\n', b'\n'))
+                    found += block[1:-1].split(b'\n')
+                self.assertEqual(found, lines)
+
+    def test_transfer_indicators(self):
         # 2 of the 6 H2D transfers are 2 KB or more; all D2H are.
-        stats['transfer_h2d_large_count'] = self.write('h2dl', table(
-            list(zip(labels, [[9, 9], [1, 0], [9, 9], [1, 0]])),
-            ['Running', 'Memory']))
-        stats['transfer_d2h_large_count'] = self.write('d2hl', table(
-            list(zip(labels, [[9, 9], [1, 0], [9, 9], [1, 0]])),
-            ['Running', 'Memory']))
-        raw = extraegpu.transfers(stats)
-        self.assertEqual(raw['transfer_h2d_large_count'], 2.0)
+        raw = {'transfer_h2d_count': 6.0, 'transfer_h2d_bytes': 5000.0,
+               'transfer_d2h_count': 2.0, 'transfer_d2h_bytes': 2e6,
+               'transfer_h2d_large_count': 2.0,
+               'transfer_d2h_large_count': 2.0}
         raw = {key: {'t': value} for key, value in raw.items()}
         raw.update({'count_devices': {'t': 1.0}, 'runtime': {'t': 100.0},
                     'useful_device': {'t': 20.0},

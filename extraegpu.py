@@ -12,8 +12,6 @@ Paraver cfgs in cfgs/extrae-gpu, run in the paramedir call of each trace:
 - kernel_duration_min/max: shortest and longest execution of each kernel;
 - kernel_duration_bin_*: time of the kernel executions in each duration range
   (KERNEL_DURATION_BINS), from the template kernel_duration_bin.cfg;
-- transfer_h2d/d2h_count/bytes: Host-to-Device and Device-to-Host transfers
-  (communications with a size between the Host and the GPU streams);
 - stream_concurrency: time of each process with 1, 2, ... of its streams
   running kernels at once;
 - mpi_gpu_state: time of each process with the Host in MPI or not and a
@@ -23,6 +21,11 @@ The event codes change with the Extrae version (the kernel event is 63000006
 in some versions and 63000009 in others; HIP uses 63500000...), so each cfg
 is rewritten with the codes found by their label in the .pcf of the trace.
 A cfg whose event is not in the .pcf is not run.
+
+The transfers between the Host and the GPUs (communications with a size
+between the Host and the GPU streams) are read from the .prv
+(scan_transfers): a Paraver table of communications has one column per
+partner, so its size grows with the square of the number of threads.
 
 With them, rawdata.py writes for the trace:
 
@@ -51,6 +54,7 @@ from gpuassessment import (classify_cuda_call, device_comm_by_name,
 from nsys2prvmetrics import (_pcf_values, _trace_units_per_us,
                              kernel_profile, parse_nsys2prv_timeline,
                              scan_kernel_rows, short_kernel_name)
+from prvscan import record_blocks
 
 CFG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        'cfgs', 'extrae-gpu')
@@ -85,20 +89,17 @@ CFGS = OrderedDict([
     ('kernel_duration_min', ('kernel',)),
     ('kernel_duration_max', ('kernel',)),
     ('mpi_gpu_state', ('kernel',)),
-    ('transfer_h2d_count', ()),
-    ('transfer_h2d_bytes', ()),
-    ('transfer_d2h_count', ()),
-    ('transfer_d2h_bytes', ()),
-    ('transfer_h2d_large_count', ()),
-    ('transfer_d2h_large_count', ()),
     ('stream_concurrency', ('kernel',)),
 ])
-TRANSFER_CFGS = ('transfer_h2d_count', 'transfer_h2d_bytes',
-                 'transfer_d2h_count', 'transfer_d2h_bytes')
-# Transfers of SMALL_TRANSFER_BYTES or more (the rest are small transfers);
-# the size is the filter of the cfgs (size > 2047).
+# Transfers smaller than this are small transfers.
 SMALL_TRANSFER_BYTES = 2048
-LARGE_TRANSFER_CFGS = ('transfer_h2d_large_count', 'transfer_d2h_large_count')
+
+# Communication with a size: 3:cpu:appl:task:thread:logical send:physical
+# send:cpu:appl:task:thread:logical receive:physical receive:size:tag. The
+# kernel launches are communications of size 0.
+_COMM_RE = re.compile(
+    rb'\n3:\d+:(\d+:\d+:\d+):\d+:\d+'
+    rb':\d+:(\d+:\d+:\d+):\d+:\d+:([1-9]\d*):')
 
 # Ranges of the kernel duration distribution: (key, lowest ns, highest ns),
 # the highest excluded. The first starts at 1 ns: the control window is 0
@@ -340,51 +341,37 @@ def kernel_duration_bins(stats):
     return raw
 
 
-def _sum_stream_rows(path):
-    """Sum of all the cells of the GPU stream rows of a 2D table; None
-    without the table.
-
-    The table is read line by line and never kept in memory: the transfer
-    tables have one column per partner, so their size grows with the square
-    of the number of streams (7,792 x 7,792 cells, 304 MB of text, in a
-    trace of 32 GPUs)."""
-    if not path or not os.path.exists(path):
-        return None
-    total = 0.0
-    with open(path, errors='replace') as stats_file:
-        header = stats_file.readline().rstrip('\n').split('\t')
-        if len(header) < 2:
-            return None
-        for raw_line in stats_file:
-            label, _tab, cells = raw_line.rstrip('\n').partition('\t')
-            label = label.strip()
-            if not label:
-                break
-            if is_host_row(label):
-                continue
-            # Almost all the cells are empty or zero: they are skipped
-            # before the conversion.
-            total += sum(_number(text) or 0.0 for text in cells.split('\t')
-                         if text and text != '0.00')
-    return total
-
-
-def transfers(stats):
+def scan_transfers(prv_file, streams):
     """Host-to-Device and Device-to-Host transfers, added over the GPU
-    streams: raw data {'transfer_h2d_count', 'transfer_h2d_bytes',
-    'transfer_d2h_count', 'transfer_d2h_bytes'}; {} without the tables.
-    The Host rows are left out (they also have the MPI messages). With
-    their tables it also gives {'transfer_h2d_large_count',
-    'transfer_d2h_large_count'}: the transfers of SMALL_TRANSFER_BYTES or
-    more."""
+    streams, read from the .prv: raw data {'transfer_<h2d|d2h>_count',
+    '_bytes', '_large_count' (SMALL_TRANSFER_BYTES or more)}.
+
+    A communication with a size received by a GPU stream is a Host-to-Device
+    transfer, and one sent by a GPU stream is a Device-to-Host transfer. The
+    MPI messages are between Host threads. streams: the GPU stream threads
+    ('THREAD a.t.th'); without them (a .row without the names of the GPUs),
+    every thread except the first one of each process."""
+    wanted = {stream.split(' ', 1)[1].replace('.', ':').encode()
+              for stream in streams}
+
+    def is_stream(thread):
+        if wanted:
+            return thread in wanted
+        return not thread.endswith(b':1')
+
+    h2d, d2h = [0, 0, 0], [0, 0, 0]
+    for block in record_blocks(prv_file):
+        for sender, receiver, size in _COMM_RE.findall(block):
+            size = int(size)
+            for thread, entry in ((receiver, h2d), (sender, d2h)):
+                if is_stream(thread):
+                    entry[0] += 1
+                    entry[1] += size
+                    entry[2] += size >= SMALL_TRANSFER_BYTES
     raw = {}
-    for name in TRANSFER_CFGS + LARGE_TRANSFER_CFGS:
-        total = _sum_stream_rows(stats.get(name))
-        if total is None:
-            if name in TRANSFER_CFGS:
-                return {}
-            continue
-        raw[name] = total
+    for direction, values in (('h2d', h2d), ('d2h', d2h)):
+        for name, value in zip(('count', 'bytes', 'large_count'), values):
+            raw['transfer_{}_{}'.format(direction, name)] = float(value)
     return raw
 
 

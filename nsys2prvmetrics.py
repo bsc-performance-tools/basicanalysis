@@ -1210,7 +1210,7 @@ def scan_transfers(prv_file, memcpy_code, size_code, memory_kinds, threads,
                    region=None):
     """Memory copies of the GPU streams by direction, read from the .prv:
     raw data {'transfer_<h2d|d2h|d2d>_count', '_bytes', '_large_count'
-    (SMALL_TRANSFER_BYTES or more)}, as extraegpu.transfers.
+    (SMALL_TRANSFER_BYTES or more)}, as extraegpu.scan_transfers.
 
     The record of the start of a copy has its direction (memcpy_code) and
     its size in bytes (size_code). The bytes are left out for a direction
