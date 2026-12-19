@@ -9,7 +9,6 @@ import sys
 import math
 import re
 import fnmatch
-import mmap
 import gzip
 import multiprocessing
 import threading
@@ -30,6 +29,9 @@ PCF_MPI = b'   500000'
 PCF_PTHREADS = b'   610000'
 PCF_OMP = b'   60000'
 PCF_OMP_EXCLUDE = b'   60000019'
+# OpenMP set/get num threads: Extrae can declare them without any other OpenMP
+# event; they do not make it an OpenMP trace.
+OMP_NUM_THREADS_CODES = (60000030, 60000031)
 PCF_CUDA_1 = b'   630000'
 PCF_CUDA_2 = b'   631000'
 PCF_CUDA_3 = b'   632000'
@@ -1050,21 +1052,18 @@ def _detect_mode_from_pcf(file_pcf, base_mode):
     'Detailed+MPI+CUDA'
     'Burst+MPI+OpenMP'
     """
-    if base_mode == NSYS2PRV_TOOL:
-        # The spaces before the event code change between nsys2prv versions
-        # ("0 63000000", "0   63000000"): the codes, written as in Extrae.
-        from nsys2prvevents import parse_pcf_event_types
-        types = b''.join(b'\n0    %d ' % code
-                         for code, _label in parse_pcf_event_types(file_pcf))
-        return _runtimes_of_event_types(types, base_mode)
-
-    with open(file_pcf, 'rb', 0) as file_obj, \
-            mmap.mmap(file_obj.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-        return _runtimes_of_event_types(mm, base_mode)
+    # The spaces between the first column and the code change: four in Extrae,
+    # one or three in nsys2prv versions and in the .pcf rewritten by tools
+    # that cut or filter traces. So take the codes, written as in Extrae.
+    from nsys2prvevents import parse_pcf_event_types
+    types = b''.join(b'\n0    %d ' % code
+                     for code, _label in parse_pcf_event_types(file_pcf)
+                     if code not in OMP_NUM_THREADS_CODES)
+    return _runtimes_of_event_types(types, base_mode)
 
 
 def _runtimes_of_event_types(mm, base_mode):
-    """Trace mode from the event types of a .pcf (bytes or mmap)."""
+    """Trace mode from the event types of a .pcf (bytes)."""
     mode_trace = base_mode
 
     if base_mode != NSYS2PRV_TOOL and mm.find(PCF_SAMPLING) != -1:

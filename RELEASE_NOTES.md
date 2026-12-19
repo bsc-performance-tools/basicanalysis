@@ -650,6 +650,11 @@
 
 ### Fixes
 
+- Extrae traces whose `.pcf` was rewritten by another tool, with one space
+  before the event codes, are now detected with their programming model. GPU
+  traces with such a `.pcf` were analyzed as "Detailed mode", each GPU stream
+  counted as a process, with wrong efficiencies and no warning. Before this
+  fix, `--trace_mode_detection prv` was needed.
 - Standard output: the time of "Finished successfully" of an Extrae GPU trace
   counted the aggregation of the GPU time twice.
 - Printed report: a plot with a long legend no longer covers the title and the
