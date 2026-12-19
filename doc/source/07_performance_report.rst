@@ -532,8 +532,24 @@ its launches compared with the mean, and its mean kernel duration compared
 with all the GPUs. More launches point to the distribution of the work; longer
 kernels, to the size of the problem in that GPU or to a slower GPU. **Kernel
 profile (busiest GPU minus the mean)** gives the difference kernel by kernel
-(``gpu_imbalance_kernels.csv``), and **Values of each GPU** the complete table
-(``gpu_distribution.csv``).
+(``gpu_imbalance_kernels.csv``), and **Values of each GPU** the table of the
+GPUs (``gpu_distribution.csv``).
+
+With more than 64 GPUs, one bar per GPU cannot be read. The plots of the GPUs
+in this section and in Device Communication Efficiency are then curves, with
+the GPUs sorted from the highest to the lowest value; hover the curve to see
+the name and the values of a GPU. The shape says what kind of imbalance it is:
+
+* **a peak on the left and then a flat curve**: a few GPUs have more time than
+  the rest. Look at these GPUs and their nodes;
+* **a slope along the curve**: the work is spread unevenly over the GPUs. Look
+  at the distribution of the work.
+
+The launches are in the same order as the computation time: launches that fall
+with the curve point to the distribution of the work, and flat launches to
+longer kernels. **Values of each GPU** and **Idle time of each GPU** then have
+the 10 GPUs at each end and the median one; all the GPUs are in
+``gpu_distribution.csv``.
 
 
 Device Communication Efficiency
@@ -600,7 +616,8 @@ least idle GPU; the table gives the mean, the least and the most idle GPU.
   although no work runs on its GPU.
 
 The plot says what happens at the same time, not what causes the idle time.
-**Idle time of each GPU** has the same split for every GPU. Two more blocks
+**Idle time of each GPU** has the same split for each GPU (with more than 64
+GPUs, the 10 least idle, the median and the 10 most idle). Two more blocks
 complete the section: **Streams of each process**, with the streams that run
 kernels and how often two or more run at once, and **Kernels running during
 Host MPI** (Extrae traces with MPI).

@@ -4936,6 +4936,98 @@ GPU_BAR_COLOUR = "#7fb3e0"
 GPU_BAR_BUSIEST = "#0b3d78"
 
 
+# With more GPUs than this, one bar or one row per GPU cannot be read: the
+# plots show the GPUs sorted by their value, as a curve, and the tables the
+# GPUs at both ends and the median one (all of them are in the CSV file).
+MANY_GPUS = 64
+# GPUs at each end in those tables.
+MANY_GPUS_ROWS = 10
+
+
+def _many_gpus(gpus):
+    """Whether an execution has too many GPUs to show them one by one."""
+    return len(gpus) > MANY_GPUS
+
+
+def _gpu_order(values):
+    """Positions of the GPUs from the highest to the lowest value; GPUs with
+    the same value keep their order."""
+    return sorted(range(len(values)), key=lambda index: -values[index])
+
+
+def _gpu_row_groups(values, first, last):
+    """Rows of a table of GPUs: [(title or "", positions)]. Few GPUs: all of
+    them, in their order and without title. Many: the MANY_GPUS_ROWS with the
+    highest values (title first), the median and the lowest (title last)."""
+    if not _many_gpus(values):
+        return [("", list(range(len(values))))]
+    order = _gpu_order(values)
+    return [(first.format(MANY_GPUS_ROWS), order[:MANY_GPUS_ROWS]),
+            ("Median GPU", [order[(len(order) - 1) // 2]]),
+            (last.format(MANY_GPUS_ROWS), order[-MANY_GPUS_ROWS:])]
+
+
+def _gpu_group_row(title, columns):
+    """Row with the title of a group of GPUs; "" without title."""
+    if not title:
+        return ""
+    return ("<tr class='cm-gpu-group'><td colspan='{}' style='text-align:left;"
+            "font-weight:600;background:#eef2f7'>{}</td></tr>".format(
+                columns, title))
+
+
+def _sorted_gpus_axis(count, title):
+    """Axis of the GPUs sorted by value (no names: they are in the tooltip),
+    as the settings of a Plotly axis. The first GPU is not on the border."""
+    return {"type": "linear", "title.text": title, "tickangle": 0,
+            "tickfont.size": 12, "autorange": False,
+            "range": [1 - 0.015 * count, count * 1.005]}
+
+
+def _gpu_axis_settings(rows, shown, title, axes):
+    """Settings of the axis of the GPUs for each view, for the buttons and
+    the layout: {"xaxis2.type": ...}. Empty without executions with many
+    GPUs, when all the views have the same axis. axes: names of the axes,
+    the one with the labels last."""
+    if not any(_many_gpus(rows[trace]) for trace, _label in shown):
+        return [{} for _view in shown]
+    few = max([len(rows[trace]) for trace, _label in shown
+               if not _many_gpus(rows[trace])] or [0])
+    settings = []
+    for trace, _label in shown:
+        if _many_gpus(rows[trace]):
+            axis = _sorted_gpus_axis(len(rows[trace]), title)
+        else:
+            axis = {"type": "category", "title.text": "",
+                    "tickangle": -90 if few > 16 else -45,
+                    "tickfont.size": 10 if few > 16 else 12,
+                    "autorange": True}
+        view = {}
+        for position, name in enumerate(axes):
+            for key, value in axis.items():
+                if position < len(axes) - 1 and key not in (
+                        "type", "autorange", "range"):
+                    continue
+                view[name + "." + key] = value
+        settings.append(view)
+    return settings
+
+
+def _apply_axis_settings(fig, settings):
+    """Apply {"xaxis2.title.text": value} to the layout of fig."""
+    fig.update_layout({key.replace(".", "_"): value
+                       for key, value in settings.items()})
+
+
+def _busiest_marker(count, position, size=10, others=0):
+    """Marker of a curve of sorted GPUs: one GPU dark and larger."""
+    return dict(color=[GPU_BAR_BUSIEST if index == position
+                       else GPU_BAR_COLOUR for index in range(count)],
+                size=[size if index == position else others
+                      for index in range(count)], opacity=1,
+                line=dict(width=0))
+
+
 def _gpu_name_axis(rows, shown):
     """Axis of the GPU names of the plots with one bar per GPU. The names are
     always shown (before, they were hidden in every view when one execution
@@ -4979,23 +5071,58 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
         colours = [GPU_BAR_BUSIEST if index == busiest else GPU_BAR_COLOUR
                    for index in range(len(gpus))]
         visible = view == len(shown) - 1
-        fig.add_trace(go.Bar(
-            x=names, y=active, marker=dict(color=colours), visible=visible,
-            name="Kernel-active time", showlegend=False,
-            customdata=[[gpu["active_pct_max"] or 0.0, gpu["processes"]]
-                        for gpu in gpus],
-            hovertemplate=("<b>%{x}</b><br>%{y:.3f} s kernel-active"
-                           "<br>%{customdata[0]:.1f}% of the busiest GPU"
-                           "<br>%{customdata[1]} process(es)<extra></extra>"),
-        ), row=1, col=1)
-        fig.add_trace(go.Bar(
-            x=names, y=launches, marker=dict(color=colours),
-            visible=visible, name="Kernel launches", showlegend=False,
-            customdata=[[gpu["mean_us"] or 0.0] for gpu in gpus],
-            hovertemplate=("<b>%{x}</b><br>%{y:,.0f} launches"
-                           "<br>mean kernel %{customdata[0]:,.1f} \u00b5s"
-                           "<extra></extra>"),
-        ), row=2, col=1)
+        many = _many_gpus(gpus)
+        if many:
+            # A curve from the busiest GPU to the one with the least work; the
+            # launches in the same order.
+            order = _gpu_order(active)
+            position = list(range(1, len(order) + 1))
+            fig.add_trace(go.Scatter(
+                x=position, y=[active[index] for index in order],
+                mode="lines+markers", fill="tozeroy", visible=visible,
+                fillcolor="rgba(127,179,224,0.35)",
+                line=dict(color=GPU_BAR_COLOUR, width=2),
+                marker=_busiest_marker(len(order), 0),
+                name="Kernel-active time", showlegend=False,
+                customdata=[[names[index],
+                             gpus[index]["active_pct_max"] or 0.0,
+                             gpus[index]["processes"]] for index in order],
+                hovertemplate=("<b>%{customdata[0]}</b> (GPU %{x} of "
+                               + str(len(order)) + ")"
+                               "<br>%{y:.3f} s kernel-active"
+                               "<br>%{customdata[1]:.1f}% of the busiest GPU"
+                               "<br>%{customdata[2]} process(es)"
+                               "<extra></extra>"),
+            ), row=1, col=1)
+            fig.add_trace(go.Scatter(
+                x=position, y=[launches[index] for index in order],
+                mode="markers", visible=visible, name="Kernel launches",
+                marker=_busiest_marker(len(order), 0, others=4),
+                showlegend=False,
+                customdata=[[names[index], gpus[index]["mean_us"] or 0.0]
+                            for index in order],
+                hovertemplate=("<b>%{customdata[0]}</b><br>%{y:,.0f} launches"
+                               "<br>mean kernel %{customdata[1]:,.1f} \u00b5s"
+                               "<extra></extra>"),
+            ), row=2, col=1)
+        else:
+            fig.add_trace(go.Bar(
+                x=names, y=active, marker=dict(color=colours), visible=visible,
+                name="Kernel-active time", showlegend=False,
+                customdata=[[gpu["active_pct_max"] or 0.0, gpu["processes"]]
+                            for gpu in gpus],
+                hovertemplate=("<b>%{x}</b><br>%{y:.3f} s kernel-active"
+                               "<br>%{customdata[0]:.1f}% of the busiest GPU"
+                               "<br>%{customdata[1]} process(es)<extra></extra>"),
+            ), row=1, col=1)
+            fig.add_trace(go.Bar(
+                x=names, y=launches, marker=dict(color=colours),
+                visible=visible, name="Kernel launches", showlegend=False,
+                customdata=[[gpu["mean_us"] or 0.0] for gpu in gpus],
+                hovertemplate=("<b>%{x}</b><br>%{y:,.0f} launches"
+                               "<br>mean kernel %{customdata[0]:,.1f} \u00b5s"
+                               "<extra></extra>"),
+            ), row=2, col=1)
         mean_active = sum(active) / len(active)
         mean_launches = sum(launches) / len(launches)
         shapes_per_view.append([
@@ -5007,6 +5134,11 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
                  line=dict(color="#1a1a1a", width=1.5, dash="dash")),
         ])
         annotations_per_view.append(titles + [
+            dict(x=1, xref="x", y=active[busiest], yref="y", xshift=10,
+                 text="max. {0:.4g} s: {1}".format(
+                     active[busiest], html.escape(names[busiest])),
+                 showarrow=False, xanchor="left", yanchor="middle",
+                 font=dict(size=12)) if many else
             dict(x=names[busiest], xref="x", y=active[busiest], yref="y",
                  text="max. {0:.4g} s".format(active[busiest]),
                  showarrow=False, yanchor="bottom", font=dict(size=12)),
@@ -5014,6 +5146,9 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
                  text="mean {0:.4g} s".format(mean_active), showarrow=False,
                  # Outside the bars, at the end of the dashed line.
                  xanchor="left", yanchor="middle", font=dict(size=12))])
+    axis_settings = _gpu_axis_settings(
+        rows, shown, "GPUs, from the most to the least useful computation "
+        "time", ["xaxis", "xaxis2"])
     total = traces_per_view * len(shown)
     for view, (trace, label) in enumerate(shown):
         visible = [False] * total
@@ -5022,8 +5157,8 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
         buttons.append(dict(
             label=label, method="update",
             args=[{"visible": visible},
-                  {"shapes": shapes_per_view[view],
-                   "annotations": annotations_per_view[view]}]))
+                  dict(axis_settings[view], shapes=shapes_per_view[view],
+                       annotations=annotations_per_view[view])]))
     fig.update_layout(
         height=560, autosize=True, bargap=0.25,
         margin=dict(l=20, r=110, t=80 if len(shown) > 1 else 40, b=20),
@@ -5035,10 +5170,21 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
                           showactive=True)] if len(shown) > 1 else [],
     )
     fig.update_xaxes(**_gpu_name_axis(rows, shown), row=2, col=1)
+    _apply_axis_settings(fig, axis_settings[-1])
     fig.update_yaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
                      rangemode="tozero")
-    return ("<p class='trace-header-note'>Dashed line: mean of the GPUs. Dark bar: "
-            "the busiest GPU.</p>"
+    many = [_many_gpus(rows[trace]) for trace, _label in shown]
+    note = "Dashed line: mean of the GPUs. "
+    if not all(many):
+        note += "Dark bar: the busiest GPU. "
+    if any(many):
+        note += ("{} sorted, in both plots, from the most to the least useful "
+                 "computation time, and the busiest GPU is the dark point on "
+                 "the left. A few GPUs above the rest make a peak there; work "
+                 "spread unevenly makes a slope.".format(
+                     "The GPUs are" if all(many) else
+                     "With more than {} GPUs, they are".format(MANY_GPUS)))
+    return ("<p class='trace-header-note'>" + note.strip() + "</p>"
             "<div class='cm-gpu-plot' role='img' aria-label='Kernel-active "
             "time and launches of each GPU (values in the tables below)'>"
             + _io_plot_html(fig) + "</div>")
@@ -5313,12 +5459,15 @@ def _build_gpu_idle_table_html(rows, trace_list, trace_labels):
                   if any((gpu["idle_split"] or {}).get(group, 0.0) >= 0.005
                          for gpu in gpus)]
         least = min(range(len(gpus)), key=lambda i: gpus[i]["idle_pct"])
-        shown = list(range(min(len(gpus), GPU_DISTRIBUTION_MAX_ROWS)))
-        if least not in shown:
-            shown[-1] = least
+        row_groups = _gpu_row_groups(
+            [-gpu["idle_pct"] for gpu in gpus],
+            "The {} least idle GPUs", "The {} most idle GPUs")
+        shown = [index for _title, rows_ in row_groups for index in rows_]
+        titles = {rows_[0]: title for title, rows_ in row_groups}
         body = []
         for index in shown:
             gpu = gpus[index]
+            body.append(_gpu_group_row(titles.get(index), 2 + len(groups)))
             split = gpu["idle_split"] or {}
             segments = "".join(
                 "<div style='background:{0};height:10px;width:{1:.2f}%'>"
@@ -5344,9 +5493,9 @@ def _build_gpu_idle_table_html(rows, trace_list, trace_labels):
                         for group, _name in groups)))
         more = len(gpus) - len(shown)
         if more > 0:
-            body.append("<tr><td colspan='{}' style='text-align:left'>{} more "
-                        "GPUs in <code>gpu_distribution.csv</code></td></tr>"
-                        .format(2 + len(groups), more))
+            body.append("<tr><td colspan='{}' style='text-align:left'>All "
+                        "the GPUs are in <code>gpu_distribution.csv</code>"
+                        "</td></tr>".format(2 + len(groups)))
         blocks.append(
             "<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
             "4px 0'>{label}: {count} GPUs</p>"
@@ -5397,33 +5546,67 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
         top_compute = max(range(len(gpus)), key=lambda index: compute[index])
         top_both = max(range(len(gpus)), key=lambda index: both[index])
         visible = view == len(shown) - 1
-        fig.add_trace(go.Bar(
-            x=names, y=compute, name="Useful computation", visible=visible,
-            marker=dict(color=[GPU_BAR_BUSIEST if index == top_compute
-                               else GPU_BAR_COLOUR
-                               for index in range(len(gpus))]),
-            hovertemplate=("<b>%{x}</b><br>%{y:.4f} s of computation"
-                           "<extra></extra>")))
-        fig.add_trace(go.Bar(
-            x=names, y=[gpu["comm_s"] for gpu in gpus],
-            name="Communication outside compute kernels", visible=visible,
-            marker=dict(color=GPU_TIME_COMM_COLOUR,
-                        line=dict(color=["#1a1a1a" if index == top_both
-                                         else "#ffffff"
-                                         for index in range(len(gpus))],
-                                  width=[2 if index == top_both else 0
-                                         for index in range(len(gpus))])),
-            customdata=both,
-            hovertemplate=("<b>%{x}</b><br>%{y:.4f} s of communication"
-                           "<br>%{customdata:.4f} s with the computation"
-                           "<extra></extra>")))
-        annotations_per_view.append([dict(
-            x=names[top_both], y=both[top_both],
-            text="max. {0:.4g} s".format(both[top_both]),
-            showarrow=False, yanchor="bottom", font=dict(size=12)), dict(
-            x=names[top_compute], y=compute[top_compute],
-            text="max.", showarrow=False, yanchor="top",
-            font=dict(size=12, color="#ffffff"))])
+        many = _many_gpus(gpus)
+        if many:
+            order = _gpu_order(both)
+            position = list(range(1, len(order) + 1))
+            at_compute = order.index(top_compute)
+            for name, values, colour, fill, text in (
+                    ("Useful computation", compute, GPU_BAR_COLOUR,
+                     "rgba(127,179,224,0.6)", "of computation"),
+                    ("Communication outside compute kernels",
+                     [gpu["comm_s"] for gpu in gpus], GPU_TIME_COMM_COLOUR,
+                     "rgba(244,114,48,0.6)", "of communication")):
+                fig.add_trace(go.Scatter(
+                    x=position, y=[values[index] for index in order],
+                    name=name, visible=visible, mode="lines",
+                    stackgroup="gpus{}".format(view), fillcolor=fill,
+                    line=dict(color=colour, width=1),
+                    customdata=[[names[index], both[index]]
+                                for index in order],
+                    hovertemplate=("<b>%{customdata[0]}</b> (GPU %{x} of "
+                                   + str(len(order)) + ")<br>%{y:.4f} s "
+                                   + text + "<br>%{customdata[1]:.4f} s with "
+                                   "the computation and communication"
+                                   "<extra></extra>")))
+            annotations_per_view.append([dict(
+                x=1, y=both[top_both], xanchor="left", yanchor="bottom",
+                text="max. {0:.4g} s: {1}".format(
+                    both[top_both], html.escape(names[top_both])),
+                showarrow=False, font=dict(size=12))])
+            if top_compute != top_both:
+                annotations_per_view[-1].append(dict(
+                    x=at_compute + 1, y=compute[top_compute],
+                    text="max. computation", showarrow=True, arrowhead=2,
+                    ax=60, ay=45, xanchor="left", font=dict(size=12)))
+        else:
+            fig.add_trace(go.Bar(
+                x=names, y=compute, name="Useful computation", visible=visible,
+                marker=dict(color=[GPU_BAR_BUSIEST if index == top_compute
+                                   else GPU_BAR_COLOUR
+                                   for index in range(len(gpus))]),
+                hovertemplate=("<b>%{x}</b><br>%{y:.4f} s of computation"
+                               "<extra></extra>")))
+            fig.add_trace(go.Bar(
+                x=names, y=[gpu["comm_s"] for gpu in gpus],
+                name="Communication outside compute kernels", visible=visible,
+                marker=dict(color=GPU_TIME_COMM_COLOUR,
+                            line=dict(color=["#1a1a1a" if index == top_both
+                                             else "#ffffff"
+                                             for index in range(len(gpus))],
+                                      width=[2 if index == top_both else 0
+                                             for index in range(len(gpus))])),
+                customdata=both,
+                hovertemplate=("<b>%{x}</b><br>%{y:.4f} s of communication"
+                               "<br>%{customdata:.4f} s with the computation"
+                               "<extra></extra>")))
+            annotations_per_view.append([dict(
+                x=names[top_both], y=both[top_both],
+                text="max. {0:.4g} s".format(both[top_both]),
+                showarrow=False, yanchor="bottom", font=dict(size=12)), dict(
+                x=names[top_compute], y=compute[top_compute],
+                text="max.", showarrow=False, yanchor="top",
+                font=dict(size=12, color="#ffffff"))])
         body.append(
             "<tr><td style='text-align:left'>{label}</td>"
             "<td>{c:.4f}\u00a0s</td><td><code>{cg}</code></td>"
@@ -5435,12 +5618,16 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
                 e="{0:.2f}%".format(100.0 * compute[top_compute]
                                     / both[top_both])
                 if both[top_both] > 0 else "\u2013"))
+    axis_settings = _gpu_axis_settings(
+        rows, shown, "GPUs, from the most to the least computation + "
+        "communication", ["xaxis"])
     for view, (trace, label) in enumerate(shown):
         visible = [index // 2 == view for index in range(2 * len(shown))]
         buttons.append(dict(
             label=label, method="update",
             args=[{"visible": visible},
-                  {"annotations": annotations_per_view[view]}]))
+                  dict(axis_settings[view],
+                       annotations=annotations_per_view[view])]))
     fig.update_layout(
         height=380, autosize=True, barmode="stack", bargap=0.25,
         margin=dict(l=20, r=20, t=90 if len(shown) > 1 else 50, b=20),
@@ -5454,6 +5641,7 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
                           showactive=True)] if len(shown) > 1 else [],
     )
     fig.update_xaxes(**_gpu_name_axis(rows, shown))
+    _apply_axis_settings(fig, axis_settings[-1])
     fig.update_yaxes(title_text="s", showgrid=True, gridcolor="#e3e8ee",
                      zeroline=False, rangemode="tozero", automargin=True)
     table = (
@@ -5469,10 +5657,19 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
         "<tbody>" + "".join(body) + "</tbody></table></div></div>")
     if not any(len(rows[trace]) > 1 for trace, _label in shown):
         return table
-    return ("<p class='trace-header-note'><strong>Dark blue</strong>: the GPU "
+    note = ("<strong>Dark blue</strong>: the GPU "
             "with the maximum computation. <strong>Black border</strong>: the "
             "GPU with the maximum computation + communication. The factor is "
-            "the first maximum divided by the second one.</p>"
+            "the first maximum divided by the second one.")
+    if all(_many_gpus(rows[trace]) for trace, _label in shown):
+        note = ("The GPUs are sorted from the most to the least computation + "
+                "communication. The factor is the maximum computation divided "
+                "by the maximum of both added.")
+    elif any(_many_gpus(rows[trace]) for trace, _label in shown):
+        note += (" With more than {} GPUs, they are sorted from the most to "
+                 "the least computation + communication, and both maxima are "
+                 "marked with text.".format(MANY_GPUS))
+    return ("<p class='trace-header-note'>" + note + "</p>"
             "<div class='cm-gpu-plot' role='img' aria-label='Computation and "
             "communication of each GPU (maxima in the table below)'>"
             + _io_plot_html(fig) + "</div>" + table)
@@ -5962,9 +6159,6 @@ def _build_kernel_scaling_html(rows, kernels, trace_list, trace_labels):
             body="".join(body))
 
 
-GPU_DISTRIBUTION_MAX_ROWS = 64
-
-
 def _build_gpu_distribution_html(rows, trace_list, trace_labels):
     """Work per GPU (Extrae GPU traces): for each execution, a table with
     one row per GPU (processes, kernel-active time with a bar in % of the
@@ -5979,7 +6173,15 @@ def _build_gpu_distribution_html(rows, trace_list, trace_labels):
     for trace, label in shown_traces:
         gpus = rows[trace]
         body = []
-        for gpu in gpus[:GPU_DISTRIBUTION_MAX_ROWS]:
+        row_groups = _gpu_row_groups(
+            [gpu["active_s"] for gpu in gpus],
+            "The {} GPUs with the most useful computation time",
+            "The {} GPUs with the least useful computation time")
+        titles = {rows_[0]: title for title, rows_ in row_groups}
+        for index in (index for _title, rows_ in row_groups
+                      for index in rows_):
+            gpu = gpus[index]
+            body.append(_gpu_group_row(titles.get(index), 6))
             pct = gpu["active_pct_max"]
             bar = ("<div style='background:#e5e7eb;border-radius:2px;"
                    "height:8px;width:120px;display:inline-block;"
@@ -6002,11 +6204,10 @@ def _build_gpu_distribution_html(rows, trace_list, trace_labels):
                     if gpu["launches"] is not None else "\u2013",
                     mean="{0:,.1f}\u00a0\u00b5s".format(gpu["mean_us"])
                     if gpu["mean_us"] is not None else "\u2013"))
-        more = len(gpus) - GPU_DISTRIBUTION_MAX_ROWS
-        if more > 0:
-            body.append("<tr><td colspan='6' style='text-align:left'>{} more "
-                        "GPUs in <code>gpu_distribution.csv</code></td></tr>"
-                        .format(more))
+        if _many_gpus(gpus):
+            body.append("<tr><td colspan='6' style='text-align:left'>All the "
+                        "GPUs are in <code>gpu_distribution.csv</code></td>"
+                        "</tr>")
         table = (
             "<div class='metric-table-card gpu-assessment-card' "
             "data-export-name='complementary-gpu-distribution'>"
