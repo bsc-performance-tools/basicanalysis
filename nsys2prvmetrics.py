@@ -48,6 +48,7 @@ from tracemetadata import (
     parse_trace_header,
     NSYS2PRV_METRICS_LABEL_RE,
 )
+from prvscan import event_records, thread_keys
 from utils import run_command, move_files
 import gpuidle
 import nsys2prvevents
@@ -599,19 +600,12 @@ def nsys2prv_mpi_region(prv_file):
     Returns (begin, end), with begin 0 when there is no MPI_Init and end
     None when there is no MPI_Finalize, or None when the trace has neither.
     """
-    marker = ':{}:'.format(MPI_OTHER_TYPE)
+    code = str(MPI_OTHER_TYPE).encode()
     events = defaultdict(list)
-    with open(prv_file) as trace_file:
-        trace_file.readline()
-        for line in trace_file:
-            if line[0] != '2' or marker not in line:
-                continue
-            parts = line.rstrip('\n').split(':')
-            values = parts[6:]
-            for i in range(0, len(values) - 1, 2):
-                if values[i] == str(MPI_OTHER_TYPE):
-                    events[(parts[3], parts[4])].append(
-                        (int(parts[5]), int(values[i + 1])))
+    for thread, time, values in event_records(prv_file, [MPI_OTHER_TYPE]):
+        for i in range(0, len(values) - 1, 2):
+            if values[i] == code:
+                events[thread].append((int(time), int(values[i + 1])))
     init_ends = []
     finalize_starts = []
     for thread_events in events.values():
@@ -1144,38 +1138,30 @@ def scan_kernel_rows(prv_file, kernel_code, threads):
     those kernels at the next start; here each start is paired with the
     next end of its thread in the order of the file (first started, first
     ended). threads: the GPU stream thread objects ('THREAD a.t.th')."""
-    import gzip
     from collections import deque
 
-    code = str(int(kernel_code))
-    marker = ':' + code + ':'
+    code = str(int(kernel_code)).encode()
     scale = _trace_units_per_us(prv_file)
-    wanted = set(threads)
+    wanted = thread_keys(threads)
     pending = defaultdict(deque)
     rows = []
-    opener = gzip.open if prv_file.endswith('.gz') else open
-    with opener(prv_file, 'rt') as prv:
-        for line in prv:
-            if marker not in line or not line.startswith('2:'):
+    for key, time, events in event_records(prv_file, [kernel_code]):
+        thread_obj = wanted.get(key)
+        if thread_obj is None:
+            continue
+        time_ns = float(time)
+        for index in range(0, len(events) - 1, 2):
+            if events[index] != code:
                 continue
-            fields = line.rstrip().split(':')
-            thread_obj = 'THREAD {}.{}.{}'.format(*fields[2:5])
-            if thread_obj not in wanted:
-                continue
-            time_ns = float(fields[5])
-            events = fields[6:]
-            for index in range(0, len(events) - 1, 2):
-                if events[index] != code:
-                    continue
-                value = float(events[index + 1])
-                queue = pending[thread_obj]
-                if value > 0:
-                    queue.append((time_ns, value))
-                elif queue:
-                    start_ns, start_value = queue.popleft()
-                    if time_ns > start_ns:
-                        rows.append((thread_obj, start_ns / scale,
-                                     time_ns / scale, start_value))
+            value = float(events[index + 1])
+            queue = pending[thread_obj]
+            if value > 0:
+                queue.append((time_ns, value))
+            elif queue:
+                start_ns, start_value = queue.popleft()
+                if time_ns > start_ns:
+                    rows.append((thread_obj, start_ns / scale,
+                                 time_ns / scale, start_value))
     return rows
 
 
@@ -1217,40 +1203,32 @@ def scan_transfers(prv_file, memcpy_code, size_code, memory_kinds, threads,
     with some copy without size, and all of it without the events.
     memory_kinds: {kind: value of the memcpy event}; region: (begin, end) in
     us, only the copies that start in it."""
-    import gzip
     from extraegpu import SMALL_TRANSFER_BYTES
 
     if memcpy_code is None:
         return {}
-    code, size_key = str(int(memcpy_code)), str(size_code)
-    marker = ':' + code + ':'
-    kinds = {str(int(memory_kinds[kind])): kind
+    code, size_key = str(int(memcpy_code)).encode(), str(size_code).encode()
+    kinds = {str(int(memory_kinds[kind])).encode(): kind
              for kind in TRANSFER_DIRECTIONS if kind in memory_kinds}
-    wanted = set(threads)
+    wanted = thread_keys(threads)
     counts = {kind: [0.0, 0.0, 0.0, 0.0] for kind in kinds.values()}
     scale = _trace_units_per_us(prv_file)
-    opener = gzip.open if prv_file.endswith('.gz') else open
-    with opener(prv_file, 'rt') as prv:
-        for line in prv:
-            if marker not in line or not line.startswith('2:'):
-                continue
-            fields = line.rstrip().split(':')
-            events = dict(zip(fields[6::2], fields[7::2]))
-            kind = kinds.get(events.get(code))
-            if kind is None or ('THREAD {}.{}.{}'.format(*fields[2:5])
-                                not in wanted):
-                continue
-            if region is not None and not (
-                    region[0] <= float(fields[5]) / scale < region[1]):
-                continue
-            entry = counts[kind]
-            entry[0] += 1.0
-            size = events.get(size_key)
-            if size is None:
-                entry[3] += 1.0
-                continue
-            entry[1] += float(size)
-            entry[2] += float(size) >= SMALL_TRANSFER_BYTES
+    for key, time, fields in event_records(prv_file, [memcpy_code]):
+        events = dict(zip(fields[::2], fields[1::2]))
+        kind = kinds.get(events.get(code))
+        if kind is None or key not in wanted:
+            continue
+        if region is not None and not (
+                region[0] <= float(time) / scale < region[1]):
+            continue
+        entry = counts[kind]
+        entry[0] += 1.0
+        size = events.get(size_key)
+        if size is None:
+            entry[3] += 1.0
+            continue
+        entry[1] += float(size)
+        entry[2] += float(size) >= SMALL_TRANSFER_BYTES
     raw = {}
     for kind, (count, volume, large, unsized) in counts.items():
         raw['transfer_{}_count'.format(kind)] = count
@@ -1308,35 +1286,21 @@ def scan_counter_samples(prv_file, codes, metric_threads):
     """Samples of the GPU counters of the Metrics GPU threads:
     {thread_obj: [(time_us, {key: value}), ...]} in time order.
     codes: {key: event code}."""
-    import gzip
-
-    by_code = {str(int(code)): key for key, code in codes.items()}
-    wanted = set(metric_threads)
+    by_code = {str(int(code)).encode(): key for key, code in codes.items()}
+    wanted = thread_keys(metric_threads)
     samples = defaultdict(list)
-    scale = NS_PER_US
-    try:
-        match = _HEADER_END_RE.match(_read_header_line(prv_file))
-        if match and match.group(2) == 'us':
-            scale = 1.0
-    except (OSError, ValueError):
-        pass
-    opener = gzip.open if prv_file.endswith('.gz') else open
-    with opener(prv_file, 'rt') as prv:
-        for line in prv:
-            if not line.startswith('2:'):
-                continue
-            fields = line.rstrip().split(':')
-            thread_obj = 'THREAD {}.{}.{}'.format(*fields[2:5])
-            if thread_obj not in wanted:
-                continue
-            values = {}
-            events = fields[6:]
-            for index in range(0, len(events) - 1, 2):
-                key = by_code.get(events[index])
-                if key is not None:
-                    values[key] = float(events[index + 1])
-            if values:
-                samples[thread_obj].append((float(fields[5]) / scale, values))
+    scale = _trace_units_per_us(prv_file)
+    for thread, time, events in event_records(prv_file, codes.values()):
+        thread_obj = wanted.get(thread)
+        if thread_obj is None:
+            continue
+        values = {}
+        for index in range(0, len(events) - 1, 2):
+            key = by_code.get(events[index])
+            if key is not None:
+                values[key] = float(events[index + 1])
+        if values:
+            samples[thread_obj].append((float(time) / scale, values))
     for rows in samples.values():
         rows.sort(key=lambda row: row[0])
     return samples

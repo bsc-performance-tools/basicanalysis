@@ -2403,6 +2403,20 @@ def parse_gpu_stream_stats(path, active_values=None, value_tol=1e-9, positive_on
         "THREAD x.y.z"
     """
     intervals = []
+    # The file has one row per burst, but few threads and values: each one is
+    # checked once.
+    threads = {}
+    accepted = {}
+
+    def is_accepted(text):
+        try:
+            value = float(text)
+        except ValueError:
+            return False
+        if positive_only:
+            return not value <= 0.0
+        return active_values is None or any(
+            abs(value - v) <= value_tol for v in active_values)
 
     with open(path) as f:
         for raw_line in f:
@@ -2420,24 +2434,23 @@ def parse_gpu_stream_stats(path, active_values=None, value_tol=1e-9, positive_on
             if len(parts) < 4:
                 continue
 
-            thread_obj = normalize_thread_object(parts[0].strip())
+            if parts[3] not in accepted:
+                accepted[parts[3]] = is_accepted(parts[3])
+            if not accepted[parts[3]]:
+                continue
 
             try:
                 start = float(parts[1])
                 duration = float(parts[2])
-                value = float(parts[3])
             except ValueError:
                 continue
 
             if duration <= 0.0:
                 continue
 
-            if positive_only:
-                if value <= 0.0:
-                    continue
-            elif active_values is not None:
-                if not any(abs(value - v) <= value_tol for v in active_values):
-                    continue
+            if parts[0] not in threads:
+                threads[parts[0]] = normalize_thread_object(parts[0].strip())
+            thread_obj = threads[parts[0]]
 
             end = start + duration
             intervals.append((thread_obj, start, end))

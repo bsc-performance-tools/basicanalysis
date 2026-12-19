@@ -588,12 +588,15 @@
 
 ### Improvements
 
-- Faster analysis of Extrae GPU traces: the transfers between the Host and the
-  GPUs are read directly from the `.prv`, in about one second per GB,
+- Faster analysis of GPU traces, with the same values. In Extrae traces, the
+  transfers between the Host and the GPUs are read directly from the `.prv`,
   instead of with six Paraver tables that grow with the square of the number
-  of threads. The values are the same. SIESTA with 32 GPUs (7,792 threads,
-  850 MB): 344 s instead of 469 s, and 1.1 GB of temporary files instead of
-  2.8 GB.
+  of threads. In Extrae and *nsys2prv* traces, the events of the trace are
+  read faster, and the GPU time is compared with the Host calls with `numpy`
+  (without it, the analysis gives the same values but is slower). SIESTA with
+  32 GPUs: Extrae trace (850 MB) 312 s instead of 469 s, with 1.1 GB of
+  temporary files instead of 2.8 GB; *nsys2prv* trace (660 MB) 102 s instead
+  of 117 s.
 - Larger efficiency values in the interactive report, so that the number
   fills the colored badge (asked by the POP assessment team, who use captures
   of the report in their assessments). The values now have the size of the

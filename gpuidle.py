@@ -21,8 +21,15 @@ of the Host.
 The split says what happens at the same time, not what causes the idle time.
 """
 
-import gzip
 from collections import OrderedDict, defaultdict
+from operator import itemgetter
+
+from prvscan import event_records, thread_keys
+
+try:
+    import numpy
+except ImportError:  # optional: the same results, slower
+    numpy = None
 
 NS_PER_US = 1000.0
 
@@ -32,8 +39,35 @@ IDLE_GROUPS = ('mpi', 'launch', 'sync', 'memory', 'graph', 'other')
 OUTSIDE = 'outside'
 
 
+# The lists of intervals have millions of elements in a large trace. With
+# numpy they are arrays of (start, end) rows. The sums are made one after the
+# other (cumsum), as in the loops, so both ways give the same digits.
+
+def _array(intervals):
+    """Array of (start, end) rows of a list of intervals."""
+    if isinstance(intervals, numpy.ndarray):
+        return intervals
+    return numpy.array([(item[0], item[1]) for item in intervals],
+                       dtype=float).reshape(-1, 2)
+
+
+def _sum(values):
+    return float(numpy.cumsum(values)[-1]) if len(values) else 0.0
+
+
 def merge(intervals):
-    """Sorted union of intervals, as a list of (start, end)."""
+    """Sorted union of intervals: (start, end) rows."""
+    if numpy is not None:
+        rows = _array(intervals)
+        rows = rows[rows[:, 1] > rows[:, 0]]
+        if not len(rows):
+            return rows
+        rows = rows[numpy.argsort(rows[:, 0], kind='stable')]
+        last_end = numpy.maximum.accumulate(rows[:, 1])
+        first = numpy.ones(len(rows), dtype=bool)
+        first[1:] = rows[1:, 0] > last_end[:-1]
+        last = numpy.append(first[1:], True)
+        return numpy.column_stack((rows[first, 0], last_end[last]))
     merged = []
     for start, end in sorted((item[0], item[1]) for item in intervals):
         if end <= start:
@@ -46,8 +80,22 @@ def merge(intervals):
     return merged
 
 
+def _union(first, second):
+    """Union of two lists of intervals."""
+    if numpy is not None:
+        return merge(numpy.concatenate((_array(first), _array(second))))
+    return merge(list(first) + list(second))
+
+
 def complement(merged, end):
     """Gaps of merged intervals in [0, end]."""
+    if numpy is not None:
+        merged = _array(merged)
+        merged = merged[merged[:, 0] < end]
+        starts = numpy.maximum(numpy.append(0.0, merged[:, 1]), 0.0)
+        ends = numpy.append(merged[:, 0], end)
+        gaps = ends > starts
+        return numpy.column_stack((starts[gaps], ends[gaps]))
     gaps = []
     current = 0.0
     for start, stop in merged:
@@ -63,6 +111,17 @@ def complement(merged, end):
 
 def overlap(first, second):
     """Length of the intersection of two lists of merged intervals."""
+    if numpy is not None:
+        first, second = _array(first), _array(second)
+        # Intervals of second that touch each one of first: from low to high.
+        low = numpy.searchsorted(second[:, 1], first[:, 0], side='right')
+        high = numpy.searchsorted(second[:, 0], first[:, 1], side='left')
+        count = numpy.maximum(high - low, 0)
+        index = numpy.repeat(numpy.arange(len(first)), count)
+        before = numpy.cumsum(count) - count
+        other = numpy.arange(len(index)) - before[index] + low[index]
+        return _sum(numpy.minimum(first[index, 1], second[other, 1])
+                    - numpy.maximum(first[index, 0], second[other, 0]))
     total = 0.0
     i = j = 0
     while i < len(first) and j < len(second):
@@ -78,6 +137,9 @@ def overlap(first, second):
 
 
 def length(intervals):
+    if numpy is not None:
+        intervals = _array(intervals)
+        return _sum(intervals[:, 1] - intervals[:, 0])
     return sum(end - start for start, end in intervals)
 
 
@@ -95,40 +157,33 @@ def scan_host_calls(prv_file, codes, threads, scale=NS_PER_US):
     trace in one us. The records are put in time order (nsys2prv traces are
     not always in order); as in Paraver (Last Evt Val), a new call ends the
     previous one of the same event."""
-    codes = {str(int(code)) for code in codes if code is not None}
-    wanted = {tuple(thread.split(' ', 1)[1].split('.')): thread
-              for thread in threads}
+    codes = [code for code in codes if code is not None]
+    wanted = thread_keys(threads)
     if not codes or not wanted:
         return {}
-    markers = [':' + code + ':' for code in codes]
+    by_code = {str(int(code)).encode(): int(code) for code in codes}
     events = defaultdict(list)
-    opener = gzip.open if prv_file.endswith('.gz') else open
-    with opener(prv_file, 'rt') as prv:
-        for line in prv:
-            if not line.startswith('2:'):
-                continue
-            head = line.split(':', 6)
-            thread = wanted.get(tuple(head[2:5]))
-            if thread is None or not any(mark in line for mark in markers):
-                continue
-            fields = head[6].rstrip().split(':')
-            time = float(head[5])
-            for index in range(0, len(fields) - 1, 2):
-                if fields[index] in codes:
-                    events[(thread, fields[index])].append(
-                        (time, int(fields[index + 1])))
+    for key, time, fields in event_records(prv_file, codes):
+        thread = wanted.get(key)
+        if thread is None:
+            continue
+        for index in range(0, len(fields) - 1, 2):
+            code = by_code.get(fields[index])
+            if code is not None:
+                events[(thread, code)].append(
+                    (float(time), int(fields[index + 1])))
 
     calls = defaultdict(list)
     for (thread, code), records in events.items():
         # Stable: records of the same time keep the order of the file.
-        records.sort(key=lambda record: record[0])
+        records.sort(key=itemgetter(0))
+        rows = calls[thread]
         start = value = None
         for time, new in records:
             if value and time > start:
-                calls[thread].append((start / scale, time / scale,
-                                      int(code), value))
+                rows.append((start / scale, time / scale, code, value))
             start, value = time, new
-    return dict(calls)
+    return {thread: rows for thread, rows in calls.items() if rows}
 
 
 def gpu_time_split(busy_by_device, thread_devices, host_calls, host_threads,
@@ -162,7 +217,7 @@ def gpu_time_split(busy_by_device, thread_devices, host_calls, host_threads,
         covers[host] = []
         for group in IDLE_GROUPS:
             if by_group.get(group):
-                union = merge(union + by_group[group])
+                union = _union(union, by_group[group])
             covers[host].append((group, union))
 
     def host_split(hosts, intervals):
@@ -171,16 +226,19 @@ def gpu_time_split(busy_by_device, thread_devices, host_calls, host_threads,
         total = length(intervals)
         for host in hosts:
             previous = 0.0
+            last = None
             for group, union in covers[host]:
-                covered = overlap(intervals, union)
-                split[group] += (covered - previous) / len(hosts)
-                previous = covered
+                # A group without calls has the union of the previous one.
+                if union is not last:
+                    covered = overlap(intervals, union)
+                    split[group] += (covered - previous) / len(hosts)
+                    previous, last = covered, union
             split[OUTSIDE] += (total - previous) / len(hosts)
         return split
 
     result = []
     for device, (compute, comm) in busy_by_device.items():
-        busy = merge(list(compute) + list(comm))
+        busy = _union(compute, comm)
         gaps = complement(busy, runtime)
         idle = length(gaps)
         hosts = hosts_of_device.get(device) or []

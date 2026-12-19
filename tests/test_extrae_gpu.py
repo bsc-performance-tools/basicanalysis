@@ -385,6 +385,24 @@ class ExtraeGpuTest(unittest.TestCase):
                     found += block[1:-1].split(b'\n')
                 self.assertEqual(found, lines)
 
+    def test_event_records(self):
+        path = self.write('events.prv', (
+            '#Paraver (01/01/26 at 00:00):1000_ns:1(4):1:2(3:1,3:1)\n'
+            '1:1:1:1:1:0:63000000:1\n'              # state: not an event
+            '2:1:1:1:1:10:63000000:3\n'
+            '2:1:1:1:2:20:7:1:63000006:5:63000000:0\n'  # both codes
+            '2:1:1:2:1:30:630000001:5\n'            # another code
+            '2:1:1:2:1:40:8:9:63000006:0'))         # end of the file
+        self.assertEqual(
+            list(prvscan.event_records(path, [63000006, 63000000])),
+            [(b'1:1:1', b'10', [b'63000000', b'3']),
+             (b'1:1:2', b'20', [b'7', b'1', b'63000006', b'5', b'63000000',
+                                b'0']),
+             (b'1:2:1', b'40', [b'8', b'9', b'63000006', b'0'])])
+        self.assertEqual(list(prvscan.event_records(path, [])), [])
+        self.assertEqual(prvscan.thread_keys(['THREAD 1.2.3']),
+                         {b'1:2:3': 'THREAD 1.2.3'})
+
     def test_transfer_indicators(self):
         # 2 of the 6 H2D transfers are 2 KB or more; all D2H are.
         raw = {'transfer_h2d_count': 6.0, 'transfer_h2d_bytes': 5000.0,

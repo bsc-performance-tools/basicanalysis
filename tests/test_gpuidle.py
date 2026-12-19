@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+import random
 import unittest
 
 import gpuassessment
@@ -185,6 +186,69 @@ class FactorTests(unittest.TestCase):
         html = ip._build_gpu_time_html({"t": rows["t"][:1]}, ["t"], ["T"])
         self.assertNotIn("cm-gpu-plot", html)
         self.assertIn("50.00%", html)
+
+
+class WithAndWithoutNumpyTest(unittest.TestCase):
+    """The functions on intervals have a version with numpy and one without
+    it: the results must be exactly the same."""
+
+    def setUp(self):
+        if gpuidle.numpy is None:
+            self.skipTest('numpy is not installed')
+
+    @staticmethod
+    def both(function):
+        fast = function()
+        numpy, gpuidle.numpy = gpuidle.numpy, None
+        try:
+            return fast, function()
+        finally:
+            gpuidle.numpy = numpy
+
+    def check(self, function):
+        fast, slow = self.both(function)
+        if not isinstance(slow, float):
+            fast = [tuple(row) for row in fast]
+            slow = [tuple(row) for row in slow]
+        self.assertEqual(fast, slow)
+
+    def test_same_results(self):
+        rng = random.Random(7)
+        for case in range(300):
+            # Few different times, so there are many equal limits, empty
+            # intervals and empty lists.
+            limit = rng.choice((5, 40, 1000))
+            lists = []
+            for _ in range(2):
+                rows = []
+                for _ in range(rng.choice((0, 1, 5, 40))):
+                    start = rng.randint(0, limit) / 3.0
+                    rows.append((start, start + rng.randint(0, 9) / 7.0))
+                lists.append(rows)
+            first, second = lists
+            self.check(lambda: gpuidle.merge(first))
+            self.check(lambda: gpuidle.complement(
+                gpuidle.merge(first), limit / 4.0))
+            self.check(lambda: gpuidle.overlap(
+                gpuidle.merge(first), gpuidle.merge(second)))
+            self.check(lambda: float(gpuidle.length(gpuidle.merge(first))))
+
+    def test_same_split_of_the_gpu_time(self):
+        rng = random.Random(3)
+        host = 'THREAD 1.1.1'
+
+        def rows(count):
+            starts = [rng.uniform(0, 900) for _ in range(count)]
+            return [(start, start + rng.uniform(0, 20)) for start in starts]
+
+        busy = {'D1': (rows(50), rows(20)), 'D2': ([], [])}
+        calls = {host: [row + (1, rng.randint(1, 6)) for row in rows(200)]}
+        groups = dict(enumerate(gpuidle.IDLE_GROUPS[:4], start=1))
+        fast, slow = self.both(lambda: gpuidle.gpu_time_split(
+            busy, {'THREAD 1.1.2': 'D1', 'THREAD 1.1.3': 'D2'}, calls, [host],
+            1000.0, lambda _code, value: groups.get(value, 'other')))
+        self.assertEqual(fast, slow)
+        self.assertIsInstance(fast[0]['idle_us'], float)
 
 
 if __name__ == "__main__":
