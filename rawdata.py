@@ -4696,7 +4696,10 @@ def create_ideal_trace(trace, processes, task_per_node, trace_mode,trace_tasks, 
         task_mpi, threads_2nd = get_tasks_threads(trace)
         #print("Task MPI: ", task_mpi, "Threads: ",threads_2nd, "\n")
 
-        content = [line.replace('REPLACE_BY_CPUS_PER_NODE', str(task_mpi)) for line in content]
+        # Each node runs one task: a CPU per thread is enough. With a CPU per
+        # task, the CPUs of the simulated trace grow with the square of the
+        # tasks, and so does the memory of paramedir.
+        content = [line.replace('REPLACE_BY_CPUS_PER_NODE', str(threads_2nd)) for line in content]
         content = [line.replace('REPLACE_BY_NTASKS', str(task_mpi)) for line in content]
         line_accelerator = ''
         # Create a line per each CUDA Thread

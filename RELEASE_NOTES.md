@@ -597,6 +597,11 @@
   32 GPUs: Extrae trace (850 MB) 312 s instead of 469 s, with 1.1 GB of
   temporary files instead of 2.8 GB; *nsys2prv* trace (660 MB) 102 s instead
   of 117 s.
+- MPI+CUDA traces with many ranks need much less memory, with the same
+  values. In the machine of the ideal *Dimemas* simulation, each node (one
+  rank) has one CPU per thread instead of one per rank: with 1024 ranks,
+  `paramedir` needed more than 7 GB to read the simulated trace, and now
+  1.2 GB. Without enough memory, Serialization and Transfer were missing.
 - New option `--no-complementary` for GPU traces: only the efficiency
   metrics, with the same values, and a shorter analysis. The report has no
   Complementary Metrics view, and its CSV files are not written. SIESTA with
