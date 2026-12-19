@@ -4713,6 +4713,11 @@ def create_ideal_trace(trace, processes, task_per_node, trace_mode,trace_tasks, 
 
     if trace_mode == 'Detailed+MPI+CUDA':
         if cmdl_args.simulation_cuda:
+            print('==WARNING== --simulation_cuda: the simulation of CUDA in '
+                  'Dimemas can stop before the end of the trace without an '
+                  'error. Do not use the MPI Serialization and Transfer '
+                  'efficiencies of this run; run BasicAnalysis without this '
+                  'option to get them.')
             cmd = ['Dimemas', '-S', '32k', '--dim', trace_dim, '-p', trace_sim, trace_name + '_' + str(processes) \
                + 'P' + '.dimemas_ideal.cfg']
         else:

@@ -152,7 +152,10 @@ def build_argument_parser():
     parser.add_argument("-somp", "--simulation_openmp", help='OpenMP events will be simulated '
                                                           '(default: disable).', action="store_true")
     parser.add_argument("-scuda", "--simulation_cuda", help='CUDA events will be simulated '
-                                                         '(default: disable).', action="store_true")                                                   
+                                                         '(default: disable). Experimental: the simulation can '
+                                                         'stop before the end of the trace, and the MPI '
+                                                         'Serialization and Transfer efficiencies are then wrong',
+                        action="store_true")                                                   
     parser.add_argument("-pop-model", "--pop_model_to_apply", choices=['classic', 'talp'], default='talp',
                         help='Select the model to compute POP metrics for MPI+GPU codes (default: talp).'
                              ' classic shows the multiplicative hybrid metrics proposed by BSC Tools group in POP2'

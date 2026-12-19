@@ -321,7 +321,16 @@ CUDA activity:
    Enable simulation of OpenMP events.
 
 ``--simulation_cuda``
-   Enable simulation of CUDA events.
+   Enable simulation of CUDA events. This option is experimental: see the
+   warning below.
+
+.. warning::
+
+   With ``--simulation_cuda``, Dimemas can stop before the end of the trace
+   without reporting an error (seen with Dimemas 5.6.0, at the first kernel
+   launch). The MPI Serialization and Transfer efficiencies of that run are
+   then wrong, even when their values look normal. Do not use them: run
+   BasicAnalysis without this option, which is the default.
 
 The role of Dimemas, the idealized execution, and the metrics that depend on
 simulation are described in :doc:`06_metrics`.

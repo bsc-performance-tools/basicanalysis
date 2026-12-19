@@ -602,6 +602,10 @@
   rank) has one CPU per thread instead of one per rank: with 1024 ranks,
   `paramedir` needed more than 7 GB to read the simulated trace, and now
   1.2 GB. Without enough memory, Serialization and Transfer were missing.
+- `--simulation_cuda` prints a warning: the simulation of CUDA in *Dimemas*
+  can stop before the end of the trace without an error, and the MPI
+  Serialization and Transfer efficiencies are then wrong. The option is
+  disabled by default, so the normal results are not affected.
 - New option `--no-complementary` for GPU traces: only the efficiency
   metrics, with the same values, and a shorter analysis. The report has no
   Complementary Metrics view, and its CSV files are not written. SIESTA with

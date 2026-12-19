@@ -2332,6 +2332,10 @@ defined by the performance model described in this chapter.
 This option is therefore intended for customized simulation experiments rather
 than for obtaining the standard BasicAnalysis performance metrics.
 
+The simulation of CUDA in Dimemas can also stop before the end of the trace
+without reporting an error. BasicAnalysis prints a warning when the option is
+used; check the simulated trace before using its results.
+
 
 MPI+HIP
 ~~~~~~~
