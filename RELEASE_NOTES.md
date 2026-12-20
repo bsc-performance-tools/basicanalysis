@@ -621,6 +621,11 @@
   distribution of the work can be seen with thousands of GPUs. The table
   *Idle time of each GPU* has the 10 GPUs at each end and the median one,
   instead of the first 64.
+- Device Communication Efficiency, table *Communication time relative to the
+  GPU time, busy time and kernel time*: a note says how its rows give the
+  factor (about 1 / (1 + D / compute kernel time), or 100% minus D / busy
+  time). *Transfer Time Ratio* shows "–" instead of "NaN" when the first
+  execution has no communication, and is left out when no execution has it.
 - Device Communication Efficiency: the table *Communication operations* gives,
   as the statistics of *nsys*, the mean, median and maximum duration of each
   operation and, for copies and memset, the total, median and maximum size;

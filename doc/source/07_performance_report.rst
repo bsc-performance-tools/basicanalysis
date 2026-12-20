@@ -612,10 +612,18 @@ data. The values are in ``device_copy_sizes.csv``.
 gives the communication time outside compute kernels :math:`D` relative to the
 GPU time, to the GPU busy time and to the compute kernel time. A communication
 that is a small part of the elapsed time can still be large next to the
-computation, and that is what lowers the factor. For example, in a ring
-benchmark (*nsys2prv*, 4, 8 and 16 GPUs) it is 70.8%, 505% and 644% of the
-compute kernel time, and Device Communication Efficiency is 59.1%, 16.7% and
-13.6%.
+computation, and that is what lowers the factor. When the GPUs are similar,
+Device Communication Efficiency is about :math:`1 / (1 + D/K)`, with
+:math:`K` the compute kernel time, which is also about 100% minus :math:`D`
+relative to the GPU busy time; the factor uses the GPU with the maximum, so it
+can differ a little. For example, in a ring benchmark (*nsys2prv*, 4, 8 and
+16 GPUs) :math:`D` is 70.8%, 505% and 644% of the compute kernel time, which
+gives about 58.5%, 16.5% and 13.4%, and Device Communication Efficiency is
+59.1%, 16.7% and 13.6%. :math:`D` relative to the GPU time says how much of
+the whole run it takes. *Transfer Time Ratio* (Extrae, several executions) is
+:math:`D` relative to the first execution; without communication in the
+first execution it is shown as "–", and without communication in any
+execution the row is left out.
 
 
 Device Orchestration Efficiency

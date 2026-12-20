@@ -143,6 +143,26 @@ class ExtraeCardsTests(unittest.TestCase):
         self.assertIn("'dev_transfer_time_ratio'", cards["comm_weight"])
         self.assertNotIn("dev_transfer_time_ratio", cards["kernel_scaling"])
 
+    def test_comm_weight_note_and_missing_ratio(self):
+        result, traces = _extrae_result()
+        cards, _keys = ip._build_complementary_cards(
+            result, traces, ["A", "B"], "device-hwc")
+        self.assertIn("1 / (1 + D relative to the compute kernel time)",
+                      cards["comm_weight"])
+        # No communication in the first execution: a dash, not NaN.
+        result["work_ratio_factors"]["dev_transfer_time_ratio"] = {
+            "a": "NaN", "b": 2.0}
+        cards, _keys = ip._build_complementary_cards(
+            result, traces, ["A", "B"], "device-hwc")
+        self.assertIn("no ratio'>\u2013</td>", cards["comm_weight"])
+        self.assertNotIn(">NaN<", cards["comm_weight"])
+        # No communication at all (SOD2D): no row.
+        result["work_ratio_factors"]["dev_transfer_time_ratio"] = {
+            "a": "NaN", "b": "NaN"}
+        cards, _keys = ip._build_complementary_cards(
+            result, traces, ["A", "B"], "device-hwc")
+        self.assertNotIn("dev_transfer_time_ratio", cards["comm_weight"])
+
     def test_kernel_time_change_without_ratios(self):
         """Device Computation Scalability: what changes, with real values;
         the time of all the kernels is in Kernel Time Distribution."""

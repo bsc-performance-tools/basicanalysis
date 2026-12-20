@@ -3463,7 +3463,12 @@ def _build_grouped_indicator_card_html(groups, sources, trace_list,
     empty groups are left out; returns "" when nothing has a value.
     """
 
-    def available(raw_value):
+    def available(raw_value, key=None):
+        # A work ratio without a value in the first execution is NaN (0 /
+        # 0, e.g. no communication): the row is left out when it has no
+        # value in any execution.
+        if key in WORK_RATIO_ORDER and raw_value == "NaN":
+            return False
         return raw_value not in (None, "Non-Avail", "N/A")
 
     def metric_info(key):
@@ -3476,7 +3481,7 @@ def _build_grouped_indicator_card_html(groups, sources, trace_list,
         kept = [
             row for row in rows
             if any(available(_read_metric(sources.get(row[0]) or {}, row[0],
-                                          trace))
+                                          trace), row[0])
                    for trace in trace_list)
         ]
         if kept:
@@ -3526,6 +3531,12 @@ def _build_grouped_indicator_card_html(groups, sources, trace_list,
                 raw_value = _read_metric(sources.get(metric_key) or {},
                                          metric_key, trace)
                 value = _clean_value(raw_value)
+                if value is None and metric_key in WORK_RATIO_ORDER \
+                        and raw_value == "NaN":
+                    lines.append(
+                        "<td title='No value in the first execution: no "
+                        "ratio'>\u2013</td>")
+                    continue
                 if value is None:
                     lines.append("<td>{}</td>".format(
                         _format_unavailable_metric_value(raw_value)))
@@ -6241,6 +6252,20 @@ def _slide_figure(section, body):
     return "<div data-slide-figure='{}'>{}</div>".format(section, body)
 
 
+# How the rows of the communication time relative to the GPU time, busy time
+# and kernel time give the Device Communication Efficiency.
+COMM_WEIGHT_NOTE = (
+    "<p class='trace-header-note'>D is the communication outside compute "
+    "kernels. When the GPUs are similar, Device Communication Efficiency is "
+    "about <strong>1 / (1 + D relative to the compute kernel time)</strong>, "
+    "which is also about <strong>100% \u2212 D relative to the GPU busy "
+    "time</strong>: for example, D of 70.8% of the kernel time gives about "
+    "58.5%, and D of 505% about 16.5%. The factor uses the GPU with the "
+    "maximum, so it can differ a little. D relative to the GPU time says how "
+    "much of the whole run it takes: a small part of the run still lowers "
+    "the factor a lot when the kernels are short.</p>")
+
+
 def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                                section_id, printable=False,
                                paraver_views=None):
@@ -6379,6 +6404,8 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         groups.append(("Change with the executions",
                        spec["extrae_ratio_rows"]))
     cards["comm_weight"] = card("comm-weight", groups, spec["table_label"])
+    if cards["comm_weight"]:
+        cards["comm_weight"] = COMM_WEIGHT_NOTE + cards["comm_weight"]
 
     # Device Orchestration Efficiency: the idle time of the GPUs.
     spec = COMPLEMENTARY_CARDS["idle"]
