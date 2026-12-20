@@ -621,6 +621,11 @@
   distribution of the work can be seen with thousands of GPUs. The table
   *Idle time of each GPU* has the 10 GPUs at each end and the median one,
   instead of the first 64.
+- Offloading Efficiency: the table *GPU call profile (all the values)* is
+  removed. It also had the MPI calls, and its GPU calls repeated the plot
+  above it. A note under the plot says that all the calls, MPI included, are
+  in ``host_cuda_call_breakdown.csv``; in *nsys2prv* traces it keeps the
+  buttons that copy the Paraver command of each execution.
 - Device Orchestration Efficiency: the tables under the plots keep only what
   the plots do not show. *Time of the GPUs* keeps the mean idle time in
   seconds and the least and most idle GPU; *GPU activity and Host MPI* keeps

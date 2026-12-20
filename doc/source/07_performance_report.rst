@@ -696,9 +696,10 @@ long, as waiting for the Device. It is Host time, not the duration of the
 operation on the Device.
 
 **Whole Host time (MPI included)** splits the whole Host time, with the MPI
-calls when the trace has them. **GPU call profile (all the values)** is the
-table of the calls (``host_cuda_call_breakdown.csv``). In *nsys2prv* traces,
-its buttons copy the command that opens each trace in Paraver with the view
+calls when the trace has them. All the calls, MPI included, with their share
+of the whole Host time, are in ``host_cuda_call_breakdown.csv``, as the note
+under the GPU call profile says. In *nsys2prv* traces, the buttons of that
+note copy the command that opens each trace in Paraver with the view
 ``cfgs-report/<trace>.cuda_calls_by_name.cfg``: a timeline of the Host threads
 with one colour per call, and the table of the time in each call. At full
 zoom, each pixel covers milliseconds and takes the colour of any call inside

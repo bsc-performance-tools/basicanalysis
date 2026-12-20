@@ -1356,7 +1356,6 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("host_calls_plot",
              "GPU call profile (share, calls and duration)"),
             ("host_calls", "Whole Host time (MPI included)"),
-            ("call_breakdown", "GPU call profile (all the values)"),
         ],
         "reading": [
             ("Does the Host wait for the Device?",
@@ -5597,89 +5596,26 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
             + _io_plot_html(fig) + "</div>")
 
 
-# Calls listed in the CUDA call breakdown of the report (all of them are in
-# host_cuda_call_breakdown.csv).
-CALL_BREAKDOWN_ROWS = 15
+def _call_profile_note_html(trace_list, trace_labels, printable=False,
+                            paraver_views=None, extrae=False):
+    """Note under the GPU call profile: where all the calls are (MPI
+    included), and, in nsys2prv traces, the Paraver view of the calls with a
+    button that copies the command of each execution (interactive report).
+    paraver_views = {trace: (prv, cfg)}."""
 
-
-def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
-                               printable=False, paraver_views=None,
-                               extrae=False):
-    """Expandable table of the CUDA calls of the Host units with the largest
-    share of the Host time: per execution, % of the Host time, number of
-    calls and mean duration. paraver_views = {trace: (prv, cfg)} adds a
-    button that copies the Paraver command of each execution (interactive
-    view). Returns "" without the breakdown."""
-
-    if not breakdown:
-        return ""
-    rows = breakdown[:CALL_BREAKDOWN_ROWS]
-    has_counts = any(entry.get("count") is not None
-                     for row in breakdown
-                     for entry in row["traces"].values())
-    per_trace = 3 if has_counts else 1
-
-    head1 = ["<th rowspan='2' class='metric-column-header'>{}</th>".format(
-                 "Call" if extrae else "CUDA call"),
-             "<th rowspan='2'>Group</th>"]
-    head2 = []
-    for label in trace_labels:
-        head1.append("<th colspan='{}'>{}</th>".format(
-            per_trace, html.escape(label)))
-        head2.append("<th>% Host time</th>")
-        if has_counts:
-            head2.append("<th>Calls</th><th>Mean (\u00b5s)</th>")
-
-    body = []
-    for row in rows:
-        cells = ["<td style='text-align:left'><code>{}</code></td>".format(
-                     html.escape(row["call"])),
-                 "<td style='text-align:left'>{}</td>".format(
-                     html.escape(gpuassessment.CUDA_CALL_GROUP_LABELS[
-                         row["group"]]))]
-        for trace in trace_list:
-            entry = row["traces"].get(trace)
-            if entry is None:
-                cells.append("<td colspan='{}'>\u2013</td>".format(per_trace))
-                continue
-            cells.append("<td>{0:.2f}%</td>".format(entry["pct"]))
-            if has_counts:
-                count = entry.get("count")
-                mean = entry.get("mean_us")
-                cells.append("<td>{}</td>".format(
-                    "{0:,.0f}".format(count) if count is not None
-                    else "Non-Avail"))
-                cells.append("<td>{}</td>".format(
-                    "{0:,.1f}".format(mean) if mean is not None
-                    else "Non-Avail"))
-        body.append("<tr>" + "".join(cells) + "</tr>")
-
-    more = len(breakdown) - len(rows)
-    note = (
-        "Calls of the Host units with the largest share of the Host time "
-        "(H \u00d7 T){}. Many calls with a short mean duration point to "
-        "launch or API overhead; few long calls, to waiting (synchronization) "
-        "or transfers. The time in a call is Host time, not the duration of "
-        "the device operation. To see when they happen, open the trace in "
-        "Paraver with its view "
-        "<code>cfgs-report/&lt;trace&gt;.cuda_calls_by_name.cfg</code> (Host "
-        "threads, one colour per call, with the event codes of the trace). "
-        "At full zoom, a pixel of the timeline covers milliseconds and takes "
-        "the colour of any call inside it, so frequent short calls fill the "
-        "timeline even when most of the time is outside CUDA calls: zoom in "
-        "to see the gaps, and read the time in the table of the same view. "
-        "All the calls are in <code>host_cuda_call_breakdown.csv</code>."
-        ).format(
-            "; {} more calls are not listed".format(more) if more > 0 else "")
-    if extrae:
-        note = (
-            "MPI and GPU library calls of the Host units with the largest "
-            "share of the Host time (H \u00d7 T){}. Many short calls point to "
-            "launch or API overhead; few long ones, to waiting "
-            "(synchronization, MPI) or transfers. All the calls are in "
-            "<code>host_cuda_call_breakdown.csv</code>.").format(
-            "; {} more calls are not listed".format(more) if more > 0 else "")
-
+    note = ("All the calls, MPI included, with their share of the whole Host "
+            "time, the number of calls and the mean duration, are in "
+            "<code>host_cuda_call_breakdown.csv</code>.")
+    if not extrae:
+        note += (
+            " To see when they happen, open the trace in Paraver with its "
+            "view <code>cfgs-report/&lt;trace&gt;.cuda_calls_by_name.cfg"
+            "</code> (Host threads, one colour per call, with the event "
+            "codes of the trace). At full zoom, a pixel of the timeline "
+            "covers milliseconds and takes the colour of any call inside "
+            "it, so frequent short calls fill the timeline even when most "
+            "of the time is outside CUDA calls: zoom in to see the gaps, and "
+            "read the time in the table of the same view.")
     buttons = []
     for trace, label in zip(trace_list, trace_labels):
         view = (paraver_views or {}).get(trace)
@@ -5693,21 +5629,7 @@ def _build_call_breakdown_html(breakdown, trace_list, trace_labels,
     if buttons:
         note += ("<span class='cm-paraver-buttons'>" + " ".join(buttons)
                  + "</span>")
-
-    return (
-        "<p class='trace-header-note'>{what} breakdown ({shown} of {total} "
-        "calls). {note}</p>"
-        "<div class='metric-table-card gpu-assessment-card' "
-        "data-export-name='complementary-call-breakdown'>"
-        "<div class='efficiency-table-wrapper'>"
-        "<table class='metric-table device-hwc-indicators "
-        "gpu-assessment-indicators cm-call-table'>"
-        "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
-        "<tbody>{body}</tbody></table></div></div>").format(
-            what="Call" if extrae else "CUDA call",
-            shown=len(rows), total=len(breakdown), note=note,
-            head1="".join(head1), head2="".join(head2),
-            body="".join(body))
+    return "<p class='trace-header-note'>{}</p>".format(note)
 
 
 # Device communication bar: one colour per operation, in the order of the
@@ -6581,10 +6503,16 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                 metrics_result.get("host_calls_factors") or {},
                 trace_list, trace_labels))
             + cards["host_calls"])
-        cards["call_breakdown"] = _build_call_breakdown_html(
-            metrics_result.get("host_call_breakdown") or [],
+    # All the calls (MPI included) are in the CSV; the note goes under the
+    # plot of the GPU calls, or under the Host time without it.
+    if metrics_result.get("host_call_breakdown"):
+        note = _call_profile_note_html(
             trace_list, trace_labels, printable=printable,
             paraver_views=paraver_views, extrae=extrae)
+        if cards.get("host_calls_plot"):
+            cards["host_calls_plot"] += note
+        elif cards["host_calls"]:
+            cards["host_calls"] += note
     return cards, keys
 
 

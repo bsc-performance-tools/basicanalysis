@@ -494,43 +494,28 @@ class HwcOutputTests(unittest.TestCase):
         self.assertIn('return "\\n" + (/^(Below|Above)\\b/.test(text)', html)
         self.assertIn('ranged("High values: ", info.high)', html)
 
-    def test_call_breakdown_card(self):
-        """Expandable CUDA call breakdown under the Host table: the calls
-        with the largest share first, a dash for a call missing in a trace,
-        open in the printable report."""
-        from interactiveplots import _build_call_breakdown_html
-        rows = [
-            {'call': 'cudaEventSynchronize', 'group': 'sync',
-             'traces': {'b2': {'time_us': 8e6, 'pct': 64.2, 'count': 293,
-                               'mean_us': 27302.5}}},
-            {'call': 'cudaLaunchKernel', 'group': 'launch',
-             'traces': {'b1': {'time_us': 2e5, 'pct': 6.3, 'count': 52256,
-                               'mean_us': 3.8},
-                        'b2': {'time_us': 2e5, 'pct': 1.8, 'count': 60988,
-                               'mean_us': 3.8}}},
-        ]
-        html = _build_call_breakdown_html(rows, ['b1', 'b2'], ['T1', 'T2'])
-        self.assertIn('CUDA call breakdown (2 of 2 calls)', html)
-        self.assertLess(html.index('cudaEventSynchronize'),
-                        html.index('cudaLaunchKernel'))
-        self.assertIn('52,256', html)
-        self.assertIn('27,302.5', html)
-        self.assertIn("<td colspan='3'>\u2013</td>", html)
+    def test_call_profile_note(self):
+        """Under the GPU call profile: where all the calls are (MPI
+        included) and, in nsys2prv traces, the Paraver view of the calls,
+        with the command of each execution (not printed)."""
+        from interactiveplots import _call_profile_note_html
+        html = _call_profile_note_html(['b1', 'b2'], ['T1', 'T2'])
+        self.assertIn('MPI included', html)
         self.assertIn('host_cuda_call_breakdown.csv', html)
         # Warning about the timeline at full zoom.
         self.assertIn('frequent short calls fill the timeline', html)
-        self.assertEqual(_build_call_breakdown_html([], ['b1'], ['T1']), '')
-        # Paraver command of each execution with its view (not printed).
+        self.assertNotIn('cuda_calls_by_name.cfg', _call_profile_note_html(
+            ['b1'], ['T1'], extrae=True))
         views = {'b2': ('/t/b2.prv', '/o/cfgs-report/b2.cuda_calls_by_name.cfg')}
-        html = _build_call_breakdown_html(rows, ['b1', 'b2'], ['T1', 'T2'],
-                                          paraver_views=views)
+        html = _call_profile_note_html(['b1', 'b2'], ['T1', 'T2'],
+                                       paraver_views=views)
         self.assertIn('Copy Paraver command: T2', html)
         self.assertNotIn('Copy Paraver command: T1', html)
         self.assertIn('wxparaver &quot;/t/b2.prv&quot; '
                       '&quot;/o/cfgs-report/b2.cuda_calls_by_name.cfg&quot;',
                       html)
-        self.assertNotIn('Copy Paraver command', _build_call_breakdown_html(
-            rows, ['b1', 'b2'], ['T1', 'T2'], printable=True,
+        self.assertNotIn('Copy Paraver command', _call_profile_note_html(
+            ['b1', 'b2'], ['T1', 'T2'], printable=True,
             paraver_views=views))
 
     def test_view_without_counter_samples(self):
