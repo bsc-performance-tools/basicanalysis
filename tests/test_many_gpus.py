@@ -38,19 +38,12 @@ class RowTests(unittest.TestCase):
         self.assertEqual([values[index] for index in middle], [50.0])
         self.assertEqual(low, list(range(9, -1, -1)))
 
-    def test_the_busiest_gpu_is_in_the_table(self):
-        # It is after the first 64 GPUs.
-        page = ip._build_gpu_distribution_html(
-            {"t": distribution(1000, 900)}, ["t"], ["T"])
-        self.assertLess(page.index("n:g0900"), page.index("n:g0000"))
-        self.assertEqual(page.count("<code>n:g"), 21)
-        self.assertIn("Median GPU", page)
-
     def test_the_least_idle_gpu_is_the_first(self):
         page = ip._build_gpu_idle_table_html(
             {"t": idle(1000, 900)}, ["t"], ["T"])
         self.assertLess(page.index("n:g0900"), page.index("n:g0000"))
         self.assertEqual(page.count("<code>n:g"), 21)
+        self.assertIn("Median GPU", page)
 
 
 class AxisTests(unittest.TestCase):
@@ -81,7 +74,7 @@ class AxisTests(unittest.TestCase):
             {"few": idle(8, 2), "many": idle(1000, 900)},
             ["few", "many"], ["F", "M"])
         self.assertIn("n:g0900", page)
-        self.assertIn("max. computation", page)
+        self.assertIn("max. computation 1.1 s", page)
 
 
 if __name__ == "__main__":

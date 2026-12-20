@@ -508,9 +508,25 @@ because each launch is long.
 **Kernel profile (launch configuration)** is a table with the same values and,
 in Extrae traces, the **grid** (blocks per grid) and the **block** (threads
 per block). A grid with fewer blocks than the GPU has SMs leaves SMs idle. All
-the kernels are in ``kernel_launch_config.csv``. With several executions,
-**Kernel profile (selected kernels)** shows the time in seconds of the kernels
-selected in a list.
+the kernels are in ``kernel_launch_config.csv``.
+
+With several executions, **Kernel time across executions (which kernels
+explain the change)** compares the kernel time in seconds, added over all the
+launches and all the GPUs. With the same problem size, the sum of all the
+kernels should stay constant; when it grows, Device Computation Scalability
+falls. Two plots show which kernels are responsible:
+
+* **Time of each kernel** has one bar per execution for each kernel. The
+  selected kernels have strong colours and the others are pale.
+* **Sum of all the kernels and of the selected ones** adds up the time of all
+  the kernels and, with its own scale, of the selected ones. Select kernels in
+  the list or click their bars. The text under the list says how much of the
+  change between the first and the last execution they explain.
+
+At the start, the kernels that add the most time are selected. For example, if
+the sum of all the kernels grows from 100 s to 130 s and the sum of two
+selected kernels from 20 s to 47 s, these two kernels explain 90% of the
+change: analyse them first.
 
 Long kernel names are shortened in the plots; hover a name to see it
 complete. In *nsys2prv* traces, the launches are read from the kernel events
@@ -525,15 +541,15 @@ Device Load Balance
 **Useful computation time and launches of each GPU** is a plot with a dashed
 line at the mean and the busiest GPU in a darker colour. Device Load Balance
 is the mean divided by the maximum of the computation time. With several
-executions, buttons select the execution.
+executions, buttons select the execution. Hover a GPU to see its values; all
+the GPUs are in ``gpu_distribution.csv``.
 
 **Busiest GPU and mean of the GPUs** says why the busiest GPU has more time:
 its launches compared with the mean, and its mean kernel duration compared
 with all the GPUs. More launches point to the distribution of the work; longer
 kernels, to the size of the problem in that GPU or to a slower GPU. **Kernel
 profile (busiest GPU minus the mean)** gives the difference kernel by kernel
-(``gpu_imbalance_kernels.csv``), and **Values of each GPU** the table of the
-GPUs (``gpu_distribution.csv``).
+(``gpu_imbalance_kernels.csv``).
 
 With more than 64 GPUs, one bar per GPU cannot be read. The plots of the GPUs
 in this section and in Device Communication Efficiency are then curves, with
@@ -547,9 +563,7 @@ the name and the values of a GPU. The shape says what kind of imbalance it is:
 
 The launches are in the same order as the computation time: launches that fall
 with the curve point to the distribution of the work, and flat launches to
-longer kernels. **Values of each GPU** and **Idle time of each GPU** then have
-the 10 GPUs at each end and the median one; all the GPUs are in
-``gpu_distribution.csv``.
+longer kernels.
 
 
 Device Communication Efficiency
@@ -559,7 +573,8 @@ Device Communication Efficiency
 the **communication outside compute kernels**: the communication time in which
 the GPU runs no compute kernel. The factor is the maximum computation divided
 by the maximum of both added, and the plot marks the two GPUs that give these
-maximums.
+maximums; hover a GPU to see its values. With one GPU per execution, a table
+gives the values instead of the plot.
 
 **Communication operations** shows which operations take the time: NCCL
 kernels, memory copies, memset (only *nsys2prv* traces) and the kernels given

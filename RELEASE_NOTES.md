@@ -611,13 +611,22 @@
   Complementary Metrics view, and its CSV files are not written. SIESTA with
   32 GPUs: 203 s instead of 312 s (Extrae) and 32 s instead of 102 s
   (*nsys2prv*). By default, the Complementary Metrics are still calculated.
+- Clearer texts in the comparison of the kernel time between executions: the
+  section *Kernel profile (selected kernels)* is now *Kernel time across
+  executions (which kernels explain the change)*, its two plots have titles,
+  and the note says how to use them. The values do not change.
 - Complementary Metrics with more than 64 GPUs: the plots with one bar per GPU
   (Device Load Balance and Device Communication Efficiency) are curves with
   the GPUs sorted by their value, so that one slow GPU or an uneven
-  distribution of the work can be seen with thousands of GPUs. The tables of
-  the GPUs have the 10 GPUs at each end and the median one, instead of the
-  first 64, which could leave out the busiest GPU. All the GPUs are in
-  `gpu_distribution.csv`, as before.
+  distribution of the work can be seen with thousands of GPUs. The table
+  *Idle time of each GPU* has the 10 GPUs at each end and the median one,
+  instead of the first 64.
+- The table *Values of each GPU* of Device Load Balance is no longer in the
+  report: it repeated the values of the plot of the same section. All the GPUs
+  are in `gpu_distribution.csv`, as before. In the same way, the table of the
+  maxima under *Computation and communication of each GPU* (Device
+  Communication Efficiency) is shown only with one GPU per execution, when
+  there is no plot.
 - Larger efficiency values in the interactive report, so that the number
   fills the colored badge (asked by the POP assessment team, who use captures
   of the report in their assessments). The values now have the size of the
