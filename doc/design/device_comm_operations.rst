@@ -1,7 +1,7 @@
 Device communication operations: time and size
 ==============================================
 
-Status: proposal (2026-12-20), not implemented.
+Status: implemented on feature/device-comm-operations (2026-12-20).
 
 Goal
 ----
@@ -74,10 +74,14 @@ Report
 ------
 
 **Communication operations** (one table, the operations with the largest
-time first; all in ``device_communication_breakdown.csv``):
+time first and at least 1% of the GPU time, else the 5 largest; all in
+``device_communication_breakdown.csv``); one row per operation and execution,
+so that the table does not grow wider with the executions:
 
-* Operation and type (memory, NCCL, ``--comm-kernels``).
-* Time: calls per GPU, total (% of the GPU time), mean, median, maximum.
+* Operation and type (memory, NCCL, ``--comm-kernels``); in Extrae traces the
+  memory operation (the call) gets the direction of its copies, for example
+  ``cudaMemcpy (Host-to-Device)``.
+* Time: calls per GPU, mean, median, maximum.
 * Outside and overlap with compute kernels (% of the GPU time).
 * Size (copies and memset only): total, median, maximum.
 
@@ -87,8 +91,9 @@ the factor.
 
 **Copies by size** (plot): size ranges below 256 B, 256 B--4 KB,
 4--64 KB, 64 KB--1 MB, 1--16 MB, 16 MB or more; three bars per range: % of
-the copies, % of their time and % of the bytes; one panel per direction,
-buttons per execution.
+the copies, % of their time and % of the bytes; one panel per memory
+operation with a size, buttons per execution. The values are also in
+``device_copy_sizes.csv``.
 
 Example, Laplace MPI+CUDA streams 1N (Extrae 5.0.6):
 

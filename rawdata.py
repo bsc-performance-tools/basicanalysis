@@ -3943,6 +3943,8 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
         # not part of the kernel profile, as in nsys2prv traces.
         comm_values = list(comm_kernels) + list(nccl_kernels)
         comm_names = list(comm_kernels.values()) + list(nccl_kernels.values())
+        # Size of each copy, for the Device communication operations.
+        copy_sizes = {}
         if complementary:
             extrae_gpu_stats = {name: stats_path for name, (_cfg, stats_path)
                                 in extrae_gpu_runs.items()}
@@ -3953,7 +3955,8 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
                 extraegpu.kernel_duration_bins(extrae_gpu_stats))
             if extrae_gpu_runs:
                 trace_raw_data.update(extraegpu.scan_transfers(
-                    trace, build_thread_to_device_map_from_row(row_path)))
+                    trace, build_thread_to_device_map_from_row(row_path),
+                    sizes=copy_sizes))
             trace_raw_data.update(extraegpu.stream_usage(extrae_gpu_stats))
             if comm_values:
                 trace_raw_data.update(extraegpu.compute_kernel_usage(
@@ -4022,7 +4025,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
                     thread_to_device, transfer_stats=gpu_memtransfer_stats,
                     kernel_stats=gpu_comm_kernel_stats, nccl_stats=gpu_nccl_stats,
                     nccl_code=nccl_code, nccl_kernels=nccl_kernels,
-                    comm_kernels=comm_kernels)
+                    comm_kernels=comm_kernels, copy_sizes=copy_sizes)
                 # Time of each GPU (computation, communication, idle) and what
                 # the Host does during the idle time (Complementary Metrics).
                 if (trace_raw_data['runtime'] != 'NaN'

@@ -169,14 +169,18 @@ time of each group of CUDA calls in ``rawdata.csv``, and
 the % of the Host time, the number of calls and the mean duration in µs),
 and ``device_communication_breakdown.csv`` (Device communication breakdown:
 per NCCL kernel, memory operation or ``--comm-kernels`` kernel and trace,
-the % of the GPU time, the operations per GPU and the mean duration in µs)
+the % of the GPU time, the operations per GPU, the mean, median and maximum
+duration in µs, and for copies and memset the bytes and the median and
+maximum size) and ``device_copy_sizes.csv`` (per memory operation with a
+size, range of size and trace: the operations, their time in µs and their
+bytes)
 (see :ref:`gpu-assessment-indicators`). GPU traces (Extrae and *nsys2prv*)
 also give ``gpu_usage_metrics.csv``: GPU Busy and the Device communication
 outside compute kernels, in seconds and in % of the GPU time, of the GPU
 busy time and of the compute kernel time, the idle time of the GPUs by what
 the Host does meanwhile, the kernel launches and durations, the kernel time
 by duration, the streams per process and the memory copies in each direction
-(number, volume, mean size and share below 2 KB); for Extrae traces also the
+(number, volume and mean size); for Extrae traces also the
 GPU activity during Host MPI. GPU traces also give ``kernel_launch_config.csv``
 (per kernel and trace: % of the kernel time, launches, mean, minimum and
 maximum duration, and for Extrae traces the grid and block sizes),

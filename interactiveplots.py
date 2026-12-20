@@ -1303,7 +1303,7 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "blocks": [
             ("gpu_time", "Computation and communication of each GPU"),
             ("device_comm", "Communication operations"),
-            ("transfers", "Transfers between the Host and the GPUs"),
+            ("copy_sizes", "Copies by size"),
             ("comm_weight", "Communication time relative to the GPU time, "
                             "busy time and kernel time"),
         ],
@@ -1314,9 +1314,10 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("Which operations take the time?",
              "only the communication outside the compute kernels lowers the "
              "factor; the one that overlaps with them does not."),
-            ("Are there many small transfers?",
-             "below 2 KB, the fixed cost of each copy is larger than the "
-             "time to move the data: try to group them."),
+            ("Are there many small copies?",
+             "a size range with many copies, a large share of the time and "
+             "few bytes: the fixed cost of each copy dominates; group "
+             "them."),
             ("Does the communication grow with the executions?",
              "more operations, or longer ones."),
         ],
@@ -1445,26 +1446,6 @@ COMPLEMENTARY_CARDS = OrderedDict([
              "Busiest GPU: Kernel Launches vs the Mean"),
             ("dev_busiest_duration_diff",
              "Busiest GPU: Mean Kernel Duration vs All the GPUs"),
-        ])],
-    }),
-    # Memory copies of each direction (GPU to GPU only in nsys2prv traces).
-    ("transfers", {
-        "table_label": "Transfers",
-        "groups": [("Host to Device", [
-            ("dev_h2d_transfers", "Number of transfers"),
-            ("dev_h2d_volume", "Volume"),
-            ("dev_h2d_mean_size", "Mean size"),
-            ("dev_h2d_small_pct", "Transfers below 2 KB"),
-        ]), ("Device to Host", [
-            ("dev_d2h_transfers", "Number of transfers"),
-            ("dev_d2h_volume", "Volume"),
-            ("dev_d2h_mean_size", "Mean size"),
-            ("dev_d2h_small_pct", "Transfers below 2 KB"),
-        ]), ("Device to Device", [
-            ("dev_d2d_transfers", "Number of transfers"),
-            ("dev_d2d_volume", "Volume"),
-            ("dev_d2d_mean_size", "Mean size"),
-            ("dev_d2d_small_pct", "Transfers below 2 KB"),
         ])],
     }),
     # The time of the communication. Its operations (memcpy, memset, NCCL) are
@@ -1631,10 +1612,9 @@ GPU_ASSESSMENT_UNITS.update({
     "dev_transfer_busy_pct": "%", "dev_h2d_transfers": "",
     "dev_transfer_gpu_pct": "%", "dev_transfer_kernel_pct": "%",
     "dev_d2d_transfers": "", "dev_d2d_volume": "MB",
-    "dev_d2d_mean_size": "B", "dev_d2d_small_pct": "%",
+    "dev_d2d_mean_size": "B",
     "dev_d2h_transfers": "", "dev_h2d_volume": "MB", "dev_d2h_volume": "MB",
     "dev_h2d_mean_size": "B", "dev_d2h_mean_size": "B",
-    "dev_h2d_small_pct": "%", "dev_d2h_small_pct": "%",
     "dev_processes_per_gpu": "", "dev_gpu_active_mean": "s",
     "dev_gpu_active_max": "s", "dev_gpu_active_balance": "%",
     "dev_gpu_launch_balance": "%", "dev_gpu_kernel_mean_spread": "",
@@ -4848,99 +4828,6 @@ def _build_kernel_time_profile_html(kernels, trace_list, trace_labels,
         + _io_plot_html(right) + "</div></div></div>")
 
 
-# Transfers between the Host and the GPUs: transfers below 2 KB and of 2 KB
-# or more, and the volume.
-TRANSFER_SMALL_COLOUR = "#f47230"
-TRANSFER_LARGE_COLOUR = "#257de0"
-TRANSFER_VOLUME_COLOUR = "#7fb3e0"
-
-
-TRANSFERS_NOTE = (
-    "<p class='trace-header-note'>The memory copies of the GPUs, added over "
-    "all of them. Many small transfers spend more time in the fixed cost of "
-    "each copy than in moving data. The communication kernels (NCCL) and "
-    "memset are not copies: their time is in Communication operations.</p>")
-
-
-def _build_transfers_plot_html(factors, trace_list, trace_labels):
-    """Transfers between the Host and the GPUs, and between GPUs: number
-    of transfers of each direction and execution, split into below 2 KB and
-    2 KB or more, and their volume (MB), in two panels. Returns "" without
-    transfers."""
-
-    rows = []
-    for direction, name in (("h2d", "Host\u2192GPU"),
-                            ("d2h", "GPU\u2192Host"),
-                            ("d2d", "GPU\u2192GPU")):
-        counts = [_clean_value(_read_metric(
-            factors, "dev_{}_transfers".format(direction), trace))
-            for trace in trace_list]
-        if not any(counts):
-            continue
-        for trace, label, count in zip(trace_list, trace_labels, counts):
-            if count is None:
-                continue
-            small = _clean_value(_read_metric(
-                factors, "dev_{}_small_pct".format(direction), trace))
-            volume = _clean_value(_read_metric(
-                factors, "dev_{}_volume".format(direction), trace))
-            rows.append(("{} \u00b7 {}".format(name, label), count, small,
-                         volume))
-    if not rows or not any(count for _label, count, _small, _volume in rows):
-        return ""
-    labels = [row[0] for row in rows]
-    fig = make_subplots(rows=1, cols=2, shared_yaxes=True,
-                        horizontal_spacing=0.06,
-                        subplot_titles=("Number of transfers",
-                                        "Volume (MB)"))
-    has_split = any(small is not None for _l, _c, small, _v in rows)
-    if has_split:
-        small_counts = [count * (small or 0.0) / 100.0
-                        for _l, count, small, _v in rows]
-        large_counts = [count - small_count for (_l, count, _s, _v),
-                        small_count in zip(rows, small_counts)]
-        for name, values, colour in (
-                ("Below 2 KB", small_counts, TRANSFER_SMALL_COLOUR),
-                ("2 KB or more", large_counts, TRANSFER_LARGE_COLOUR)):
-            fig.add_trace(go.Bar(
-                y=labels, x=values, orientation="h", name=name,
-                marker=dict(color=colour,
-                            line=dict(color="#ffffff", width=2)),
-                hovertemplate=("<b>%{y}</b><br>%{x:,.0f} transfers "
-                               + html.escape(name.lower())
-                               + "<extra></extra>"),
-            ), row=1, col=1)
-    else:
-        fig.add_trace(go.Bar(
-            y=labels, x=[count for _l, count, _s, _v in rows],
-            orientation="h", name="Transfers", showlegend=False,
-            marker=dict(color=TRANSFER_LARGE_COLOUR),
-            hovertemplate="<b>%{y}</b><br>%{x:,.0f} transfers<extra></extra>",
-        ), row=1, col=1)
-    fig.add_trace(go.Bar(
-        y=labels, x=[volume or 0.0 for _l, _c, _s, volume in rows],
-        orientation="h", name="Volume", showlegend=False,
-        marker=dict(color=TRANSFER_VOLUME_COLOUR),
-        hovertemplate="<b>%{y}</b><br>%{x:,.3f} MB<extra></extra>",
-    ), row=1, col=2)
-    height = 120 + 34 * len(labels)
-    fig.update_layout(
-        height=height, autosize=True, barmode="stack", bargap=0.3,
-        margin=dict(l=20, r=20, t=70, b=35),
-        legend=dict(orientation="h", yanchor="bottom",
-                    y=1.0 + 45.0 / height, xanchor="left", x=0.0),
-        paper_bgcolor="white", plot_bgcolor="white",
-    )
-    fig.update_xaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
-                     rangemode="tozero")
-    fig.update_yaxes(autorange="reversed", automargin=True,
-                     categoryorder="array", categoryarray=labels)
-    return ("<div class='cm-transfers-plot' role='img' aria-label='Number of "
-            "transfers below 2 KB and of 2 KB or more and volume of each "
-            "direction per execution (values in the table below)'>"
-            + _io_plot_html(fig) + "</div>")
-
-
 # Work per GPU plot: bars of the kernel-active time and of the launches of
 # each GPU; the busiest GPU in the dark colour.
 GPU_BAR_COLOUR = "#7fb3e0"
@@ -5927,20 +5814,47 @@ def _build_device_comm_bar_html(breakdown, trace_list, trace_labels):
             "(values in the table below)'>" + _io_plot_html(fig) + "</div>")
 
 
+def _size_text(size):
+    """Size in bytes as text: B, KB, MB or GB (powers of 1024)."""
+    if size is None:
+        return "\u2013"
+    for unit, factor in (("GB", 1 << 30), ("MB", 1 << 20), ("KB", 1 << 10)):
+        if size >= factor:
+            return "{0:.3g}\u00a0{1}".format(size / factor, unit)
+    return "{0:.0f}\u00a0B".format(size)
+
+
+def _duration_text(value_us):
+    """Duration in us as text, in us or ms."""
+    if value_us is None:
+        return "\u2013"
+    if value_us >= 1000.0:
+        return "{0:,.3g}\u00a0ms".format(value_us / 1000.0)
+    return "{0:,.3g}\u00a0\u00b5s".format(value_us)
+
+
 def _device_comm_table_html(rows, trace_list, trace_labels, export_name):
     """Table of Device communication operations (rows of
-    gpuassessment.create_device_comm_breakdown): per execution, the calls
-    per GPU and their mean duration, with the ratio to the first execution
-    below, and the % of the GPU time outside and overlapping with compute
-    kernels."""
+    gpuassessment.create_device_comm_breakdown), as the statistics of nsys:
+    one row per operation and execution (the operation once, over its
+    rows): calls per GPU and mean duration, with the ratio to the first
+    execution below, median and maximum duration, the % of the GPU time
+    outside and overlapping with compute kernels, and for the operations
+    with a size, the total, median and maximum size. The median is read from
+    a histogram (within about 9%). The column of the execution only with
+    two or more executions."""
 
-    head1 = ["<th rowspan='2' class='metric-column-header'>Operation</th>",
-             "<th rowspan='2'>Type</th>"]
-    head2 = []
-    for label in trace_labels:
-        head1.append("<th colspan='4'>{}</th>".format(html.escape(label)))
-        head2.append("<th>Calls per GPU</th><th>Mean (\u00b5s)</th>"
-                     "<th>Outside</th><th>Overlap</th>")
+    several = len(trace_list) > 1
+    sized = any(entry.get("sized") for row in rows
+                for entry in row["traces"].values())
+    head = ["<th class='metric-column-header'>Operation</th>"]
+    if several:
+        head.append("<th>Execution</th>")
+    head += ["<th>Calls per GPU</th>", "<th>Mean</th>", "<th>Median</th>",
+             "<th>Maximum</th>", "<th>Outside</th>", "<th>Overlap</th>"]
+    if sized:
+        head += ["<th>Size, total</th>", "<th>Median size</th>",
+                 "<th>Maximum size</th>"]
 
     def with_ratio(text, ratio):
         if ratio is None:
@@ -5950,76 +5864,181 @@ def _device_comm_table_html(rows, trace_list, trace_labels, export_name):
 
     body = []
     for row in rows:
-        cells = ["<td style='text-align:left'><code>{}</code></td>".format(
-                     html.escape(row["operation"])),
-                 "<td style='text-align:left'>{}</td>".format(html.escape(
-                     gpuassessment.DEVICE_COMM_TYPES.get(row["type"],
-                                                         row["type"])))]
-        for trace in trace_list:
-            entry = row["traces"].get(trace)
-            if entry is None:
-                cells.append("<td colspan='4'>\u2013</td>")
-                continue
-            mean = entry.get("mean_us")
+        shown = [(trace, label) for trace, label in zip(trace_list,
+                                                       trace_labels)
+                 if trace in row["traces"]]
+        for position, (trace, label) in enumerate(shown):
+            entry = row["traces"][trace]
+            cells = []
+            if position == 0:
+                cells.append(
+                    "<td style='text-align:left' rowspan='{}'><code>{}</code>"
+                    "<span class='cm-cell-ratio'>{}</span></td>".format(
+                        len(shown), html.escape(row["operation"]),
+                        html.escape(gpuassessment.DEVICE_COMM_TYPES.get(
+                            row["type"], row["type"]))))
+            if several:
+                cells.append("<td style='text-align:left'>{}</td>".format(
+                    html.escape(label)))
             cells.append(with_ratio("{0:,.1f}".format(
                 entry["calls_per_gpu"]), entry.get("calls_ratio")))
-            cells.append(with_ratio(
-                "{0:,.1f}".format(mean) if mean is not None else "\u2013",
-                entry.get("mean_ratio")))
+            cells.append(with_ratio(_duration_text(entry.get("mean_us")),
+                                    entry.get("mean_ratio")))
+            cells.append("<td>{}</td>".format(
+                _duration_text(entry.get("median_us"))))
+            cells.append("<td>{}</td>".format(
+                _duration_text(entry.get("max_us"))))
             cells.append("<td><strong>{0:.2f}%</strong></td>".format(
                 entry["outside_pct"]))
             cells.append("<td>{0:.2f}%</td>".format(entry["overlap_pct"]))
-        body.append("<tr>" + "".join(cells) + "</tr>")
+            if sized:
+                if entry.get("sized"):
+                    cells += ["<td>{}</td>".format(_size_text(entry[key]))
+                              for key in ("bytes", "size_median",
+                                          "size_max")]
+                else:
+                    cells.append("<td colspan='3'>\u2013</td>")
+            body.append("<tr>" + "".join(cells) + "</tr>")
     return (
         "<div class='metric-table-card gpu-assessment-card' "
         "data-export-name='{name}'>"
         "<div class='efficiency-table-wrapper'>"
         "<table class='metric-table device-hwc-indicators "
         "gpu-assessment-indicators cm-call-table'>"
-        "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
+        "<thead><tr>{head}</tr></thead>"
         "<tbody>{body}</tbody></table></div></div>").format(
             name=html.escape(export_name, quote=True),
-            head1="".join(head1), head2="".join(head2), body="".join(body))
+            head="".join(head), body="".join(body))
+
+
+# Operations of the table of the Device communication when none reaches
+# DEVICE_COMM_BAR_MIN: the largest ones.
+DEVICE_COMM_TABLE_MIN_ROWS = 5
 
 
 def _build_device_comm_html(breakdown, trace_list, trace_labels,
                             printable=False):
-    """Device communication operations: the bar, the table of the operations
-    with at least DEVICE_COMM_BAR_MIN % of the GPU time in some execution,
-    and the others in a folded table (open in the printable report).
+    """Device communication operations: the bar and the table of the
+    operations with at least DEVICE_COMM_BAR_MIN % of the GPU time in some
+    execution (when none reaches it, the DEVICE_COMM_TABLE_MIN_ROWS largest
+    ones); the others are only in device_communication_breakdown.csv.
     Returns "" without operations."""
 
     if not breakdown:
         return ""
-    main = [row for row in breakdown if _device_comm_largest(row)
-            >= DEVICE_COMM_BAR_MIN]
-    small = [row for row in breakdown if row not in main]
+    ranked = sorted(breakdown, key=lambda row: -_device_comm_largest(row))
+    main = [row for row in ranked
+            if _device_comm_largest(row) >= DEVICE_COMM_BAR_MIN]
+    if not main:
+        main = ranked[:DEVICE_COMM_TABLE_MIN_ROWS]
+    left_out = len(breakdown) - len(main)
     ratios = any(entry.get("calls_ratio") is not None
                  for row in breakdown for entry in row["traces"].values())
     note = (
         "<strong>Outside</strong>: communication while the GPU runs no "
         "compute kernel, in % of the GPU time; only this part lowers the "
         "factor. <strong>Overlap</strong>: communication at the same time "
-        "as compute kernels.{} All the values are in "
-        "<code>device_communication_breakdown.csv</code>.".format(
+        "as compute kernels. A median far from the mean, or a maximum far "
+        "from the median, means operations of very different duration.{} "
+        "{}".format(
             " Below the calls and the mean duration, the ratio to {}: more "
             "operations, or slower ones?".format(html.escape(trace_labels[0]))
-            if ratios else ""))
-    parts = ["<p class='trace-header-note'>" + note + "</p>",
-             _build_device_comm_bar_html(breakdown, trace_list,
-                                         trace_labels)]
-    if main:
-        parts.append(_device_comm_table_html(
-            main, trace_list, trace_labels, "complementary-device-comm"))
-    if small:
-        parts.append(
-            "<details class='cm-device-comm-small'{}><summary>{} operation{} "
-            "below {:g}% of the GPU time</summary>{}</details>".format(
-                " open" if printable else "", len(small),
-                "" if len(small) == 1 else "s", DEVICE_COMM_BAR_MIN,
-                _device_comm_table_html(small, trace_list, trace_labels,
-                                        "complementary-device-comm-small")))
-    return "".join(parts)
+            if ratios else "",
+            "{} operation{} below {:g}% of the GPU time {} only in "
+            "<code>device_communication_breakdown.csv</code>.".format(
+                left_out, "" if left_out == 1 else "s", DEVICE_COMM_BAR_MIN,
+                "is" if left_out == 1 else "are")
+            if left_out else "All the values are in "
+            "<code>device_communication_breakdown.csv</code>."))
+    return ("<p class='trace-header-note'>" + note + "</p>"
+            + _build_device_comm_bar_html(breakdown, trace_list, trace_labels)
+            + _device_comm_table_html(main, trace_list, trace_labels,
+                                      "complementary-device-comm"))
+
+
+# Copies by size: the copies, their time and their bytes in each size range.
+COPY_SIZE_SERIES = (("Copies", "#7fb3e0", 0), ("Time", "#f47230", 1),
+                    ("Bytes", "#245887", 2))
+
+
+def _build_copy_sizes_html(breakdown, trace_list, trace_labels):
+    """Copies by size: for each memory operation with a size (copies of each
+    direction, memset in nsys2prv traces), the % of its operations, of their
+    time and of their bytes in each range of
+    gpuassessment.COMM_SIZE_RANGES; one panel per operation, buttons per
+    execution (the last one shown). Returns "" without sizes."""
+
+    rows = [row for row in breakdown or []
+            if any(entry.get("ranges") for entry in row["traces"].values())]
+    shown = [(trace, label) for trace, label in zip(trace_list, trace_labels)
+             if any((row["traces"].get(trace) or {}).get("ranges")
+                    for row in rows)]
+    if not rows or not shown:
+        return ""
+    ranges = list(gpuassessment.COMM_SIZE_RANGES.values())
+    columns = min(2, len(rows))
+    lines = (len(rows) + columns - 1) // columns
+    fig = make_subplots(rows=lines, cols=columns,
+                        subplot_titles=[row["operation"] for row in rows],
+                        vertical_spacing=min(0.25, 0.6 / lines),
+                        horizontal_spacing=0.08)
+    per_view = len(rows) * len(COPY_SIZE_SERIES)
+    for view, (trace, _label) in enumerate(shown):
+        for index, row in enumerate(rows):
+            parts = (row["traces"].get(trace) or {}).get("ranges") or [
+                [0, 0.0, 0.0] for _range in ranges]
+            totals = [sum(part[k] for part in parts) for k in range(3)]
+            for name, colour, k in COPY_SIZE_SERIES:
+                fig.add_trace(go.Bar(
+                    x=ranges, visible=view == len(shown) - 1,
+                    y=[100.0 * part[k] / totals[k] if totals[k] else 0.0
+                       for part in parts],
+                    name=name, legendgroup=name,
+                    showlegend=index == 0 and view == len(shown) - 1,
+                    marker=dict(color=colour,
+                                line=dict(color="#ffffff", width=1)),
+                    customdata=[["{0:,.0f}".format(part[0]),
+                                 _duration_text(part[1]),
+                                 _size_text(part[2])] for part in parts],
+                    hovertemplate=(
+                        "<b>%{x}</b><br>" + name + ": %{y:.1f}%<br>"
+                        "%{customdata[0]} operations, %{customdata[1]}, "
+                        "%{customdata[2]}<extra></extra>")),
+                    row=index // columns + 1, col=index % columns + 1)
+    buttons = []
+    for view, (_trace, label) in enumerate(shown):
+        visible = [position // per_view == view
+                   for position in range(per_view * len(shown))]
+        legend = [visible[position] and (position % per_view)
+                  < len(COPY_SIZE_SERIES) for position in range(len(visible))]
+        buttons.append(dict(label=label, method="update",
+                            args=[{"visible": visible,
+                                   "showlegend": legend}]))
+    height = 120 + 280 * lines
+    fig.update_layout(
+        height=height, autosize=True, barmode="group", bargap=0.25,
+        margin=dict(l=20, r=20, t=110 if len(shown) > 1 else 80, b=20),
+        paper_bgcolor="white", plot_bgcolor="white",
+        legend=dict(orientation="h", yanchor="bottom",
+                    y=1.0 + 30.0 / height, xanchor="left", x=0.0),
+        updatemenus=[dict(type="buttons", direction="right",
+                          active=len(shown) - 1, buttons=buttons, x=0.0,
+                          xanchor="left", y=1.0 + 65.0 / height,
+                          yanchor="bottom", showactive=True)]
+        if len(shown) > 1 else [],
+    )
+    fig.update_yaxes(range=[0, 100], ticksuffix="%", showgrid=True,
+                     gridcolor="#e3e8ee", zeroline=False)
+    fig.update_xaxes(tickangle=0, tickfont=dict(size=11))
+    note = ("<p class='trace-header-note'>For each operation, the % of its "
+            "copies, of their time and of their bytes in each range of "
+            "size. Many small copies with a large share of the time and few "
+            "bytes are dominated by the fixed cost of each copy: group them. "
+            "The values are in <code>device_copy_sizes.csv</code>.</p>")
+    return (note + "<div class='cm-copy-sizes' role='img' aria-label='"
+            "Copies, time and bytes of each memory operation by range of "
+            "size (values in device_copy_sizes.csv)'>"
+            + _io_plot_html(fig) + "</div>")
 
 
 # Kernels listed in the Kernel Launch Configuration of the report (all of
@@ -6351,17 +6370,9 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         trace_list, trace_labels, printable=printable)
     for name in ("gpu_time", "device_comm"):
         cards[name] = _slide_figure("device_comm", cards[name])
-    # A direction without any transfer is left out.
-    spec = COMPLEMENTARY_CARDS["transfers"]
-    groups = [(label, rows) for label, rows in spec["groups"] if any(
-        _clean_value(_read_metric(gpu_usage, rows[0][0], trace))
-        for trace in trace_list)]
-    cards["transfers"] = card(
-        "transfers", groups, spec["table_label"]) if groups else ""
-    if cards["transfers"]:
-        cards["transfers"] = (
-            TRANSFERS_NOTE + _build_transfers_plot_html(
-                gpu_usage, trace_list, trace_labels) + cards["transfers"])
+    cards["copy_sizes"] = _build_copy_sizes_html(
+        metrics_result.get("device_comm_breakdown") or [], trace_list,
+        trace_labels)
     spec = COMPLEMENTARY_CARDS["device_comm"]
     groups = list(spec["groups"])
     if extrae and multi:

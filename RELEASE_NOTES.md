@@ -621,6 +621,20 @@
   distribution of the work can be seen with thousands of GPUs. The table
   *Idle time of each GPU* has the 10 GPUs at each end and the median one,
   instead of the first 64.
+- Device Communication Efficiency: the table *Communication operations* gives,
+  as the statistics of *nsys*, the mean, median and maximum duration of each
+  operation and, for copies and memset, the total, median and maximum size;
+  one row per operation and execution, with the operations of at least 1% of
+  the GPU time (the closed table of the smaller ones is removed; all are in
+  `device_communication_breakdown.csv`, which has the new columns). In
+  Extrae traces, the memory operations show the direction of the copies
+  (for example `cudaMemcpy (Host-to-Device)`). The new plot *Copies by size*
+  gives the % of the copies, of their time and of their bytes in six ranges
+  of size (also in the new `device_copy_sizes.csv`). It replaces *Transfers
+  between the Host and the GPUs* and the share of transfers below 2 KB, a
+  limit taken from one assessment (removed from the report,
+  `gpu_usage_metrics.csv` and the definitions). The sizes come from the same
+  reading of the trace as before.
 - The table *Values of each GPU* of Device Load Balance is no longer in the
   report: it repeated the values of the plot of the same section. All the GPUs
   are in `gpu_distribution.csv`, as before. In the same way, the table of the

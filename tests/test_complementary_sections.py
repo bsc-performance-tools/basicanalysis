@@ -23,7 +23,7 @@ class SectionOrderTests(unittest.TestCase):
 
     def test_blocks_go_in_one_section(self):
         bodies = {"kernel_plot": "<p>C</p>", "kernel_profile": "<p>K</p>",
-                  "transfers": "<p>T</p>", "gpu_time": "<p>G</p>",
+                  "copy_sizes": "<p>T</p>", "gpu_time": "<p>G</p>",
                   "hwc_active": "<p>A</p>", "sm": "<p>S</p>",
                   "counters_missing": "<p>N</p>"}
         html = ip._complementary_sections_html(bodies)
@@ -84,16 +84,22 @@ class Nsys2prvTransfersTest(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".prv") as prv:
             prv.write(self.PRV)
             prv.flush()
+            sizes = {}
             raw = scan_transfers(prv.name, 63000001, 63000002, kinds,
-                                 ["THREAD 1.1.2", "THREAD 1.1.3"])
+                                 ["THREAD 1.1.2", "THREAD 1.1.3"],
+                                 sizes=sizes)
             self.assertEqual(scan_transfers(
                 prv.name, None, None, kinds, []), {})
         self.assertEqual(raw, {
             "transfer_h2d_count": 2.0, "transfer_h2d_bytes": 4196.0,
-            "transfer_h2d_large_count": 1.0,
             "transfer_d2d_count": 1.0, "transfer_d2d_bytes": 2048.0,
-            "transfer_d2d_large_count": 1.0,
             "transfer_d2h_count": 1.0})
+        # The size of each copy and memset of each stream, in time order;
+        # the copy without size is left out.
+        self.assertEqual(sizes["THREAD 1.1.2"][1],
+                         [(4096.0, None), (100.0, None), (8.0, None)])
+        self.assertEqual(sizes["THREAD 1.1.3"][1], [(2048.0, None)])
+        self.assertEqual(sorted(sizes), ["THREAD 1.1.2", "THREAD 1.1.3"])
 
 
 def _extrae_result(traditional=False):
@@ -132,8 +138,8 @@ class ExtraeCardsTests(unittest.TestCase):
             result, traces, ["A", "B"], "device-hwc")
         self.assertNotIn("dev_h2d_transfers", cards["characterization"])
         self.assertNotIn("dev_gpu_busy", cards["characterization"])
-        self.assertIn("'dev_h2d_transfers'", cards["transfers"])
-        self.assertNotIn("dev_d2d_transfers", cards["transfers"])
+        # Without the breakdown of the operations, no copies by size.
+        self.assertEqual(cards["copy_sizes"], "")
         self.assertIn("'dev_transfer_time_ratio'", cards["comm_weight"])
         self.assertNotIn("dev_transfer_time_ratio", cards["kernel_scaling"])
 

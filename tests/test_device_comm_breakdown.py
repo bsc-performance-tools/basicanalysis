@@ -75,6 +75,56 @@ class DeviceCommByNameTests(unittest.TestCase):
         self.assertAlmostEqual(
             result['vectorized_elementwise_kernel']['time_us'], 60.0)
 
+    def test_sizes_of_the_copies(self):
+        # Extrae: the operation is the call; the copy gives its direction.
+        # Copies of 4 B (10 us) and one of 32 MB (5 ms); a copy without a
+        # communication keeps the name of the call.
+        rows = [('THREAD 1.1.2', 100.0 * k, 100.0 * k + 10.0, 3.0)
+                for k in range(9)]
+        rows.append(('THREAD 1.1.2', 1000.0, 6000.0, 3.0))
+        rows.append(('THREAD 1.1.2', 7000.0, 7001.0, 3.0))
+        sizes = {'THREAD 1.1.2': (
+            [100.0 * k + 10.0 for k in range(9)] + [1000.0],
+            [(4, 'd2h')] * 9 + [(32 << 20, 'h2d')])}
+        result = device_comm_by_name(
+            streams(1), memcpy_rows=rows, memory_names={3: 'cudaMemcpy'},
+            memcpy_sizes=sizes)
+        self.assertEqual(sorted(result), [
+            'cudaMemcpy', 'cudaMemcpy (Device-to-Host)',
+            'cudaMemcpy (Host-to-Device)'])
+        d2h = result['cudaMemcpy (Device-to-Host)']
+        self.assertEqual((d2h['count'], d2h['sized'], d2h['bytes']),
+                         (9, 9, 36.0))
+        self.assertEqual(d2h['ranges'][0], [9, 90.0, 36.0])
+        self.assertEqual(result['cudaMemcpy (Host-to-Device)']['ranges'][5],
+                         [1, 5000.0, float(32 << 20)])
+        self.assertNotIn('sized', result['cudaMemcpy'])
+        rows = create_device_comm_breakdown(
+            {'device_comm_by_name': {'t': result},
+             'count_devices': {'t': 1.0}, 'runtime': {'t': 1e4}}, ['t'])
+        entry = [row for row in rows if row['operation']
+                 == 'cudaMemcpy (Device-to-Host)'][0]['traces']['t']
+        # All equal: the median is the value (within the minimum and the
+        # maximum).
+        self.assertAlmostEqual(entry['median_us'], 10.0)
+        self.assertAlmostEqual(entry['size_median'], 4.0)
+        self.assertEqual(entry['size_max'], 4.0)
+
+    def test_histogram_median(self):
+        histogram = {}
+        for value in [1.0] * 5 + [1000.0] * 4:
+            gpuassessment.histogram_add(histogram, value)
+        self.assertAlmostEqual(gpuassessment.histogram_median(histogram),
+                               1.0, delta=0.1)
+        for value in [1000.0] * 2:
+            gpuassessment.histogram_add(histogram, value)
+        self.assertAlmostEqual(gpuassessment.histogram_median(histogram),
+                               1000.0, delta=100.0)
+        self.assertIsNone(gpuassessment.histogram_median([]))
+        self.assertEqual([gpuassessment.size_range_index(size) for size in
+                          (0, 255, 256, 4096, 1 << 20, 16 << 20, 1 << 40)],
+                         [0, 0, 1, 2, 4, 5, 5])
+
     def test_split_outside_and_overlap(self):
         # SendRecv 0-100 and 200-300 us, compute 50-250: 50 + 50 us outside.
         # memset on two streams at once: 10 us of the GPU, 20 us added.
@@ -182,9 +232,15 @@ class DeviceCommBreakdownTests(unittest.TestCase):
         self.assertEqual(table[0][:3], ['Operation', 'Type', '4 GPUs % GPU time'])
         self.assertEqual(table[1][:5], ['ncclDevKernel_SendRecv', 'NCCL',
                                         '60.000000', '30.00', '400.000'])
+        self.assertEqual(table[0][7:12], [
+            '4 GPUs Median duration (us)', '4 GPUs Maximum duration (us)',
+            '4 GPUs Bytes', '4 GPUs Median size (bytes)',
+            '4 GPUs Maximum size (bytes)'])
+        # All the steps take 400 us: median and maximum.
+        self.assertEqual(table[1][7:9], ['400.000', '400.000'])
         # Memory row: no operation in the second trace.
-        self.assertEqual(table[2][7:], ['0.000000', '0', '', '0.000000',
-                                        '0.000000'])
+        self.assertEqual(table[2][12:], ['0.000000', '0', '', '0.000000',
+                                         '0.000000', '', '', '', '', ''])
 
 
 class DeviceCommReportTests(unittest.TestCase):
@@ -197,10 +253,12 @@ class DeviceCommReportTests(unittest.TestCase):
                                        ['4 GPUs', '16 GPUs'])
         self.assertIn('ncclDevKernel_SendRecv', html)
         self.assertIn('Calls per GPU', html)
-        self.assertIn('2,000.0', html)
-        # memset (below 1 % of the GPU time) goes to the folded table.
-        self.assertIn('1 operation below 1% of the GPU time', html)
-        self.assertIn("cm-device-comm-small' open", _build_device_comm_html(
+        self.assertIn('2\u00a0ms', html)
+        self.assertIn('Median', html)
+        # memset (below 1 % of the GPU time) is only in the CSV.
+        self.assertIn('1 operation below 1% of the GPU time is only in', html)
+        self.assertNotIn('<code>CUDA memset</code>', html)
+        self.assertNotIn('cm-device-comm-small', _build_device_comm_html(
             rows, ['4.prv', '16.prv'], ['4 GPUs', '16 GPUs'], printable=True))
         self.assertEqual(_build_device_comm_html([], ['a'], ['A']), '')
 
