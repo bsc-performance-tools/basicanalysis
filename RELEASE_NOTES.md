@@ -657,6 +657,13 @@
 
 ### Fixes
 
+- Extrae GPU traces: Device communication operations named "Memory transfer"
+  although the trace has the name of the call (for example
+  `cudaMemcpyAsync`). The records of the event with the name are not always
+  in time order in the file (SIESTA 8N: 281 of 110,752 copies), and a start
+  was paired with the end of another copy. The name is now the value of the
+  event at the start of each copy, with the records sorted by time. The time
+  of the operations does not change.
 - Extrae traces whose `.pcf` was rewritten by another tool, with one space
   before the event codes, are now detected with their programming model. GPU
   traces with such a `.pcf` were analyzed as "Detailed mode", each GPU stream

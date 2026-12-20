@@ -98,10 +98,33 @@ class DeviceCommByNameTests(unittest.TestCase):
         rows = [('THREAD 1.1.2', 10.0, 20.0, 17.0),
                 ('THREAD 1.1.2', 30.0, 40.0, 17.0),
                 ('THREAD 1.2.2', 10.0, 20.0, 17.0)]
-        events = [('THREAD 1.1.2', 10.004, 20.0, 3.0),
-                  ('THREAD 1.1.2', 30.0, 40.0, 7.0)]
+        events = {'THREAD 1.1.2': ([10.004, 20.0, 30.0, 40.0],
+                                   [3.0, 0.0, 7.0, 0.0])}
         self.assertEqual([row[3] for row in extraegpu._named_transfers(
             rows, events)], [3.0, 7.0, 0.5])
+
+    def test_extrae_transfer_events_out_of_order(self):
+        # SIESTA 8N: the records of a stream are not always in time order.
+        # Paired in the order of the file, the copy at 100 us lost its name.
+        import extraegpu
+        prv = ('#Paraver (01/01/26 at 00:00):1000_ns:1(1):1:1(2:1)\n'
+               '2:1:1:1:2:100000:63000001:4:63000004:2850816\n'
+               '2:1:1:1:2:50000:63000001:3\n'
+               '2:1:1:1:2:60000:63000001:0\n'
+               '2:1:1:1:2:170000:63000001:0\n'
+               '2:1:1:1:1:100000:63000001:9\n')    # Host row: left out
+        with tempfile.NamedTemporaryFile('w', suffix='.prv') as f:
+            f.write(prv)
+            f.flush()
+            events = extraegpu._transfer_events(f.name, 63000001,
+                                                {'THREAD 1.1.2': 'D1'})
+        self.assertEqual(events, {'THREAD 1.1.2': (
+            [50.0, 60.0, 100.0, 170.0], [3.0, 0.0, 4.0, 0.0])})
+        rows = [('THREAD 1.1.2', 50.0, 60.0, 17.0),
+                ('THREAD 1.1.2', 100.0, 170.0, 17.0),
+                ('THREAD 1.1.2', 180.0, 190.0, 17.0)]
+        self.assertEqual([row[3] for row in extraegpu._named_transfers(
+            rows, events)], [3.0, 4.0, 0.5])
 
     def test_nothing_without_rows(self):
         self.assertEqual(device_comm_by_name(streams(2)), {})

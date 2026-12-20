@@ -53,8 +53,8 @@ from gpuassessment import (classify_cuda_call, device_comm_by_name,
                            parse_cuda_calls_by_name, NS_PER_US)
 from nsys2prvmetrics import (_pcf_values, _trace_units_per_us,
                              kernel_profile, parse_nsys2prv_timeline,
-                             scan_kernel_rows, short_kernel_name)
-from prvscan import record_blocks
+                             short_kernel_name)
+from prvscan import event_records, record_blocks, thread_keys
 
 CFG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        'cfgs', 'extrae-gpu')
@@ -534,25 +534,46 @@ def _timeline(path):
     return rows
 
 
+def _transfer_events(prv_file, code, threads):
+    """Records of the memory transfer event (code) of the GPU streams, in
+    time order: {thread_obj: ([time us], [value])}, the end (0) included.
+    The records are sorted by time: they are not always in time order in
+    the file (SIESTA 8N, Extrae: some copies of a stream are written after
+    later ones), so a start cannot be paired with the next end of the
+    file."""
+    key = str(int(code)).encode()
+    scale = _trace_units_per_us(prv_file)
+    wanted = thread_keys(threads)
+    records = {}
+    for thread, time_, events in event_records(prv_file, [code]):
+        thread_obj = wanted.get(thread)
+        if thread_obj is None:
+            continue
+        for index in range(0, len(events) - 1, 2):
+            if events[index] == key:
+                records.setdefault(thread_obj, []).append(
+                    (int(time_) / scale, float(events[index + 1])))
+    result = {}
+    for thread_obj, items in records.items():
+        # At the same time, the end of a copy before the start of the next.
+        items.sort()
+        result[thread_obj] = ([item[0] for item in items],
+                              [item[1] for item in items])
+    return result
+
+
 def _named_transfers(rows, events):
     """Transfers (rows of the state Memory transfer) with the value of the
-    memory transfer event that is open when each one starts; 0.5 (no event,
-    UNNAMED_TRANSFER) when there is none. events: the same kind of rows."""
-    by_thread = {}
-    for thread_obj, start, end, value in events:
-        by_thread.setdefault(thread_obj, []).append((start, end, value))
-    starts = {}
-    for thread_obj, items in by_thread.items():
-        items.sort()
-        starts[thread_obj] = [item[0] for item in items]
+    memory transfer event at the start of each one: the last record of the
+    event of its stream up to its start (_transfer_events); 0.5 (no event,
+    UNNAMED_TRANSFER) when it is the end (0) or there is none."""
     result = []
     for thread_obj, start, end, _state in rows:
-        name_value = 0.5
+        times, values = events.get(thread_obj, ((), ()))
         # The timelines have two decimals of a us.
-        index = bisect.bisect_right(starts.get(thread_obj, ()),
-                                    start + 0.02) - 1
-        if index >= 0 and by_thread[thread_obj][index][1] >= start:
-            name_value = by_thread[thread_obj][index][2]
+        index = bisect.bisect_right(times, start + 0.02) - 1
+        name_value = values[index] if index >= 0 and values[index] > 0 \
+            else 0.5
         result.append((thread_obj, start, end, name_value))
     return result
 
@@ -574,11 +595,11 @@ def device_comm(prv_file, pcf_path, per_device, thread_to_device,
     if transfers_rows:
         code = next((code for code, label in parse_pcf_event_types(pcf_path)
                      if TRANSFER_LABEL.search(label.strip())), None)
-        events = []
+        events = {}
         if code is not None:
             names.update((int(value), name) for value, name
                          in _pcf_values(pcf_path, code).items() if int(value))
-            events = scan_kernel_rows(prv_file, code, thread_to_device)
+            events = _transfer_events(prv_file, code, thread_to_device)
         transfers_rows = _named_transfers(transfers_rows, events)
 
     kernel_rows = _timeline(kernel_stats)
