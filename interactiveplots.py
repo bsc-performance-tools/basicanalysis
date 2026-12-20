@@ -1254,7 +1254,8 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "blocks": [
             ("kernel_plot", "Kernel profile (share, launches and duration)"),
             ("kernel_config", "Kernel profile (launch configuration)"),
-            ("kernel_profile", "Kernel profile (selected kernels)"),
+            ("kernel_profile", "Kernel time across executions (which kernels "
+                               "explain the change)"),
             # Only without the table of the kernels.
             ("characterization", "Kernel time"),
         ],
@@ -1280,7 +1281,6 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("gpu_plot", "Useful computation time and launches of each GPU"),
             ("gpu_distribution", "Busiest GPU and mean of the GPUs"),
             ("gpu_imbalance", "Kernel profile (busiest GPU minus the mean)"),
-            ("gpu_values", "Values of each GPU"),
         ],
         "reading": [
             ("Is one GPU different, or is the work spread unevenly?",
@@ -4781,17 +4781,27 @@ def _build_kernel_time_profile_html(kernels, trace_list, trace_labels,
                        gridcolor="#e3e8ee", zeroline=False)
     right.update_yaxes(title_text="Kernel time (s)", row=1, col=1)
 
-    title = ("<p class='trace-header-note'>The time of each kernel, in "
-             "seconds, and the sum of the selected ones.</p>")
+    title = ("<p class='trace-header-note'>The kernel time, in seconds, "
+             "added over all the launches and all the GPUs. "
+             + ("" if printable else
+                "Select the kernels whose time grows, and check in the sum "
+                "how much of the total change they explain. ")
+             + "With the same problem size, the sum of all the kernels "
+             "should stay constant.</p>")
+    left_title = "<p class='cm-kp-title'><strong>Time of each kernel</strong></p>"
+    right_title = ("<p class='cm-kp-title'><strong>Sum of all the kernels "
+                   "and of the selected ones</strong></p>")
     selected_names = ", ".join(html.escape(ordered[k]["display"])
                                for k in selected)
     if printable:
-        return (title + "<div class='cm-kernel-profile' role='img' "
+        return (title + left_title
+                + "<div class='cm-kernel-profile' role='img' "
                 "aria-label='Kernel time of each kernel per execution'>"
                 + _io_plot_html(left) + "</div><p>"
                 + ("Selected kernels, those that add the most kernel time: "
                    if adds_time else "Selected kernels: ")
-                + selected_names + "</p><div class='cm-kernel-profile-sum'>"
+                + selected_names + "</p>" + right_title
+                + "<div class='cm-kernel-profile-sum'>"
                 + _io_plot_html(right) + "</div>")
 
     data = {
@@ -4822,11 +4832,12 @@ def _build_kernel_time_profile_html(kernels, trace_list, trace_labels,
         + "<div class='cm-kernel-profile-box'>"
         "<script type='application/json' class='cm-kp-data'>"
         + json.dumps(data).replace("</", "<\\/") + "</script>"
-        "<div class='cm-kp-left' role='img' aria-label='Kernel time of each "
+        "<div>" + left_title
+        + "<div class='cm-kp-left' role='img' aria-label='Kernel time of each "
         "kernel per execution; click a bar to select or unselect the "
-        "kernel'>" + _io_plot_html(left) + "</div>"
-        "<div class='cm-kp-right'>"
-        "<p class='cm-kp-hint'>"
+        "kernel'>" + _io_plot_html(left) + "</div></div>"
+        "<div class='cm-kp-right'>" + right_title
+        + "<p class='cm-kp-hint'>"
         + ("Selected at the start: the kernels that add the most kernel "
            "time. " if adds_time else "")
         + "Select kernels in the list (filter by name) or click their bars; "
@@ -5174,7 +5185,8 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
     fig.update_yaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
                      rangemode="tozero")
     many = [_many_gpus(rows[trace]) for trace, _label in shown]
-    note = "Dashed line: mean of the GPUs. "
+    note = ("Useful computation time: time with at least one compute kernel "
+            "running on the GPU. Dashed line: mean of the GPUs. ")
     if not all(many):
         note += "Dark bar: the busiest GPU. "
     if any(many):
@@ -5184,9 +5196,11 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
                  "spread unevenly makes a slope.".format(
                      "The GPUs are" if all(many) else
                      "With more than {} GPUs, they are".format(MANY_GPUS)))
-    return ("<p class='trace-header-note'>" + note.strip() + "</p>"
+    note += (" Hover a GPU to see its values; all the GPUs are in "
+             "<code>gpu_distribution.csv</code>.")
+    return ("<p class='trace-header-note'>" + " ".join(note.split()) + "</p>"
             "<div class='cm-gpu-plot' role='img' aria-label='Kernel-active "
-            "time and launches of each GPU (values in the tables below)'>"
+            "time and launches of each GPU (values in gpu_distribution.csv)'>"
             + _io_plot_html(fig) + "</div>")
 
 
@@ -5577,7 +5591,9 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
             if top_compute != top_both:
                 annotations_per_view[-1].append(dict(
                     x=at_compute + 1, y=compute[top_compute],
-                    text="max. computation", showarrow=True, arrowhead=2,
+                    text="max. computation {0:.4g} s".format(
+                        compute[top_compute]),
+                    showarrow=True, arrowhead=2,
                     ax=60, ay=45, xanchor="left", font=dict(size=12)))
         else:
             fig.add_trace(go.Bar(
@@ -5655,12 +5671,15 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
         "<th>Maximum computation + communication</th><th>GPU</th>"
         "<th>Ratio = Device Communication Efficiency</th></tr></thead>"
         "<tbody>" + "".join(body) + "</tbody></table></div></div>")
+    # With one GPU per execution there is no plot: the table gives the
+    # values. With more GPUs, the plot marks both maxima (hover for values).
     if not any(len(rows[trace]) > 1 for trace, _label in shown):
         return table
     note = ("<strong>Dark blue</strong>: the GPU "
             "with the maximum computation. <strong>Black border</strong>: the "
             "GPU with the maximum computation + communication. The factor is "
-            "the first maximum divided by the second one.")
+            "the first maximum divided by the second one. Hover a GPU to see its "
+            "values.")
     if all(_many_gpus(rows[trace]) for trace, _label in shown):
         note = ("The GPUs are sorted from the most to the least computation + "
                 "communication. The factor is the maximum computation divided "
@@ -5671,8 +5690,8 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
                  "marked with text.".format(MANY_GPUS))
     return ("<p class='trace-header-note'>" + note + "</p>"
             "<div class='cm-gpu-plot' role='img' aria-label='Computation and "
-            "communication of each GPU (maxima in the table below)'>"
-            + _io_plot_html(fig) + "</div>" + table)
+            "communication of each GPU, with both maxima marked'>"
+            + _io_plot_html(fig) + "</div>")
 
 
 # Calls listed in the CUDA call breakdown of the report (all of them are in
@@ -6159,85 +6178,6 @@ def _build_kernel_scaling_html(rows, kernels, trace_list, trace_labels):
             body="".join(body))
 
 
-def _build_gpu_distribution_html(rows, trace_list, trace_labels):
-    """Work per GPU (Extrae GPU traces): for each execution, a table with
-    one row per GPU (processes, kernel-active time with a bar in % of the
-    busiest GPU, launches, mean kernel duration), from
-    gpuassessment.create_gpu_distribution. Returns ""
-    without rows."""
-
-    blocks = []
-    shown_traces = [(trace, label) for trace, label in zip(trace_list,
-                                                           trace_labels)
-                    if rows.get(trace)]
-    for trace, label in shown_traces:
-        gpus = rows[trace]
-        body = []
-        row_groups = _gpu_row_groups(
-            [gpu["active_s"] for gpu in gpus],
-            "The {} GPUs with the most useful computation time",
-            "The {} GPUs with the least useful computation time")
-        titles = {rows_[0]: title for title, rows_ in row_groups}
-        for index in (index for _title, rows_ in row_groups
-                      for index in rows_):
-            gpu = gpus[index]
-            body.append(_gpu_group_row(titles.get(index), 6))
-            pct = gpu["active_pct_max"]
-            bar = ("<div style='background:#e5e7eb;border-radius:2px;"
-                   "height:8px;width:120px;display:inline-block;"
-                   "vertical-align:middle;margin-right:6px'>"
-                   "<div style='background:#2563eb;border-radius:2px;"
-                   "height:8px;width:{0:.0f}%'></div></div>"
-                   .format(max(0.0, min(100.0, pct)))
-                   if pct is not None else "")
-            body.append(
-                "<tr><td style='text-align:left'><code>{device}</code></td>"
-                "<td>{processes}</td><td>{active:.3f}\u00a0s</td>"
-                "<td style='text-align:left;white-space:nowrap'>{bar}"
-                "{pct}</td><td>{launches}</td><td>{mean}</td></tr>".format(
-                    device=html.escape(str(gpu["device"])),
-                    processes=gpu["processes"], active=gpu["active_s"],
-                    bar=bar,
-                    pct="{0:.1f}%".format(pct) if pct is not None
-                    else "\u2013",
-                    launches="{0:,.0f}".format(gpu["launches"])
-                    if gpu["launches"] is not None else "\u2013",
-                    mean="{0:,.1f}\u00a0\u00b5s".format(gpu["mean_us"])
-                    if gpu["mean_us"] is not None else "\u2013"))
-        if _many_gpus(gpus):
-            body.append("<tr><td colspan='6' style='text-align:left'>All the "
-                        "GPUs are in <code>gpu_distribution.csv</code></td>"
-                        "</tr>")
-        table = (
-            "<div class='metric-table-card gpu-assessment-card' "
-            "data-export-name='complementary-gpu-distribution'>"
-            "<div class='efficiency-table-wrapper'>"
-            "<table class='metric-table device-hwc-indicators "
-            "gpu-assessment-indicators cm-call-table'>"
-            "<thead><tr><th class='metric-column-header'>GPU</th>"
-            "<th>Processes</th><th>Useful computation time</th>"
-            "<th>% of the busiest GPU</th><th>Launches</th>"
-            "<th>Mean kernel duration</th></tr></thead>"
-            "<tbody>{}</tbody></table></div></div>").format("".join(body))
-        blocks.append(
-            "<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
-            "4px 0'>{label}: {count} GPU{plural}</p>{table}".format(
-                label=html.escape(label), count=len(gpus),
-                plural="" if len(gpus) == 1 else "s", table=table))
-    if not blocks:
-        return ""
-    note = (
-        "Useful computation time: time with at least "
-        "one compute kernel running on the GPU (the base of the Device Load "
-        "Balance). Mean kernel duration: kernel time added over the streams "
-        "of the GPU / launches. GPUs are told apart by the GPU labels of the "
-        "trace; with older Extrae versions every process can label its GPU "
-        "as D1. All the GPUs are in <code>gpu_distribution.csv</code>.")
-    return (
-        "<p class='trace-header-note'>{}</p>{}".format(
-            note, "".join(blocks)))
-
-
 def _has_kernel_profile(metrics_result):
     """Whether the traces have the kernel profile (kernels by name with
     their launches and durations, per GPU, per stream): Extrae GPU traces
@@ -6505,9 +6445,6 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                     trace_list, trace_labels))
             cards["gpu_imbalance"] = _build_gpu_imbalance_plot_html(
                 metrics_result.get("gpu_imbalance") or {}, trace_list,
-                trace_labels)
-            cards["gpu_values"] = _build_gpu_distribution_html(
-                metrics_result.get("gpu_distribution") or {}, trace_list,
                 trace_labels)
         cards["gpu_distribution"] = distribution
 
@@ -7118,6 +7055,9 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
             overflow: hidden;
             text-overflow: ellipsis;
             font-size: 12px;
+        }}
+        .device-hwc-analysis .cm-kp-title {{
+            margin: 4px 0;
         }}
         .device-hwc-analysis .cm-kp-hint,
         .device-hwc-analysis .cm-kp-status {{

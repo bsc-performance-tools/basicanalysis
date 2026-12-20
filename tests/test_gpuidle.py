@@ -176,10 +176,9 @@ class FactorTests(unittest.TestCase):
             {"device": "n:D2", "compute_us": 4.0e6, "comm_us": 1.0e6,
              "idle_us": 1.0e6, "idle": None}]}}, ["t"])
         html = ip._build_gpu_time_html(rows, ["t"], ["T"])
-        row = html[html.index("<tbody>"):]
-        self.assertLess(row.index("4.0000 s"), row.index("n:D2"))
-        self.assertLess(row.index("6.0000 s"), row.index("n:D1"))
-        self.assertIn("66.67%", row)
+        # The plot marks both maxima, without the table.
+        self.assertNotIn("<tbody>", html)
+        self.assertIn("max. 6 s", html)
         self.assertEqual(ip._build_gpu_time_html({}, ["t"], ["T"]), "")
         self.assertIn("cm-gpu-plot", html)
         # One GPU: the table without the plot.

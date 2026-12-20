@@ -786,13 +786,11 @@ class ExtraeGpuTest(unittest.TestCase):
         rows = gpuassessment.create_gpu_distribution(raw, ['t'])
         self.assertAlmostEqual(rows['t'][1]['active_pct_max'], 40.0)
         self.assertAlmostEqual(rows['t'][0]['mean_us'], 0.75)
-        html_text = interactiveplots._build_gpu_distribution_html(
-            rows, ['t'], ['T1'])
-        self.assertIn('<code>n1:D2</code>', html_text)
-        self.assertIn('40.0%', html_text)
         plot = interactiveplots._build_gpu_distribution_plot_html(
             rows, ['t'], ['T1'])
         self.assertIn('Useful computation time (s)', plot)
+        self.assertIn('n1:D2', plot)
+        self.assertIn('gpu_distribution.csv', plot)
         self.assertIn('"showticklabels":true', plot)
         # More than 16 GPUs in one execution: the names are still shown, in
         # every execution (vertical and smaller).
@@ -805,8 +803,6 @@ class ExtraeGpuTest(unittest.TestCase):
                       '"tickfont":{"size":10},"showticklabels":true,'
                       '"tickangle":-90', plot)
         self.assertEqual(interactiveplots._build_gpu_distribution_plot_html(
-            {}, ['t'], ['T1']), '')
-        self.assertEqual(interactiveplots._build_gpu_distribution_html(
             {}, ['t'], ['T1']), '')
 
 
