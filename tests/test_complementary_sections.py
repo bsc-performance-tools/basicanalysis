@@ -163,6 +163,41 @@ class ExtraeCardsTests(unittest.TestCase):
             result, traces, ["A", "B"], "device-hwc")
         self.assertNotIn("dev_transfer_time_ratio", cards["comm_weight"])
 
+    def test_orchestration_tables_keep_what_the_plots_do_not_show(self):
+        result, traces = _extrae_result()
+        usage = result["gpu_usage_factors"]
+        for key in ("dev_compute_gpu_pct", "dev_idle_pct", "dev_idle_time",
+                    "dev_idle_min", "dev_idle_max", "dev_idle_mpi"):
+            usage[key] = {"a": 10.0, "b": 20.0}
+        for key in ("dev_no_kernel_in_mpi", "dev_launches_per_mpi"):
+            usage[key] = {"a": 50.0, "b": 60.0}
+        # Without the plots: the whole tables.
+        cards, _keys = ip._build_complementary_cards(
+            result, traces, ["A", "B"], "device-hwc")
+        self.assertIn("dev_compute_gpu_pct", cards["idle"])
+        self.assertIn("dev_idle_mpi", cards["idle"])
+        # With them: only the rows that they do not show.
+        gpu = {"device": "n:g0", "runtime_s": 1.0, "compute_s": 0.5,
+               "comm_s": 0.1, "idle_pct": 40.0, "idle_split": {"mpi": 30.0},
+               "busy_split": {"other": 60.0}}
+        result["gpu_time"] = {trace: [dict(gpu)] for trace in traces}
+        result["mpi_gpu_states"] = {trace: {
+            "mpi_gpu_idle": 40.0, "mpi_gpu_busy": 5.0, "nompi_gpu_busy": 45.0,
+            "nompi_gpu_idle": 10.0} for trace in traces}
+        cards, _keys = ip._build_complementary_cards(
+            result, traces, ["A", "B"], "device-hwc")
+        self.assertIn("dev_idle_min", cards["idle"])
+        self.assertNotIn("dev_compute_gpu_pct", cards["idle"])
+        self.assertNotIn("dev_idle_mpi", cards["idle"])
+        self.assertIn("Host in MPI, no kernel", cards["host_mpi"])
+        self.assertIn("From the plot", cards["host_mpi"])
+        self.assertNotIn("dev_no_kernel_in_mpi", cards["host_mpi"])
+        # A plot without an execution: the whole table.
+        del result["mpi_gpu_states"]["b"]
+        cards, _keys = ip._build_complementary_cards(
+            result, traces, ["A", "B"], "device-hwc")
+        self.assertNotIn("From the plot", cards["host_mpi"])
+
     def test_kernel_time_change_without_ratios(self):
         """Device Computation Scalability: what changes, with real values;
         the time of all the kernels is in Kernel Time Distribution."""
@@ -178,6 +213,16 @@ class ExtraeCardsTests(unittest.TestCase):
         self.assertIn("kernel-scaling", body)
         self.assertNotIn("_ratio'", body)
         self.assertNotIn("\u00d7", body.replace("\\u00d7", "\u00d7"))
+        # A single kernel name: a note instead of the same bars again.
+        self.assertIn("a single kernel name (<code>k</code>)",
+                      cards["kernel_profile"])
+        self.assertNotIn("cm-kernel-profile", cards["kernel_profile"])
+        result["kernel_launch_config"].append({
+            "kernel": "m", "display": "m",
+            "traces": {t: {"pct": 10.0, "launches": 1, "time_us": 1.0,
+                           "mean_us": 1.0} for t in traces}})
+        cards, _keys = ip._build_complementary_cards(
+            result, traces, ["A", "B"], "device-hwc")
         self.assertIn("cm-kernel-profile", cards["kernel_profile"])
         self.assertEqual(ip.COMPLEMENTARY_PART_SECTION["kernel_profile"],
                          "characterization")

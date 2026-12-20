@@ -1471,6 +1471,9 @@ COMPLEMENTARY_CARDS = OrderedDict([
     # Time of the GPUs, with the idle time by Host activity (gpuidle).
     ("idle", {
         "table_label": "Time of the GPUs",
+        # Rows also with the plot (the others are in it).
+        "plot_rows": ("dev_idle_time", "dev_idle_min", "dev_idle_max",
+                      "dev_hwc_gpu_active"),
         "groups": [(None, [
             ("dev_compute_gpu_pct", "Compute kernels"),
             ("dev_transfer_gpu_pct", "Communication outside compute kernels"),
@@ -1494,6 +1497,8 @@ COMPLEMENTARY_CARDS = OrderedDict([
     # (Orchestration evidence of the POP GPU assessments.)
     ("host_mpi", {
         "table_label": "GPU activity and Host MPI",
+        # Rows also with the plot (the others are ratios of its parts).
+        "plot_rows": ("dev_launches_per_mpi", "host_time_between_mpi"),
         "extrae_groups": [(None, [
             ("dev_no_kernel_in_mpi",
              "No Kernel Running During Host MPI (% of Host MPI time)"),
@@ -6252,6 +6257,33 @@ def _slide_figure(section, body):
     return "<div data-slide-figure='{}'>{}</div>".format(section, body)
 
 
+# Kernel time across executions when the traces have one kernel name.
+ONE_KERNEL_NOTE = (
+    "<p class='trace-header-note'>The traces have a single kernel name "
+    "(<code>{}</code>), so its time is the whole kernel time: see its change "
+    "in Device Computation Scalability. With several kernel names, this "
+    "block shows which kernels explain the change.</p>")
+
+
+def _only_rows(groups, keys):
+    """Groups of a table with only the rows of keys; empty groups are left
+    out."""
+    kept = [(label, [row for row in rows if row[0] in keys])
+            for label, rows in groups]
+    return [(label, rows) for label, rows in kept if rows]
+
+
+# The two shares of the MPI time that the plot gives (the table keeps the
+# others).
+HOST_MPI_NOTE = (
+    "<p class='trace-header-note'>From the plot: the MPI time without "
+    "kernels running is the first part relative to the first two (No Kernel "
+    "Running During Host MPI), and the time without kernels in MPI is the "
+    "first part relative to the first and the last (Host in MPI While No "
+    "Kernel Runs). When most of the MPI time has no kernel, check whether "
+    "kernels could run during the MPI calls.</p>")
+
+
 # How the rows of the communication time relative to the GPU time, busy time
 # and kernel time give the Device Communication Efficiency.
 COMM_WEIGHT_NOTE = (
@@ -6365,8 +6397,13 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     if multi and profile:
         kernels = metrics_result.get("kernel_launch_config") or []
         # All the kernels by name: in Kernel Time Distribution, folded.
-        cards["kernel_profile"] = _build_kernel_time_profile_html(
-            kernels, trace_list, trace_labels, printable=printable)
+        # With a single kernel name, its time is the total of the kernels:
+        # the plots would repeat the same bars.
+        names = {row.get("display") for row in kernels}
+        cards["kernel_profile"] = (
+            ONE_KERNEL_NOTE.format(html.escape(str(names.pop())))
+            if len(names) == 1 else _build_kernel_time_profile_html(
+                kernels, trace_list, trace_labels, printable=printable))
         # Device Computation Scalability: only what changes.
         # Matched by kernel name: each group of a comparison apart.
         scaling = metrics_result.get("kernel_scaling") or [
@@ -6410,18 +6447,26 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     # Device Orchestration Efficiency: the idle time of the GPUs.
     spec = COMPLEMENTARY_CARDS["idle"]
     # Without the Host activities that take no idle time in any execution.
-    cards["idle"] = card("gpu-idle", nonzero_rows(
+    groups = nonzero_rows(
         gpu_usage, spec["groups"],
         keep=[row[0] for label, rows in spec["groups"] for row in rows
-              if label is None or not row[0].startswith("dev_idle_")]),
-        spec["table_label"])
-    if cards["idle"]:
-        cards["idle"] = _slide_figure(
-            "orchestration", _build_gpu_idle_bar_html(
-                metrics_result.get("gpu_time") or {}, trace_list,
-                trace_labels)) + cards["idle"]
+              if label is None or not row[0].startswith("dev_idle_")])
+    gpu_time = metrics_result.get("gpu_time") or {}
+    idle_plot = _build_gpu_idle_bar_html(gpu_time, trace_list, trace_labels)
+    if idle_plot and all(
+            gpu_time.get(trace) and all(
+                gpu.get("idle_split") is not None
+                and gpu.get("busy_split") is not None
+                for gpu in gpu_time[trace]) for trace in trace_list):
+        # The plot has every execution: the table keeps what it does not
+        # show.
+        groups = _only_rows(groups, spec["plot_rows"])
+    cards["idle"] = card("gpu-idle", groups, spec["table_label"])
+    if cards["idle"] or idle_plot:
+        cards["idle"] = _slide_figure("orchestration", idle_plot) \
+            + cards["idle"]
         cards["idle_each"] = _build_gpu_idle_table_html(
-            metrics_result.get("gpu_time") or {}, trace_list, trace_labels)
+            gpu_time, trace_list, trace_labels)
     spec = COMPLEMENTARY_CARDS["streams"]
     cards["streams"] = card(
         "streams", spec["groups"], spec["table_label"]) if profile else ""
@@ -6486,13 +6531,18 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                 trace_labels)
         cards["gpu_distribution"] = distribution
 
-    cards["host_mpi"] = card(
-        "host-mpi", COMPLEMENTARY_CARDS["host_mpi"]["extrae_groups"],
-        COMPLEMENTARY_CARDS["host_mpi"]["table_label"]) if extrae else ""
-    if cards["host_mpi"]:
-        cards["host_mpi"] = _build_mpi_gpu_states_bar_html(
-            metrics_result.get("mpi_gpu_states") or {}, trace_list,
-            trace_labels) + cards["host_mpi"]
+    spec = COMPLEMENTARY_CARDS["host_mpi"]
+    mpi_states = metrics_result.get("mpi_gpu_states") or {}
+    mpi_plot = _build_mpi_gpu_states_bar_html(
+        mpi_states, trace_list, trace_labels) if extrae else ""
+    groups = spec["extrae_groups"]
+    if mpi_plot and all(mpi_states.get(trace) for trace in trace_list):
+        groups = _only_rows(groups, spec["plot_rows"])
+        mpi_plot += HOST_MPI_NOTE
+    cards["host_mpi"] = card("host-mpi", groups, spec["table_label"]) \
+        if extrae else ""
+    if cards["host_mpi"] or mpi_plot:
+        cards["host_mpi"] = mpi_plot + cards["host_mpi"]
 
     spec = COMPLEMENTARY_CARDS["host_offload"]
     offload = metrics_result.get("host_offload_factors") or {}

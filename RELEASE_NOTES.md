@@ -621,6 +621,16 @@
   distribution of the work can be seen with thousands of GPUs. The table
   *Idle time of each GPU* has the 10 GPUs at each end and the median one,
   instead of the first 64.
+- Device Orchestration Efficiency: the tables under the plots keep only what
+  the plots do not show. *Time of the GPUs* keeps the mean idle time in
+  seconds and the least and most idle GPU; *GPU activity and Host MPI* keeps
+  the kernel launches per MPI call and the mean Host time between MPI calls,
+  with a note on how to read the two MPI shares in the plot. When a plot is
+  missing for an execution, the table has all its rows. All the values are
+  still in ``gpu_usage_metrics.csv``.
+- Kernel Time Distribution: with a single kernel name (for example ``??``),
+  *Kernel time across executions* is a short note instead of the same bars
+  three times.
 - Device Communication Efficiency, table *Communication time relative to the
   GPU time, busy time and kernel time*: a note says how its rows give the
   factor (about 1 / (1 + D / compute kernel time), or 100% minus D / busy

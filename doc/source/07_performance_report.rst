@@ -523,6 +523,10 @@ falls. Two plots show which kernels are responsible:
   the list or click their bars. The text under the list says how much of the
   change between the first and the last execution they explain.
 
+When the traces have a single kernel name (for example ``??`` when the names
+are not resolved), its time is the whole kernel time, and the block is a note
+that points to Device Computation Scalability.
+
 At the start, the kernels that add the most time are selected. For example, if
 the sum of all the kernels grows from 100 s to 130 s and the sum of two
 selected kernels from 20 s to 47 s, these two kernels explain 90% of the
@@ -642,7 +646,9 @@ in seconds:
 
 Each bar adds up the time of each activity: it is not a timeline. The bars
 are the mean of the GPUs, and the factor is 100% minus the idle time of the
-least idle GPU; the table gives the mean, the least and the most idle GPU.
+least idle GPU. The table under the plot gives what the plot does not show:
+the mean idle time in seconds and the idle time of the least and the most idle
+GPU (with all the rows, when the plot is missing for an execution).
 
 * **Idle with the Host in other work**: the Host does not feed the GPU. Look
   for work that can be moved to the GPU or done while a kernel runs.
@@ -658,7 +664,13 @@ The plot says what happens at the same time, not what causes the idle time.
 GPUs, the 10 least idle, the median and the 10 most idle). Two more blocks
 complete the section: **Streams of each process**, with the streams that run
 kernels and how often two or more run at once, and **Kernels running during
-Host MPI** (Extrae traces with MPI).
+Host MPI** (Extrae traces with MPI). Its plot splits the time of the
+processes into Host in MPI or not, with kernels running or not. *No Kernel
+Running During Host MPI* is the first part relative to the first two, and
+*Host in MPI While No Kernel Runs* the first part relative to the first and
+the last; the table keeps the kernel launches per MPI call and the mean Host
+time between MPI calls. In the interactive report only the first block of a
+section is open at the start.
 
 
 Offloading Efficiency
