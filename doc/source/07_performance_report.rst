@@ -580,18 +580,33 @@ gives the values instead of the plot.
 kernels, memory copies, memset (only *nsys2prv* traces) and the kernels given
 with ``--comm-kernels``. Only the time **outside** compute kernels lowers the
 factor; the **overlap** is communication at the same time as compute kernels.
-With several executions, the table gives the calls per GPU and the mean
-duration of each one, with their ratio to the first execution: more
-operations per GPU and slower operations both lower the factor. All the
-operations are in ``device_communication_breakdown.csv``.
+As the statistics of *nsys*, the table gives for each operation the calls per
+GPU, the mean, median and maximum duration and, for copies and memset, the
+total, median and maximum size. The mean alone can describe none of the
+operations: for example, 31 copies of a few bytes and one of 384 MB have a
+mean that is far from all of them, while the median and the maximum show the
+two kinds. The median is read from a histogram, so it is accurate to about 9%.
+With several executions, the table has one row per execution, and the calls
+per GPU and the mean duration have their ratio to the first execution: more
+operations per GPU and slower operations both lower the factor. The table has
+the operations with at least 1% of the GPU time; all of them are in
+``device_communication_breakdown.csv``.
 
-**Transfers between the Host and the GPUs** shows the number of memory copies
-in each direction, separated into below 2 KB and 2 KB or more, and their
-volume; the table adds the mean size. Many small copies spend more time in
-the fixed cost of each copy than in moving data. *nsys2prv* traces also give
-the copies between GPUs. They need the size of the copies in the trace (the
-*Memcopy size* event); without it, only the number is shown. The NCCL kernels
-and memset are not copies and are not counted here.
+In Extrae traces the memory operation is the call (for example,
+``cudaMemcpy``), and the direction of each copy is read from its communication
+record: the table shows, for example, ``cudaMemcpy (Host-to-Device)``. The
+duration of a copy is its state *Memory transfer* on the GPU stream. In
+*nsys2prv* traces the operation already has the direction, and the size needs
+the *Memcopy size* event; without it, only the time is shown.
+
+**Copies by size** shows, for each memory operation with a size, the % of its
+copies, of their time and of their bytes in each range of size (below 256 B,
+256 B to 4 KB, 4 KB to 64 KB, 64 KB to 1 MB, 1 MB to 16 MB, 16 MB or more).
+Many small copies with a large share of the time and few bytes are dominated
+by the fixed cost of each copy: group them. For example, in a Laplace solver
+(Extrae, MPI+CUDA with streams), 8,000 copies of 4 bytes from the GPU (one
+value per iteration) take 30% of the time of the copies and move almost no
+data. The values are in ``device_copy_sizes.csv``.
 
 **Communication time relative to the GPU time, busy time and kernel time**
 gives the communication time outside compute kernels :math:`D` relative to the

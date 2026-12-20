@@ -44,6 +44,7 @@ The labels of the tables below are the names of metrics/definitions.yaml
 
 from __future__ import print_function, division
 
+import bisect
 import math
 import os
 import re
@@ -101,15 +102,9 @@ host_calls_raw_data_doc = OrderedDict(
        ('transfer_h2d_bytes', 'Bytes of the Host-to-Device transfers'),
        ('transfer_d2h_count', 'Device-to-Host transfers (total)'),
        ('transfer_d2h_bytes', 'Bytes of the Device-to-Host transfers'),
-       ('transfer_h2d_large_count', 'Host-to-Device transfers of 2 KB or '
-        'more'),
-       ('transfer_d2h_large_count', 'Device-to-Host transfers of 2 KB or '
-        'more'),
        # nsys2prv traces.
        ('transfer_d2d_count', 'Device-to-Device transfers (total)'),
        ('transfer_d2d_bytes', 'Bytes of the Device-to-Device transfers'),
-       ('transfer_d2d_large_count', 'Device-to-Device transfers of 2 KB or '
-        'more'),
        ('kernel_streams_total', 'GPU streams with kernels (total over the '
         'processes)'),
        ('kernel_stream_processes', 'Processes with GPU streams with kernels'),
@@ -196,15 +191,12 @@ mod_gpu_usage_doc = OrderedDict([
     ('dev_h2d_transfers', 'Host-to-Device Transfers'),
     ('dev_h2d_volume', 'Host-to-Device Volume (MB)'),
     ('dev_h2d_mean_size', 'Mean Host-to-Device Transfer Size (bytes)'),
-    ('dev_h2d_small_pct', 'Host-to-Device Transfers below 2 KB (%)'),
     ('dev_d2h_transfers', 'Device-to-Host Transfers'),
     ('dev_d2h_volume', 'Device-to-Host Volume (MB)'),
     ('dev_d2h_mean_size', 'Mean Device-to-Host Transfer Size (bytes)'),
-    ('dev_d2h_small_pct', 'Device-to-Host Transfers below 2 KB (%)'),
     ('dev_d2d_transfers', 'Device-to-Device Transfers'),
     ('dev_d2d_volume', 'Device-to-Device Volume (MB)'),
     ('dev_d2d_mean_size', 'Mean Device-to-Device Transfer Size (bytes)'),
-    ('dev_d2d_small_pct', 'Device-to-Device Transfers below 2 KB (%)'),
     # Work of each GPU (Extrae GPU traces).
     ('dev_processes_per_gpu', 'Processes per GPU'),
     ('dev_gpu_active_mean', 'Kernel-Active Time per GPU, Mean (s)'),
@@ -961,12 +953,6 @@ def create_gpu_usage_factors(raw_data, trace_list):
             if count:
                 factors['dev_{}_mean_size'.format(direction)][trace] = (
                     volume / count)
-                large = _number(_raw(
-                    raw_data, 'transfer_{}_large_count'.format(direction),
-                    trace))
-                if large is not None:
-                    factors['dev_{}_small_pct'.format(direction)][trace] = (
-                        100.0 * (count - large) / count)
         _gpu_distribution_factors(factors, raw_data, trace)
     return factors
 
@@ -1534,13 +1520,98 @@ DEVICE_COMM_TYPES = OrderedDict([
 ])
 
 
+# Size ranges of the copies (bytes, upper limit excluded; None: no limit),
+# for the plot Copies by size: factors of 16.
+COMM_SIZE_RANGES = OrderedDict([
+    (256, 'below 256 B'),
+    (4096, '256 B to 4 KB'),
+    (65536, '4 KB to 64 KB'),
+    (1 << 20, '64 KB to 1 MB'),
+    (16 << 20, '1 MB to 16 MB'),
+    (None, '16 MB or more'),
+])
+# Logarithmic histograms of the durations and sizes: bins per power of 2
+# (each bin about 9% wide). The median is read from them.
+HISTOGRAM_BINS_PER_OCTAVE = 8
+# Directions of the copies (Extrae: from the communication of the copy).
+COPY_DIRECTIONS = OrderedDict([('h2d', 'Host-to-Device'),
+                               ('d2h', 'Device-to-Host'),
+                               ('d2d', 'Device-to-Device')])
+
+
+def _histogram_bin(value):
+    """Bin of a positive value in the logarithmic histograms."""
+    return int(math.floor(HISTOGRAM_BINS_PER_OCTAVE
+                          * math.log(max(value, 1e-9), 2)))
+
+
+def histogram_add(histogram, value):
+    """Count value in histogram ({bin: count})."""
+    key = _histogram_bin(value)
+    histogram[key] = histogram.get(key, 0) + 1
+
+
+def histogram_median(histogram, low=None, high=None):
+    """Median of the values of a histogram ([[bin, count]] or {bin: count}):
+    the centre of the bin of the median value, within [low, high] (the
+    minimum and maximum of the values, when known); None when it is
+    empty."""
+    pairs = sorted((int(key), count) for key, count in (
+        histogram.items() if isinstance(histogram, dict) else histogram))
+    total = sum(count for _key, count in pairs)
+    if not total:
+        return None
+    seen = 0
+    for key, count in pairs:
+        seen += count
+        if 2 * seen >= total:
+            value = 2.0 ** ((key + 0.5) / HISTOGRAM_BINS_PER_OCTAVE)
+            if low is not None:
+                value = max(value, low)
+            if high is not None:
+                value = min(value, high)
+            return value
+    return None
+
+
+def size_range_index(size):
+    """Index in COMM_SIZE_RANGES of a size in bytes."""
+    for index, limit in enumerate(COMM_SIZE_RANGES):
+        if limit is None or size < limit:
+            return index
+    return len(COMM_SIZE_RANGES) - 1
+
+
+def _copy_size(sizes, thread_obj, start, end):
+    """(size, direction) of the copy of a stream that runs from start to end
+    (us): the one of sizes ({thread_obj: ([time us], [(size, direction)])},
+    times sorted) in [start, end], with the two decimals of a us of the
+    timelines. None without it."""
+    times, values = sizes.get(thread_obj, ((), ()))
+    index = bisect.bisect_right(times, end + 0.02) - 1
+    if index >= 0 and times[index] >= start - 0.02:
+        return values[index]
+    return None
+
+
 def device_comm_by_name(stream_to_device, nccl_rows=(), nccl_names=None,
                         memcpy_rows=(), memory_names=None,
                         comm_kernel_rows=(), comm_kernel_names=None,
-                        useful_by_device=None):
+                        useful_by_device=None, memcpy_sizes=None):
     """Device communication operations of one trace, by name: {name:
-    {'type', 'time_us', 'count', 'outside_us', 'overlap_us'}}, added over
-    the GPU streams.
+    {'type', 'time_us', 'count', 'outside_us', 'overlap_us', 'min_us',
+    'max_us', 'time_histogram'}}, added over the GPU streams. The memory
+    operations with a size also have {'sized', 'bytes', 'size_min',
+    'size_max', 'size_histogram', 'ranges'}: the operations with a size,
+    their bytes, and per range of COMM_SIZE_RANGES [operations, time us,
+    bytes]. Histograms: [[bin, count]] (histogram_median).
+
+    memcpy_sizes: {thread_obj: ([time us], [(size, direction)])}, the copies
+    of each stream with their time on the stream, sorted (scan_transfers of
+    Extrae and nsys2prv traces). A memory operation takes the size of the
+    copy of its stream that falls in it. With a direction (Extrae, where
+    the operation is the call, e.g. cudaMemcpy), the name of the operation
+    gets it, e.g. 'cudaMemcpy (Host-to-Device)'.
 
     *_rows: (thread_obj, start, end, value) in us, one row per operation
     (timelines of nccl_values_streams.cfg, memcpy_streams.cfg and
@@ -1571,10 +1642,36 @@ def device_comm_by_name(stream_to_device, nccl_rows=(), nccl_names=None,
                 if only_named:
                     continue
                 name = 'NCCL kernel {:g}'.format(value)
+            copy = (_copy_size(memcpy_sizes, thread_obj, start, end)
+                    if kind == 'memory' and memcpy_sizes else None)
+            if copy is not None and copy[1] in COPY_DIRECTIONS:
+                name = '{} ({})'.format(name, COPY_DIRECTIONS[copy[1]])
+            duration = max(end - start, 0.0)
             entry = result.setdefault(
-                name, {'type': kind, 'time_us': 0.0, 'count': 0})
-            entry['time_us'] += max(end - start, 0.0)
+                name, {'type': kind, 'time_us': 0.0, 'count': 0,
+                       'min_us': duration, 'max_us': duration,
+                       'time_histogram': {}})
+            entry['time_us'] += duration
             entry['count'] += 1
+            entry['min_us'] = min(entry['min_us'], duration)
+            entry['max_us'] = max(entry['max_us'], duration)
+            histogram_add(entry['time_histogram'], duration)
+            if copy is not None:
+                size = float(copy[0])
+                if 'sized' not in entry:
+                    entry.update(sized=0, bytes=0.0, size_min=size,
+                                 size_max=size, size_histogram={},
+                                 ranges=[[0, 0.0, 0.0]
+                                         for _limit in COMM_SIZE_RANGES])
+                entry['sized'] += 1
+                entry['bytes'] += size
+                entry['size_min'] = min(entry['size_min'], size)
+                entry['size_max'] = max(entry['size_max'], size)
+                histogram_add(entry['size_histogram'], size)
+                part = entry['ranges'][size_range_index(size)]
+                part[0] += 1
+                part[1] += duration
+                part[2] += size
             if end > start:
                 intervals.setdefault(name, {}).setdefault(
                     stream_to_device[thread_obj], []).append((start, end))
@@ -1590,6 +1687,11 @@ def device_comm_by_name(stream_to_device, nccl_rows=(), nccl_names=None,
                 merged, (useful_by_device or {}).get(device, [])))
             entry['outside_us'] += outside
             entry['overlap_us'] += sum_intervals(merged) - outside
+        # Lists, as they are written in the raw data (JSON).
+        for key in ('time_histogram', 'size_histogram'):
+            if key in entry:
+                entry[key] = sorted([bin_, count] for bin_, count
+                                    in entry[key].items())
     return result
 
 
@@ -1605,8 +1707,10 @@ def create_device_comm_breakdown(raw_data, trace_list, groups=None):
     """Device communication breakdown, for the report and
     device_communication_breakdown.csv: a list of {'operation', 'type',
     'traces': {trace: {'time_us', 'count', 'calls_per_gpu', 'mean_us',
-    'pct', 'outside_pct', 'overlap_pct', 'calls_ratio', 'mean_ratio'}}},
-    grouped by type (NCCL, memory, --comm-kernels), the
+    'pct', 'outside_pct', 'overlap_pct', 'calls_ratio', 'mean_ratio',
+    'median_us', 'min_us', 'max_us'}}}, and for the operations with a size
+    {'sized', 'bytes', 'size_median', 'size_min', 'size_max', 'ranges'}
+    (device_comm_by_name; None in raw data without them), grouped by type (NCCL, memory, --comm-kernels), the
     operations with the largest share first. pct is the time of the
     operation in % of the GPU time (GPUs x elapsed time); calls_per_gpu is
     the number of operations divided by the GPUs. groups: lists of traces
@@ -1635,7 +1739,20 @@ def create_device_comm_breakdown(raw_data, trace_list, groups=None):
                 'pct': 100.0 * entry['time_us'] / gpu_time,
                 'outside_pct': 100.0 * entry['outside_us'] / gpu_time,
                 'overlap_pct': 100.0 * entry['overlap_us'] / gpu_time,
+                'median_us': histogram_median(
+                    entry.get('time_histogram') or [], entry.get('min_us'),
+                    entry.get('max_us')),
+                'min_us': entry.get('min_us'),
+                'max_us': entry.get('max_us'),
             }
+            if entry.get('sized'):
+                row['traces'][trace].update(
+                    sized=entry['sized'], bytes=entry['bytes'],
+                    size_median=histogram_median(
+                        entry['size_histogram'], entry['size_min'],
+                        entry['size_max']),
+                    size_min=entry['size_min'], size_max=entry['size_max'],
+                    ranges=entry['ranges'])
     reference = {trace: traces[0] for traces in groups or [trace_list]
                  for trace in traces}
     for row in rows.values():
@@ -1695,8 +1812,12 @@ def print_device_comm_breakdown_table(breakdown, trace_list, trace_labels):
 
 def print_device_comm_breakdown_csv(breakdown, trace_list, trace_labels):
     """Write device_communication_breakdown.csv: one row per operation, with
-    its type and, per trace, the % of the GPU time, the operations per GPU
-    and the mean duration (us)."""
+    its type and, per trace, the % of the GPU time, the operations per GPU,
+    the mean, median and maximum duration (us), the time outside and at the
+    same time as compute kernels and, for the operations with a size (memory
+    copies and memset), the bytes and the median and maximum size. The
+    median is read from a histogram (within about 9%). With sizes, also
+    writes device_copy_sizes.csv (print_device_copy_sizes_csv)."""
     if not breakdown:
         return
     file_path = os.path.join(os.getcwd(), 'device_communication_breakdown.csv')
@@ -1707,7 +1828,12 @@ def print_device_comm_breakdown_csv(breakdown, trace_list, trace_labels):
                    '"{} Mean duration (us)"'.format(label),
                    '"{} Outside compute kernels (% GPU time)"'.format(label),
                    '"{} Overlap with compute kernels (% GPU time)"'.format(
-                       label)]
+                       label),
+                   '"{} Median duration (us)"'.format(label),
+                   '"{} Maximum duration (us)"'.format(label),
+                   '"{} Bytes"'.format(label),
+                   '"{} Median size (bytes)"'.format(label),
+                   '"{} Maximum size (bytes)"'.format(label)]
     with open(file_path, 'w') as output:
         output.write(','.join(header) + '\n')
         for row in breakdown:
@@ -1716,7 +1842,8 @@ def print_device_comm_breakdown_csv(breakdown, trace_list, trace_labels):
             for trace in trace_list:
                 entry = row['traces'].get(trace)
                 if entry is None:
-                    line += ['0.000000', '0', '', '0.000000', '0.000000']
+                    line += ['0.000000', '0', '', '0.000000', '0.000000',
+                             '', '', '', '', '']
                     continue
                 line.append('{0:.6f}'.format(entry['pct']))
                 line.append('{0:.2f}'.format(entry['calls_per_gpu']))
@@ -1724,9 +1851,49 @@ def print_device_comm_breakdown_csv(breakdown, trace_list, trace_labels):
                             if entry['mean_us'] is not None else '')
                 line.append('{0:.6f}'.format(entry['outside_pct']))
                 line.append('{0:.6f}'.format(entry['overlap_pct']))
+                for key, form in (('median_us', '{0:.3f}'),
+                                  ('max_us', '{0:.3f}'), ('bytes', '{0:.0f}'),
+                                  ('size_median', '{0:.0f}'),
+                                  ('size_max', '{0:.0f}')):
+                    value = entry.get(key)
+                    line.append(form.format(value) if value is not None
+                                else '')
             output.write(','.join(line) + '\n')
     print('======== Output File: Device Communication Breakdown ========')
     print('Device Communication Breakdown written to {}'.format(file_path))
+    print('')
+    print_device_copy_sizes_csv(breakdown, trace_list, trace_labels)
+
+
+def print_device_copy_sizes_csv(breakdown, trace_list, trace_labels):
+    """Write device_copy_sizes.csv: per memory operation with a size and
+    range of COMM_SIZE_RANGES, per trace, the operations, their time (us)
+    and their bytes. Nothing without sizes."""
+    rows = [row for row in breakdown
+            if any(entry.get('ranges') for entry in row['traces'].values())]
+    if not rows:
+        return
+    file_path = os.path.join(os.getcwd(), 'device_copy_sizes.csv')
+    header = ['"Operation"', '"Size range"']
+    for label in trace_labels:
+        header += ['"{} Operations"'.format(label),
+                   '"{} Time (us)"'.format(label),
+                   '"{} Bytes"'.format(label)]
+    with open(file_path, 'w') as output:
+        output.write(','.join(header) + '\n')
+        for row in rows:
+            for index, label in enumerate(COMM_SIZE_RANGES.values()):
+                line = ['"{}"'.format(row['operation']), '"{}"'.format(label)]
+                for trace in trace_list:
+                    ranges = (row['traces'].get(trace) or {}).get('ranges')
+                    count, time_us, size = (ranges[index] if ranges
+                                            else (0, 0.0, 0.0))
+                    line += ['{0:.0f}'.format(count),
+                             '{0:.3f}'.format(time_us),
+                             '{0:.0f}'.format(size)]
+                output.write(','.join(line) + '\n')
+    print('======== Output File: Device Copy Sizes ========')
+    print('Device Copy Sizes written to {}'.format(file_path))
     print('')
 
 

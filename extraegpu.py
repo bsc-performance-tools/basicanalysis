@@ -91,15 +91,13 @@ CFGS = OrderedDict([
     ('mpi_gpu_state', ('kernel',)),
     ('stream_concurrency', ('kernel',)),
 ])
-# Transfers smaller than this are small transfers.
-SMALL_TRANSFER_BYTES = 2048
-
 # Communication with a size: 3:cpu:appl:task:thread:logical send:physical
 # send:cpu:appl:task:thread:logical receive:physical receive:size:tag. The
 # kernel launches are communications of size 0.
+# Groups: sender, physical send time, receiver, physical receive time, size.
 _COMM_RE = re.compile(
-    rb'\n3:\d+:(\d+:\d+:\d+):\d+:\d+'
-    rb':\d+:(\d+:\d+:\d+):\d+:\d+:([1-9]\d*):')
+    rb'\n3:\d+:(\d+:\d+:\d+):\d+:(\d+)'
+    rb':\d+:(\d+:\d+:\d+):\d+:(\d+):([1-9]\d*):')
 
 # Ranges of the kernel duration distribution: (key, lowest ns, highest ns),
 # the highest excluded. The first starts at 1 ns: the control window is 0
@@ -341,10 +339,18 @@ def kernel_duration_bins(stats):
     return raw
 
 
-def scan_transfers(prv_file, streams):
+def scan_transfers(prv_file, streams, sizes=None):
     """Host-to-Device and Device-to-Host transfers, added over the GPU
     streams, read from the .prv: raw data {'transfer_<h2d|d2h>_count',
-    '_bytes', '_large_count' (SMALL_TRANSFER_BYTES or more)}.
+    '_bytes'}.
+
+    sizes: a dict that gets, per stream, the copies with their time on the
+    stream (us) and their size and direction: {thread_obj: ([time], [(size,
+    'h2d' or 'd2h')])}, times sorted (gpuassessment.device_comm_by_name). The
+    time on the stream is the end of the copy there: the physical receive
+    time of a Host-to-Device copy, the physical send time of a
+    Device-to-Host one. Each one falls in a state Memory transfer of the
+    stream (checked on CloverLeaf, LULESH and Laplace traces).
 
     A communication with a size received by a GPU stream is a Host-to-Device
     transfer, and one sent by a GPU stream is a Device-to-Host transfer. The
@@ -359,18 +365,31 @@ def scan_transfers(prv_file, streams):
             return thread in wanted
         return not thread.endswith(b':1')
 
-    h2d, d2h = [0, 0, 0], [0, 0, 0]
+    from nsys2prvmetrics import _trace_units_per_us
+    scale = _trace_units_per_us(prv_file)
+    copies = {}
+    h2d, d2h = [0, 0], [0, 0]
     for block in record_blocks(prv_file):
-        for sender, receiver, size in _COMM_RE.findall(block):
+        for sender, sent, receiver, received, size in _COMM_RE.findall(block):
             size = int(size)
-            for thread, entry in ((receiver, h2d), (sender, d2h)):
+            for thread, time_, kind, entry in (
+                    (receiver, received, 'h2d', h2d),
+                    (sender, sent, 'd2h', d2h)):
                 if is_stream(thread):
                     entry[0] += 1
                     entry[1] += size
-                    entry[2] += size >= SMALL_TRANSFER_BYTES
+                    if sizes is not None:
+                        copies.setdefault(thread, []).append(
+                            (int(time_) / scale, size, kind))
+    if sizes is not None:
+        for thread, items in copies.items():
+            items.sort()
+            thread_obj = 'THREAD ' + thread.decode().replace(':', '.')
+            sizes[thread_obj] = ([item[0] for item in items],
+                                 [(item[1], item[2]) for item in items])
     raw = {}
     for direction, values in (('h2d', h2d), ('d2h', d2h)):
-        for name, value in zip(('count', 'bytes', 'large_count'), values):
+        for name, value in zip(('count', 'bytes'), values):
             raw['transfer_{}_{}'.format(direction, name)] = float(value)
     return raw
 
@@ -559,7 +578,8 @@ def _named_transfers(rows, events):
 
 def device_comm(prv_file, pcf_path, per_device, thread_to_device,
                 transfer_stats=None, kernel_stats=None, nccl_stats=None,
-                nccl_code=None, nccl_kernels=None, comm_kernels=None):
+                nccl_code=None, nccl_kernels=None, comm_kernels=None,
+                copy_sizes=None):
     """Device communication operations by name (gpuassessment.
     device_comm_by_name), as in nsys2prv traces: the memory transfers of the
     streams, the NCCL kernels and the --comm-kernels kernels.
@@ -567,7 +587,7 @@ def device_comm(prv_file, pcf_path, per_device, thread_to_device,
     per_device: from rawdata.aggregate_gpu_metrics_from_stream_stats. *_stats:
     the timelines that it reads (state Memory transfer; kernel of each burst;
     NCCL kernel event). nccl_kernels, comm_kernels: {value of the kernel
-    event: name}."""
+    event: name}. copy_sizes: the sizes of the copies (scan_transfers)."""
     transfers_rows = [row for row in _timeline(transfer_stats)
                       if row[0] in thread_to_device]
     names = {0: UNNAMED_TRANSFER}
@@ -604,7 +624,8 @@ def device_comm(prv_file, pcf_path, per_device, thread_to_device,
                             if nccl_code is not None else {})},
             {'nccl_rows': by_name(kernel_rows, nccl_kernels),
              'nccl_names': short(nccl_kernels)},
-            {'memcpy_rows': transfers_rows, 'memory_names': names},
+            {'memcpy_rows': transfers_rows, 'memory_names': names,
+             'memcpy_sizes': copy_sizes},
             {'comm_kernel_rows': by_name(kernel_rows, comm_kernels),
              'comm_kernel_names': short(comm_kernels)})]
     result = OrderedDict()

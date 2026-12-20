@@ -357,12 +357,18 @@ class ExtraeGpuTest(unittest.TestCase):
         path = self.write('trace.prv', self.COMMS)
         streams = {'THREAD 1.1.2': 'D1', 'THREAD 1.1.3': 'D1',
                    'THREAD 1.2.2': 'D2', 'THREAD 1.2.3': 'D2'}
-        raw = extraegpu.scan_transfers(path, streams)
+        sizes = {}
+        raw = extraegpu.scan_transfers(path, streams, sizes=sizes)
         self.assertEqual(raw, {
             'transfer_h2d_count': 3.0, 'transfer_h2d_bytes': 4148.0,
-            'transfer_h2d_large_count': 1.0,
-            'transfer_d2h_count': 1.0, 'transfer_d2h_bytes': 4096.0,
-            'transfer_d2h_large_count': 1.0})
+            'transfer_d2h_count': 1.0, 'transfer_d2h_bytes': 4096.0})
+        # Each copy at its end on the stream (us): the receive of a
+        # Host-to-Device copy, the send of a Device-to-Host one.
+        self.assertEqual(sizes['THREAD 1.1.2'],
+                         ([0.04, 0.05], [(2000, 'h2d'), (4096, 'd2h')]))
+        self.assertEqual(sizes['THREAD 1.1.3'], ([0.041], [(2048, 'h2d')]))
+        self.assertEqual(sizes['THREAD 1.2.2'], ([0.095], [(100, 'h2d')]))
+        self.assertEqual(len(sizes), 3)
         # Without the names of the GPUs: all but the first thread.
         self.assertEqual(extraegpu.scan_transfers(path, {}), raw)
         # Only the streams of the list: not the helper threads of the Host.
@@ -404,11 +410,8 @@ class ExtraeGpuTest(unittest.TestCase):
                          {b'1:2:3': 'THREAD 1.2.3'})
 
     def test_transfer_indicators(self):
-        # 2 of the 6 H2D transfers are 2 KB or more; all D2H are.
         raw = {'transfer_h2d_count': 6.0, 'transfer_h2d_bytes': 5000.0,
-               'transfer_d2h_count': 2.0, 'transfer_d2h_bytes': 2e6,
-               'transfer_h2d_large_count': 2.0,
-               'transfer_d2h_large_count': 2.0}
+               'transfer_d2h_count': 2.0, 'transfer_d2h_bytes': 2e6}
         raw = {key: {'t': value} for key, value in raw.items()}
         raw.update({'count_devices': {'t': 1.0}, 'runtime': {'t': 100.0},
                     'useful_device': {'t': 20.0},
@@ -424,8 +427,7 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertAlmostEqual(factors['dev_d2h_mean_size']['t'], 1.0e6)
         self.assertEqual(gpuassessment.format_value(
             'dev_h2d_mean_size', 5000 / 6), '833')
-        self.assertAlmostEqual(factors['dev_h2d_small_pct']['t'], 400 / 6)
-        self.assertAlmostEqual(factors['dev_d2h_small_pct']['t'], 0.0)
+        self.assertNotIn('dev_h2d_small_pct', factors)
 
 
     def test_stream_usage(self):
@@ -461,7 +463,7 @@ class ExtraeGpuTest(unittest.TestCase):
         # Extrae view that are shown, the section of the factor first.
         import json
         bodies = {'characterization': 'x', 'kernel_config': 'x',
-                  'transfers': 'x', 'host_calls': 'x', 'host_mpi': 'x'}
+                  'copy_sizes': 'x', 'host_calls': 'x', 'host_mpi': 'x'}
         html_text = interactiveplots._evidence_and_sections(
             bodies, 'device-hwc', extrae=True)
         evidence = json.loads(html_text.split(
@@ -590,31 +592,32 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(interactiveplots._build_kernel_scaling_plot_html(
             kernels[:1], ['a', 'b'], ['A', 'B']), '')
 
-    def test_transfers_plot(self):
-        factors = {'dev_h2d_transfers': {'a': 40.0},
-                   'dev_h2d_small_pct': {'a': 100.0},
-                   'dev_h2d_volume': {'a': 0.0006},
-                   'dev_d2h_transfers': {'a': 548.0},
-                   'dev_d2h_small_pct': {'a': 0.0},
-                   'dev_d2h_volume': {'a': 1.12}}
-        plot = interactiveplots._build_transfers_plot_html(
-            factors, ['a'], ['A'])
-        self.assertIn('Below 2 KB', plot)
-        self.assertIn('Volume (MB)', plot)
-        self.assertEqual(interactiveplots._build_transfers_plot_html(
-            {}, ['a'], ['A']), '')
-        # A direction without transfers is left out.
-        self.assertNotIn('GPU\u2192GPU', plot.replace('\\u2192', '\u2192'))
-        factors['dev_d2d_transfers'] = {'a': 3.0}
-        self.assertIn('GPU\u2192GPU', interactiveplots
-                      ._build_transfers_plot_html(factors, ['a'], ['A'])
-                      .replace('\\u2192', '\u2192'))
+    def test_copy_sizes_plot(self):
+        # Two executions; in b, 9 copies of 4 B (1 ms) and one of 32 MB
+        # (9 ms).
+        def entry(ranges):
+            return {'ranges': ranges, 'sized': sum(r[0] for r in ranges)}
+        empty = [[0, 0.0, 0.0] for _r in gpuassessment.COMM_SIZE_RANGES]
+        b = [list(r) for r in empty]
+        b[0], b[5] = [9, 1000.0, 36.0], [1, 9000.0, 32.0 * 2 ** 20]
+        rows = [{'operation': 'cudaMemcpy (Device-to-Host)', 'type': 'memory',
+                 'traces': {'a': entry(empty), 'b': entry(b)}},
+                {'operation': 'ncclKernel', 'type': 'nccl',
+                 'traces': {'a': {}, 'b': {}}}]
+        plot = interactiveplots._build_copy_sizes_html(rows, ['a', 'b'],
+                                                       ['A', 'B'])
+        self.assertIn('cudaMemcpy (Device-to-Host)', plot)
+        self.assertNotIn('ncclKernel', plot)
+        self.assertIn('device_copy_sizes.csv', plot)
+        # 90% of the copies, 10% of the time below 256 B.
+        self.assertIn('[90.0,0.0,0.0,0.0,0.0,10.0]', plot.replace(' ', ''))
+        self.assertIn('[10.0,0.0,0.0,0.0,0.0,90.0]', plot.replace(' ', ''))
+        self.assertEqual(interactiveplots._build_copy_sizes_html(
+            rows[1:], ['a', 'b'], ['A', 'B']), '')
+        self.assertEqual(interactiveplots._build_copy_sizes_html(
+            [], ['a'], ['A']), '')
         colours = [c for c, _t in interactiveplots.DEVICE_COMM_BAR_COLOURS]
         self.assertEqual(len(colours), len(set(colours)))
-        # No transfers in the trace (SOD2D HIP): no plot.
-        self.assertEqual(interactiveplots._build_transfers_plot_html(
-            {'dev_h2d_transfers': {'a': 0.0},
-             'dev_d2h_transfers': {'a': 0.0}}, ['a'], ['A']), '')
 
     def test_plot_kernel_names(self):
         names = interactiveplots._plot_kernel_names
