@@ -4407,6 +4407,14 @@ def _kernel_plot_labels(kernels):
     return dict(zip(names, _plot_kernel_names(names)))
 
 
+def _kernel_table_name(row):
+    """Name of a kernel in the tables of the report: the short name of the
+    plots (plot_label), so that long names (cuBLAS, CUTLASS) do not push the
+    values out of the page; the full name is in the title of the cell and in
+    the CSV files."""
+    return row.get("plot_label") or row["display"]
+
+
 def _row_plot_labels(rows):
     """Plot labels of rows ({'display', optional 'plot_label'})."""
     if all("plot_label" in row for row in rows):
@@ -5711,28 +5719,35 @@ def _build_kernel_config_html(kernels, trace_list, trace_labels):
     """Kernel Launch Configuration (Extrae GPU traces): the kernels with the
     largest share of the kernel time and, per execution, % of the kernel
     time, launches, mean duration, grid (blocks per grid) and block (threads
-    per block). Returns "" without kernels."""
+    per block), only when an execution has them (nsys2prv traces do not).
+    Returns "" without kernels."""
 
     if not kernels:
         return ""
     rows = kernels[:KERNEL_CONFIG_ROWS]
+    sizes = any(entry.get(key) is not None
+                for row in kernels for entry in row["traces"].values()
+                for key in ("grid_min", "block_min"))
+    columns = 6 if sizes else 4
     head1 = ["<th rowspan='2' class='metric-column-header'>Kernel</th>"]
     head2 = []
     for label in trace_labels:
-        head1.append("<th colspan='6'>{}</th>".format(html.escape(label)))
+        head1.append("<th colspan='{}'>{}</th>".format(
+            columns, html.escape(label)))
         head2.append("<th>% Kernel time</th><th>Launches</th>"
                      "<th>Mean (\u00b5s)</th><th>Min\u2013Max (\u00b5s)</th>"
-                     "<th>Grid (blocks)</th><th>Block (threads)</th>")
+                     + ("<th>Grid (blocks)</th><th>Block (threads)</th>"
+                        if sizes else ""))
     body = []
     for row in rows:
         cells = ["<td style='text-align:left;white-space:nowrap' "
                  "title='{}'><code>{}</code>"
                  "</td>".format(html.escape(row["kernel"], quote=True),
-                                html.escape(row["display"]))]
+                                html.escape(_kernel_table_name(row)))]
         for trace in trace_list:
             entry = row["traces"].get(trace)
             if entry is None:
-                cells.append("<td colspan='6'>\u2013</td>")
+                cells.append("<td colspan='{}'>\u2013</td>".format(columns))
                 continue
             launches = entry.get("launches")
             mean = entry.get("mean_us")
@@ -5746,6 +5761,8 @@ def _build_kernel_config_html(kernels, trace_list, trace_labels):
             cells.append("<td style='white-space:nowrap'>{}</td>".format(
                 _kernel_duration_range_text(
                     entry.get("min_us"), entry.get("max_us"))))
+            if not sizes:
+                continue
             cells.append("<td>{}</td>".format(_kernel_size_text(
                 entry.get("grid_min"), entry.get("grid_max"))))
             cells.append("<td>{}</td>".format(_kernel_size_text(
@@ -5756,13 +5773,14 @@ def _build_kernel_config_html(kernels, trace_list, trace_labels):
     note = (
         "Kernels with the largest share of the kernel time{}. Min\u2013Max: "
         "shortest and longest execution; a wide range next to the mean "
-        "shows executions of very different length. Grid: blocks "
-        "per grid; Block: threads per block (a range when the launches "
-        "differ). A grid with fewer blocks than the GPU has SMs leaves SMs "
-        "idle; many short launches point to launch overhead. Hover a name "
-        "for the full kernel name. All the kernels are in "
-        "<code>kernel_launch_config.csv</code>.").format(
-        "; {} more kernels are not listed".format(more) if more > 0 else "")
+        "shows executions of very different length. {}Many short launches "
+        "point to launch overhead. Hover a name for the full kernel name. "
+        "All the kernels are in <code>kernel_launch_config.csv</code>."
+        ).format(
+        "; {} more kernels are not listed".format(more) if more > 0 else "",
+        "Grid: blocks per grid; Block: threads per block (a range when the "
+        "launches differ). A grid with fewer blocks than the GPU has SMs "
+        "leaves SMs idle. " if sizes else "")
     return (
         "<p class='trace-header-note'>{note}</p>"
         "<div class='metric-table-card gpu-assessment-card' "
@@ -5800,7 +5818,7 @@ def _build_kernel_scaling_html(rows, kernels, trace_list, trace_labels):
         cells = ["<td style='text-align:left;white-space:nowrap' "
                  "title='{}'><code>{}</code></td>".format(
                      html.escape(row["kernel"], quote=True),
-                     html.escape(row["display"]))]
+                     html.escape(_kernel_table_name(row)))]
         for trace in trace_list[1:]:
             if not (values.get(row["kernel"]) or {}).get(trace):
                 cells.append("<td>not launched</td>")
@@ -5815,7 +5833,8 @@ def _build_kernel_scaling_html(rows, kernels, trace_list, trace_labels):
     note = (
         "% of the change: the part of the change of the kernel time from "
         "{ref} that comes from the kernel (negative: it goes in the opposite "
-        "direction); the kernels that change the most come first{more}. All "
+        "direction); the kernels that change the most come first{more}. "
+        "Hover a name for the full kernel name. All "
         "the kernels, with their time, launches and mean duration, are in "
         "<code>kernel_scaling.csv</code> and "
         "<code>kernel_launch_config.csv</code>.").format(

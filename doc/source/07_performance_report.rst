@@ -507,8 +507,9 @@ because each launch is long.
 
 **Kernel profile (launch configuration)** is a table with the same values and,
 in Extrae traces, the **grid** (blocks per grid) and the **block** (threads
-per block). A grid with fewer blocks than the GPU has SMs leaves SMs idle. All
-the kernels are in ``kernel_launch_config.csv``.
+per block); without them in any execution (*nsys2prv* traces), these two
+columns are left out. A grid with fewer blocks than the GPU has SMs leaves SMs
+idle. All the kernels are in ``kernel_launch_config.csv``.
 
 With several executions, the plot also has, after the largest kernels, those
 whose time grows the most from the first execution (the kernels of Device
@@ -516,7 +517,8 @@ Computation Scalability), so that their launches and duration can be read
 here. Which kernels change the kernel time is in Device Computation
 Scalability.
 
-Long kernel names are shortened in the plots; hover a name to see it
+Long kernel names are shortened in the plots and in the tables, with the same
+name everywhere; hover a name to see it
 complete. In *nsys2prv* traces, the launches are read from the kernel events
 of the GPU streams. Their records are not always in time order and the
 kernels of a stream can overlap, so each start is paired with the next end

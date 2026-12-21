@@ -644,6 +644,34 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(len(set(labels)), 2)
         self.assertTrue(labels[0].endswith('#1'))
 
+    def test_short_kernel_names_in_the_tables(self):
+        name = ('sm90_xmma_gemm_f64f64_f64f64_f64_tn_n_tilesize32x32x32_'
+                'stage5_warpsize2x2x1_tensor16x8x16_execute_kernel__5x_cublas')
+        kernels = [{'kernel': name, 'display': name, 'traces': {
+            'a': {'pct': 60.0, 'launches': 10, 'mean_us': 5.0,
+                  'time_us': 50.0}}}]
+        short = interactiveplots._kernel_plot_labels(kernels)[name]
+        self.assertLess(len(short), len(name))
+        kernels[0]['plot_label'] = short
+        table = interactiveplots._build_kernel_config_html(
+            kernels, ['a'], ['A'])
+        self.assertIn('<code>{}</code>'.format(short), table)
+        self.assertIn("title='{}'".format(name), table)
+        self.assertNotIn('<code>{}</code>'.format(name), table)
+        # No grid or block in any execution (nsys2prv): no columns.
+        self.assertNotIn('Grid (blocks)', table)
+        self.assertIn("colspan='4'", table)
+        kernels[0]['traces']['a'].update(grid_min=8, grid_max=8)
+        table = interactiveplots._build_kernel_config_html(
+            kernels, ['a'], ['A'])
+        self.assertIn('Grid (blocks)', table)
+        self.assertIn("colspan='6'", table)
+        # Without a short name (no plot), the name of the trace.
+        del kernels[0]['plot_label']
+        self.assertIn('<code>{}</code>'.format(name),
+                      interactiveplots._build_kernel_config_html(
+                          kernels, ['a'], ['A']))
+
     def test_kernel_config_plot(self):
         kernels = [{'kernel': 'k1', 'display': 'k1', 'traces': {
             'a': {'pct': 90.0, 'launches': 10.0, 'mean_us': 900.0,

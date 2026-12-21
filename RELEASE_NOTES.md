@@ -629,6 +629,13 @@
   with a note on how to read the two MPI shares in the plot. When a plot is
   missing for an execution, the table has all its rows. All the values are
   still in ``gpu_usage_metrics.csv``.
+- Complementary Metrics, kernels: the tables *Kernel profile (launch
+  configuration)* and *Kernel profile (change of the time)* use the short
+  kernel names of the plots, so that long names (cuBLAS, CUTLASS) do not
+  push the values out of the page. Hover a name to see it complete; the CSV
+  files keep the full names. The columns *Grid* and *Block* of the launch
+  configuration are left out when no execution has them (*nsys2prv*
+  traces), instead of "Non-Avail" in every row.
 - Complementary Metrics, kernels: each question in one section. Kernel Time
   Distribution shows each execution; which kernels change the kernel time
   between executions, and why, is only in Device Computation Scalability.
