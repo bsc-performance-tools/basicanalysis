@@ -48,6 +48,42 @@ class SectionOrderTests(unittest.TestCase):
         self.assertEqual(printed.count("' open ontoggle"), 9)
         self.assertNotIn("How to read this section", printed)
 
+    def test_reading_guide_follows_the_blocks(self):
+        for name, spec in ip.COMPLEMENTARY_SECTIONS.items():
+            order = [part for part, title in spec["blocks"] if title]
+            read = [item[0] for item in spec["reading"] if item[0]]
+            # The total kernel time alone, without the table of the kernels,
+            # has nothing to compare.
+            self.assertEqual(list(dict.fromkeys(read)),
+                             [part for part in order
+                              if part != "characterization"], name)
+            every = [part for other in ip.COMPLEMENTARY_SECTIONS.values()
+                     for part, _title in other["blocks"]]
+            for item in spec["reading"]:
+                if len(item) > 3:
+                    self.assertIn(item[3][0], every)
+
+    def test_reading_guide_only_of_the_shown_blocks(self):
+        read = ip._complementary_reading_html
+        table = {"kernel_config": "<p>K</p>"}
+        self.assertIn("<em>Kernel profile (launch configuration)</em>: a wide",
+                      read("characterization", table))
+        self.assertNotIn("SMs", read("characterization", table))
+        self.assertNotIn("largest share", read("characterization", table))
+        table["kernel_config"] = "<th>Grid (blocks)</th>"
+        self.assertIn("SMs idle", read("characterization", table))
+        # MPI only with MPI calls; two or more executions; groups.
+        self.assertNotIn("Is it MPI?", read("orchestration", {"idle": "I"}))
+        self.assertIn("Is it MPI?", read("orchestration", {
+            "idle": "I", "host_calls": "Host Time in MPI Calls"}))
+        self.assertNotIn("grow", read("device_comm", {"device_comm": "D"}))
+        self.assertIn("grow", read("device_comm", {
+            "device_comm": "<th>Execution</th>"}))
+        self.assertIn("Why does the time of a kernel grow?", read(
+            "computation", {"kernel_added": [("Extrae", "<p>E</p>")]}))
+        self.assertEqual(read("computation", {
+            "kernel_added": [("Extrae", "")]}), "")
+
     def test_one_block_per_group_of_a_comparison(self):
         html = ip._complementary_section_body("computation", {
             "kernel_added": [("Extrae", "<p>E</p>"), ("nsys2prv", "<p>V</p>")],

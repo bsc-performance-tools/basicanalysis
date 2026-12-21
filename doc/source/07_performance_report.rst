@@ -458,8 +458,9 @@ factors are in those tables and are not repeated here.
 
 Each section has:
 
-* **How to read this section**: the questions to answer, in order, and where
-  to look for each one;
+* **How to read this section**: the questions to answer, in the order of the
+  blocks. Each answer starts with the name of the block to look at, and only
+  the questions of the blocks shown are listed;
 * its **blocks**, with the plots and tables
   (:numref:`fig-report-gpu-hardware-counters`). Click the title of a block to
   open or close it. The first one is open.
@@ -759,7 +760,8 @@ Orchestration Efficiency.
 
 DRAM values above 100% can come from copies made while no kernel runs.
 Extrae traces do not have GPU hardware counters: for them, this section shows
-which kernels add time and whether they have more launches or longer ones.
+which kernels change the kernel time; their launches and duration are in
+Kernel Time Distribution.
 
 At the end of the SM utilization block, the **Diagnostic path** summarizes the
 workflow of :ref:`gpu-hardware-counter-metrics`, and the **Analysis focus**

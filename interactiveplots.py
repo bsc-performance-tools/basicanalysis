@@ -1245,7 +1245,12 @@ WORK_RATIO_ORDER = list(gpuassessment.mod_work_ratio_doc)
 # opens with all of them closed: title (the factor it explains) and question.
 # "blocks": (body name of _build_complementary_cards, title), each one opens
 # and closes with its title; None: the body is shown without a title.
-# "reading": how to read the section, (question or case, what to look at).
+# "reading": how to read the section, in the order of the blocks: (block that
+# answers, question, what to look at[, (block, text)]). The guide names the
+# block, and an item is shown only when its block has content; with (block,
+# text), also only when that block has the text ("": any content). Block None:
+# the answer is in another section. Every block with a title needs an item
+# (tests/test_complementary_sections.py), so update it with the blocks.
 COMPLEMENTARY_SECTIONS = OrderedDict([
     ("characterization", {
         "title": "Kernel Time Distribution",
@@ -1258,17 +1263,22 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("characterization", "Kernel time"),
         ],
         "reading": [
-            ("Which kernels are worth analysing?",
+            ("kernel_plot", "Which kernels are worth analysing?",
              "those with the largest share. The Device factors are based on "
              "the useful computation time, so start here."),
-            ("Why does a kernel take a large share?",
+            ("kernel_plot", "Why does a kernel take a large share?",
              "it is launched many times, or each launch is long."),
-            ("Are there many short launches?",
-             "their launch cost can be comparable to their duration: continue "
+            ("kernel_plot", "Are there many short launches?",
+             "their launch cost can be comparable to their duration. Continue "
              "with Offloading Efficiency and Device Orchestration "
              "Efficiency."),
-            ("Does the launch configuration give enough work to the GPU?",
-             "a grid with fewer blocks than the GPU has SMs leaves SMs idle."),
+            ("kernel_config", "Are all the launches of a kernel similar?",
+             "a wide Min\u2013Max range next to the mean shows launches of "
+             "very different length."),
+            ("kernel_config",
+             "Does the launch configuration give enough work to the GPU?",
+             "a grid with fewer blocks than the GPU has SMs leaves SMs idle.",
+             ("kernel_config", "Grid (blocks)")),
         ],
     }),
     ("gpu_distribution", {
@@ -1281,16 +1291,20 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("gpu_imbalance", "Kernel profile (busiest GPU minus the mean)"),
         ],
         "reading": [
-            ("Is one GPU different, or is the work spread unevenly?",
-             "the useful computation time of each GPU and its mean."),
-            ("Does the busiest GPU have more work?",
+            ("gpu_plot",
+             "Is one GPU different, or is the work spread unevenly?",
+             "a few GPUs far from the mean point to those GPUs or their "
+             "nodes; differences in all of them, to the distribution of the "
+             "work."),
+            ("gpu_distribution", "Does the busiest GPU have more work?",
              "more launches than the mean point to the distribution of the "
              "work."),
-            ("Are its kernels longer?",
+            ("gpu_distribution", "Are its kernels longer?",
              "the same launches with a longer duration point to larger "
              "kernels or a slower GPU."),
-            ("Which kernels make the difference?",
-             "the kernel profile of the busiest GPU minus the mean."),
+            ("gpu_imbalance", "Which kernels make the difference?",
+             "those with the largest values to the right take more time in "
+             "the busiest GPU than in the mean of the GPUs."),
         ],
     }),
     ("device_comm", {
@@ -1306,18 +1320,29 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
                             "busy time and kernel time"),
         ],
         "reading": [
-            ("Which GPU limits the factor?",
-             "the GPUs with the maximum computation and with the maximum "
-             "computation + communication."),
-            ("Which operations take the time?",
-             "only the communication outside the compute kernels lowers the "
-             "factor; the one that overlaps with them does not."),
-            ("Are there many small copies?",
+            ("gpu_time", "Which GPU limits the factor?",
+             "the factor is the maximum computation divided by the maximum "
+             "computation + communication; they can be in different GPUs."),
+            ("device_comm", "Which operations take the time?",
+             "those with the largest Outside value. Only the communication "
+             "outside the compute kernels lowers the factor; the Overlap "
+             "does not."),
+            ("device_comm", "Are the operations of one type similar?",
+             "a median far from the mean, or a maximum far from the median, "
+             "means operations of very different duration."),
+            ("device_comm", "Does the communication grow with the executions?",
+             "the ratios to the first execution show whether there are more "
+             "calls per GPU, or longer ones.",
+             ("device_comm", "<th>Execution</th>")),
+            ("copy_sizes", "Are there many small copies?",
              "a size range with many copies, a large share of the time and "
-             "few bytes: the fixed cost of each copy dominates; group "
+             "few bytes. The fixed cost of each copy dominates; group "
              "them."),
-            ("Does the communication grow with the executions?",
-             "more operations, or longer ones."),
+            ("comm_weight", "Can little communication lower the "
+                            "factor?",
+             "the factor compares the communication with the compute kernel "
+             "time, not with the GPU time. When the kernels take little "
+             "time, a small part of the run is enough to lower it."),
         ],
     }),
     ("orchestration", {
@@ -1331,18 +1356,28 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("host_mpi", "Kernels running during Host MPI"),
         ],
         "reading": [
-            ("What does the Host do while the GPUs are idle?",
-             "other work (it does not feed the GPU), MPI, kernel launches, "
-             "synchronization or memory calls. It is what happens at the "
-             "same time, not necessarily the cause."),
-            ("Is it other work, outside MPI and the GPU calls?",
+            ("idle", "What does the Host do while the GPUs are idle?",
+             "the Host bar, to the right of the dotted line. It is what "
+             "happens at the same time, not necessarily the cause."),
+            ("idle", "Is it other work, outside MPI and the GPU calls?",
              "look for Host code that could run while the GPU computes, or "
              "on the GPU."),
-            ("Is it MPI?",
-             "check whether kernels could run during the MPI calls."),
-            ("Are the launches the limit?",
-             "short kernels do not keep the GPU busy between launches: see "
+            ("idle", "Is it MPI?",
+             "the GPU waits for the communication of the Host. Check whether "
+             "kernels could run during the MPI calls.",
+             ("host_calls", "Host Time in MPI")),
+            ("idle", "Are the launches the limit?",
+             "short kernels do not keep the GPU busy between launches. See "
              "Kernel Time Distribution."),
+            ("idle_each", "Are some GPUs more idle than others?",
+             "the least idle GPU gives the factor; the others also have less "
+             "computation or communication. See Device Load Balance."),
+            ("streams", "Do the kernels of a process run at the same time?",
+             "with one stream, or streams that are not busy together, they "
+             "run one after the other."),
+            ("host_mpi", "Do kernels run during the MPI calls?",
+             "when most of the MPI time has no kernel running, the "
+             "communication and the computation do not overlap."),
         ],
     }),
     ("host_calls", {
@@ -1356,19 +1391,23 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("host_calls", "Whole Host time (MPI included)"),
         ],
         "reading": [
-            ("Does the Host wait for the Device?",
+            ("host_offload", "Does the Host wait for the Device?",
              "synchronization while the Device works is expected when the "
              "Host has nothing else to do; while the Device is idle, it is "
              "lost time for both."),
-            ("Does the Host spend its time launching kernels?",
-             "many launches of short kernels: see Kernel Time "
+            ("host_offload", "Does the Host spend its time launching kernels?",
+             "many launches of short kernels. See Kernel Time "
              "Distribution."),
-            ("Is it memory management?",
+            ("host_offload", "Is it memory management?",
              "repeated allocations or small copies can be reused or "
              "grouped."),
-            ("Many calls or long calls?",
-             "the GPU call profile, with the number of calls and the mean "
-             "duration."),
+            ("host_calls_plot", "Many calls or long calls?",
+             "compare the number of calls and the mean duration of the calls "
+             "with the largest share."),
+            ("host_calls", "How much of the whole run is it?",
+             "the factor does not count the MPI time. When MPI takes most of "
+             "the Host time, the GPU calls are a small part of the run.",
+             ("host_calls", "Host Time in MPI")),
         ],
     }),
     ("computation", {
@@ -1388,23 +1427,34 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("counters_missing", None),
         ],
         "reading": [
-            ("Which kernels make the kernel time grow?",
-             "the total time of each kernel, with the part of the increase."),
-            ("Why does their time grow?",
+            ("kernel_added", "Which kernels make the kernel time grow?",
+             "those in colour. They are not always the kernels that take the "
+             "most time."),
+            ("kernel_scaling", "How much of the change comes from each "
+                               "kernel?",
+             "its % of the change; a negative value goes in the opposite "
+             "direction."),
+            (None, "Why does the time of a kernel grow?",
              "more launches whose duration does not decrease in the same "
-             "proportion, or longer launches."),
-        ],
-        # Only with GPU counters.
-        "reading_counters": [
-            ("Do the kernels do more work?",
+             "proportion, or longer launches. See its launches and duration "
+             "in Kernel Time Distribution.", ("kernel_added", "")),
+            # GPU counters.
+            ("hwc_work", "Do the kernels do more work?",
              "when the work of the counters grows like the kernel time, there "
              "is more work; when the kernel time grows more, the kernels use "
-             "the GPU less."),
-            ("Computational resources or device memory?",
+             "the GPU less.", ("kernel_added", "")),
+            ("counters", "Computational resources or device memory?",
              "high memory activity with low computation points to kernels "
-             "limited by the device memory."),
-            ("Do the kernels use all the SMs?",
-             "SM Utilization = SM Coverage \u00d7 SM Issue Efficiency."),
+             "limited by the device memory; low values of both, to kernels "
+             "that do not use the GPU fully."),
+            ("hwc_active", "Is the GPU also active without compute kernels?",
+             "values clearly lower than relative to the kernel time mean that "
+             "it is, for example with communication kernels.",
+             ("counters", "")),
+            ("sm", "Do the kernels use all the SMs?",
+             "SM Utilization = SM Coverage \u00d7 SM Issue Efficiency. "
+             "SMs without work lower the first one; SMs with work that do "
+             "not issue instructions, the second one."),
         ],
     }),
 ])
@@ -4342,9 +4392,8 @@ def _build_counters_plot_html(kernel_pct, device_hwc, trace_list,
 # Section 6 when the traces have kernels but no GPU counters.
 COUNTERS_MISSING_NOTE = (
     "<p class='trace-header-note'>These traces have no GPU counters. The "
-    "view shows which kernels add time, and whether they have more launches "
-    "or longer ones, but not whether the computational resources or the "
-    "device memory limit them.</p>")
+    "section shows which kernels change the kernel time, but not whether the "
+    "computational resources or the device memory limit them.</p>")
 
 
 # Kernel names in the plots: at most this many characters. Kernels of one
@@ -6258,19 +6307,36 @@ def _complementary_section_numbers(bodies):
     return numbers
 
 
-def _complementary_reading_html(name, counters=False):
-    """How to read a section: its questions and where to look; counters:
-    also those of the GPU hardware counters."""
+def _complementary_reading_html(name, bodies):
+    """How to read a section: its questions, the block that answers each one
+    and what to look at there. Only the questions of the blocks with content
+    (see COMPLEMENTARY_SECTIONS); "" without questions."""
+
+    def content(part):
+        body = bodies.get(part) or ""
+        return body if isinstance(body, str) else "".join(
+            text for _group, text in body)
 
     spec = COMPLEMENTARY_SECTIONS[name]
-    items = spec["reading"] + (
-        spec.get("reading_counters", []) if counters else [])
+    titles = dict(spec["blocks"])
+    items = []
+    for part, question, text, *condition in spec["reading"]:
+        if part and not content(part):
+            continue
+        if condition:
+            needed, needed_text = condition[0]
+            if not content(needed) or needed_text not in content(needed):
+                continue
+        items.append("<li><strong>{}</strong> {}{}{}</li>".format(
+            html.escape(question),
+            "<em>{}</em>: ".format(html.escape(titles[part])) if part else "",
+            html.escape(text[0] if part else text[0].upper()),
+            html.escape(text[1:])))
+    if not items:
+        return ""
     return ("<details class='analysis-guide-note cm-reading'><summary>How to "
-            "read this section</summary><ul>{}</ul></details>".format("".join(
-                "<li><strong>{}</strong> {}{}</li>".format(
-                    html.escape(question), html.escape(text[0].upper()),
-                    html.escape(text[1:]))
-                for question, text in items)))
+            "read this section</summary><ul>{}</ul></details>".format(
+                "".join(items)))
 
 
 def _complementary_sections_html(bodies, id_prefix="device-hwc"):
@@ -6283,7 +6349,6 @@ def _complementary_sections_html(bodies, id_prefix="device-hwc"):
     Heterogeneous Model and the Metric Details)."""
 
     printable = id_prefix.startswith("print-")
-    counters = any(bodies.get(part) for part in ("counters", "sm"))
     parts = []
     for name in _complementary_section_numbers(bodies):
         spec = COMPLEMENTARY_SECTIONS[name]
@@ -6298,7 +6363,7 @@ def _complementary_sections_html(bodies, id_prefix="device-hwc"):
                     title=html.escape(spec["title"]),
                     question=html.escape(spec["question"]),
                     reading="" if printable else _complementary_reading_html(
-                        name, counters=counters),
+                        name, bodies),
                     body=_complementary_section_body(
                         name, bodies, printable=printable)))
     return "<div class='cm-sections'>{}</div>".format("\n".join(parts)) \
@@ -6352,9 +6417,9 @@ COMPLEMENTARY_EVIDENCE = OrderedDict([
     ("dev_comp_scale", [
         _EVIDENCE_KERNELS,
         ("computation",
-         "the kernels that add the time, and whether they have more launches "
-         "or longer ones; then the use of the "
-         "computational resources and of the device memory."),
+         "the kernels that add the time (their launches and duration are in "
+         "Kernel Time Distribution); then the use of the computational "
+         "resources and of the device memory."),
     ]),
 ])
 
@@ -6370,9 +6435,8 @@ COMPLEMENTARY_EVIDENCE_EXTRAE = OrderedDict([
     ("dev_comp_scale", [
         _EVIDENCE_KERNELS,
         ("computation",
-         "kernel time, launches and mean kernel duration \u00d7 the "
-         "reference, next to the Workload Ratio, and the kernels that add "
-         "the most kernel time."),
+         "the kernels that add the time; their launches and duration are in "
+         "Kernel Time Distribution."),
     ]),
 ])
 
