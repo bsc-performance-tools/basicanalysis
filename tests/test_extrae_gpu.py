@@ -578,19 +578,24 @@ class ExtraeGpuTest(unittest.TestCase):
         kernels[0]['traces']['b'] = entry(8.0, 40.0)
         self.assertIn('does not grow', sentence(
             kernels, kernels[1:], ['a', 'b'], ['A', 'B']))
-        plot = interactiveplots._build_kernel_scaling_plot_html(
-            kernels, ['a', 'b'], ['A', 'B'])
-        self.assertIn('A kernel adds time when', plot)
-        self.assertNotIn('"big"', plot)
+        # Their launches and duration: in the plot of Kernel Time
+        # Distribution, also when they are not among the largest kernels.
+        for row in kernels:
+            for value in row['traces'].values():
+                value['pct'] = 1.0
+        plot = interactiveplots._build_kernel_config_plot_html(
+            kernels[:1] * interactiveplots.KERNEL_CONFIG_PLOT_ROWS
+            + kernels[1:], ['a', 'b'], ['A', 'B'])
+        self.assertIn('The last 2 kernel(s) are not among the largest', plot)
+        self.assertIn('"pack"', plot)
+        self.assertNotIn('The last', interactiveplots._build_kernel_config_plot_html(
+            kernels, ['a', 'b'], ['A', 'B']))
         # One execution, or no kernel that grows.
-        for build in (interactiveplots._build_kernel_added_bar_html,
-                      interactiveplots._build_kernel_scaling_plot_html):
-            self.assertEqual(build(kernels, ['a'], ['A']), '')
+        self.assertEqual(interactiveplots._build_kernel_added_bar_html(
+            kernels, ['a'], ['A']), '')
         self.assertIn('No kernel takes more time',
                       interactiveplots._build_kernel_added_bar_html(
                           kernels[:1], ['a', 'b'], ['A', 'B']))
-        self.assertEqual(interactiveplots._build_kernel_scaling_plot_html(
-            kernels[:1], ['a', 'b'], ['A', 'B']), '')
 
     def test_copy_sizes_plot(self):
         # Two executions; in b, 9 copies of 4 B (1 ms) and one of 32 MB
@@ -638,52 +643,6 @@ class ExtraeGpuTest(unittest.TestCase):
         labels = names(['a' * 20 + 'x' + 'b' * 20, 'a' * 20 + 'y' + 'b' * 20])
         self.assertEqual(len(set(labels)), 2)
         self.assertTrue(labels[0].endswith('#1'))
-
-    def test_kernel_time_profile(self):
-        kernels = [{'kernel': 'k1(int)', 'display': 'k1', 'traces': {
-            'a': {'time_us': 2e6}, 'b': {'time_us': 5e6}}},
-                   {'kernel': 'k2', 'display': 'k2', 'traces': {
-            'a': {'time_us': 1e6}}}]
-        plot = interactiveplots._build_kernel_time_profile_html(
-            kernels, ['a', 'b'], ['A', 'B'])
-        self.assertIn('cm-kp-data', plot)
-        self.assertIn('Selected kernels', plot)
-        self.assertIn("title='k1(int)'", plot)
-        data = json.loads(plot.split("class='cm-kp-data'>")[1]
-                          .split('</script>')[0])
-        self.assertEqual(data['names'], ['k1', 'k2'])
-        self.assertEqual(data['totals'], [3.0, 5.0])
-        self.assertEqual(data['times'][1], [1.0, 0.0])
-        printable = interactiveplots._build_kernel_time_profile_html(
-            kernels, ['a', 'b'], ['A', 'B'], printable=True)
-        self.assertNotIn('cm-kp-search', printable)
-        self.assertIn('add the most kernel time: k1</p>', printable)
-        # One execution: no profile.
-        self.assertEqual(interactiveplots._build_kernel_time_profile_html(
-            kernels, ['a'], ['A']), '')
-
-    def test_kernel_profile_selection(self):
-        select = interactiveplots._default_profile_selection
-        # The kernels that add the time, not the largest ones.
-        self.assertEqual(select([[10.0, 10.0], [5.0, 4.0], [0.1, 1.1],
-                                 [0.1, 2.1]]), ([3, 2], True))
-        # Nothing grows: the largest, with one kernel left out.
-        self.assertEqual(select([[3.0, 2.0], [2.0, 1.0], [1.0, 1.0]]),
-                         ([0, 1], False))
-        # Small selected kernels are in the plot too.
-        kernels = [{'kernel': 'k%d' % k, 'display': 'k%d' % k, 'traces': {
-            'a': {'time_us': 1e6}, 'b': {'time_us': 1e6}}}
-            for k in range(30)]
-        kernels.append({'kernel': 'grows', 'display': 'grows', 'traces': {
-            'a': {'time_us': 1e4}, 'b': {'time_us': 9e5}}})
-        plot = interactiveplots._build_kernel_time_profile_html(
-            kernels, ['a', 'b'], ['A', 'B'])
-        data = json.loads(plot.split("class='cm-kp-data'>")[1]
-                          .split('</script>')[0])
-        self.assertEqual(data['selected'], [30])
-        self.assertIn(30, data['shown'])
-        self.assertEqual(len(data['shown']),
-                         interactiveplots.KERNEL_PROFILE_PLOT_ROWS)
 
     def test_kernel_config_plot(self):
         kernels = [{'kernel': 'k1', 'display': 'k1', 'traces': {
@@ -839,10 +798,18 @@ class ExtraeGpuTest(unittest.TestCase):
         html_table = interactiveplots._build_kernel_scaling_html(
             rows, config, ['a', 'b'], ['A', 'B'])
         self.assertIn('complementary-kernel-scaling', html_table)
-        self.assertIn('0.0001', html_table)
+        # Only the % of the change, from the second execution on.
+        self.assertIn('% of the change of the kernel time from A', html_table)
+        self.assertNotIn('0.0001', html_table)
+        self.assertNotIn('Launches', html_table)
         self.assertIn('+75.0%', html_table)
-        self.assertIn('not launched', html_table)
         self.assertNotIn('\u00d7', html_table)
+        # A kernel of the reference missing in an execution.
+        html_table = interactiveplots._build_kernel_scaling_html(
+            rows, [dict(row, traces={'a': row['traces']['a']})
+                   if row['kernel'] == 'k1' else row for row in config],
+            ['a', 'b'], ['A', 'B'])
+        self.assertIn('not launched', html_table)
         self.assertEqual(gpuassessment.create_kernel_scaling(config, ['a']),
                          [])
         # A change below 1% of the reference: no shares.

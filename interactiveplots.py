@@ -1254,8 +1254,6 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "blocks": [
             ("kernel_plot", "Kernel profile (share, launches and duration)"),
             ("kernel_config", "Kernel profile (launch configuration)"),
-            ("kernel_profile", "Kernel time across executions (which kernels "
-                               "explain the change)"),
             # Only without the table of the kernels.
             ("characterization", "Kernel time"),
         ],
@@ -1380,8 +1378,6 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
                     "different use of the GPU?",
         "blocks": [
             ("kernel_added", "Kernel profile (total time)"),
-            ("kernel_growth",
-             "Kernel profile (number of launches and duration)"),
             ("kernel_scaling", "Kernel profile (change of the time)"),
             ("hwc_work", "Work of the kernels (GPU counters, in seconds)"),
             ("counters", "Computational resources and device memory "
@@ -4220,7 +4216,9 @@ def _build_kernel_added_bar_html(kernels, trace_list, trace_labels):
     explain = (
         "<strong>Colours</strong>: the kernels whose time grows the most from "
         "{0}, at most {1}. <strong>Grey</strong>: all the other kernels "
-        "together. In brackets, the change of the total from {0}.".format(
+        "together. In brackets, the change of the total from {0}. Their "
+        "launches and duration of one launch are in Kernel Time "
+        "Distribution.".format(
             labels[0], KERNEL_ADDED_ROWS) if shown else
         "No kernel takes more time than in {0}.".format(labels[0]))
     return (_kernel_growth_sentence(kernels, shown, traces, labels) +
@@ -4229,109 +4227,6 @@ def _build_kernel_added_bar_html(kernels, trace_list, trace_labels):
             "<div class='cm-host-bar' role='img' aria-label='Kernel time of "
             "each execution: the kernels that add the most time and all the "
             "others (values in the table below)'>"
-            + _io_plot_html(fig) + "</div>")
-
-
-def _build_kernel_scaling_plot_html(kernels, trace_list, trace_labels):
-    """Why these kernels add time: for the kernels of the bar above
-    (_kernels_that_add_time), three panels that share the rows: the kernel
-    time (s), the launches and the mean duration of one launch (us, log
-    axis), one mark per execution, the reference included. Returns "" when
-    no kernel adds time."""
-
-    if not kernels or len(trace_list) < 2:
-        return ""
-    shown = _kernels_that_add_time(kernels, trace_list)
-    if not shown:
-        return ""
-    names = _row_plot_labels(shown)
-    fig = make_subplots(
-        rows=1, cols=3, shared_yaxes=True, horizontal_spacing=0.05,
-        subplot_titles=(
-            "<b>Kernel time</b><br><sup>s</sup>",
-            "<b>Launches</b><br><sup>number, all the GPUs</sup>",
-            "<b>Duration of one launch</b><br><sup>mean, \u00b5s, log "
-            "scale</sup>"))
-    executions = 0
-    means = []
-    for index, (trace, label) in enumerate(zip(trace_list, trace_labels)):
-        entries = [row["traces"].get(trace) or {} for row in shown]
-        if not any(entries):
-            continue
-        executions += 1
-        colour = _execution_colour(index)
-        custom = [[row["display"], "{0:,.4g} s".format(
-                       _kernel_seconds(row, trace)),
-                   "{0:,.0f}".format(entry["launches"])
-                   if entry.get("launches") else "no",
-                   "{0:,.1f} \u00b5s".format(entry["mean_us"])
-                   if entry.get("mean_us") else "\u2013"]
-                  for row, entry in zip(shown, entries)]
-        group = dict(
-            y=names, orientation="h", name=label, legendgroup=label,
-            offsetgroup=str(index), customdata=custom,
-            hovertemplate=("<b>%{customdata[0]}</b><br>" + html.escape(label)
-                           + "<br>%{customdata[1]}<br>%{customdata[2]} "
-                           "launches, mean %{customdata[3]}"
-                           "<extra></extra>"))
-        for col, xs in enumerate((
-                [_kernel_seconds(row, trace) or None for row in shown],
-                [entry.get("launches") or None for entry in entries]), 1):
-            fig.add_trace(go.Bar(
-                x=xs, showlegend=col == 1,
-                marker=dict(color=colour,
-                            line=dict(color="#ffffff", width=1)),
-                **group), row=1, col=col)
-        values = [entry.get("mean_us") or None for entry in entries]
-        means += [value for value in values if value]
-        fig.add_trace(go.Scatter(
-            x=values, mode="markers", showlegend=False,
-            marker=dict(color=colour, size=9, opacity=1.0,
-                        line=dict(color="#ffffff", width=1)),
-            **group), row=1, col=3)
-    height = 170 + 24 * len(names) * max(1, executions) ** 0.6
-    fig.update_layout(
-        height=height, autosize=True, barmode="group", bargap=0.2,
-        scattermode="group", scattergap=0.2, bargroupgap=0.05,
-        margin=dict(l=20, r=20, t=100, b=35),
-        legend=dict(orientation="h", yanchor="bottom",
-                    y=1.0 + 60.0 / (height - 135.0), xanchor="left", x=0.0),
-        paper_bgcolor="white", plot_bgcolor="white")
-    frame = dict(showline=True, linewidth=1, linecolor="#8a97a6",
-                 mirror=True)
-    fig.update_xaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
-                     rangemode="tozero", **frame)
-    if means:
-        # At least one decade and a half, so that small differences of the
-        # duration look small.
-        low, high = min(means) / 1.5, max(means) * 1.5
-        if high / low < 30:
-            middle = math.sqrt(low * high)
-            low, high = middle / math.sqrt(30), middle * math.sqrt(30)
-        # 1, 2 and 5 of each decade when there are few of them.
-        steps = (1, 2, 5) if high / low < 100 else (1,)
-        ticks = [step * 10.0 ** power for power in range(-3, 10)
-                 for step in steps if low <= step * 10.0 ** power <= high]
-        fig.update_xaxes(type="log", tickmode="array", tickvals=ticks,
-                         ticktext=["{0:,g}".format(tick) for tick in ticks],
-                         range=[math.log10(low), math.log10(high)],
-                         row=1, col=3)
-    for row in range(1, len(names)):
-        for col in (1, 2, 3):
-            fig.add_hline(y=row - 0.5, row=1, col=col, layer="below",
-                          line=dict(color="#d6dde6", width=1))
-    fig.update_yaxes(autorange="reversed", automargin=True,
-                     categoryorder="array", categoryarray=names,
-                     tickfont=dict(family="monospace", size=12), **frame)
-    for col in (2, 3):
-        fig.update_yaxes(showticklabels=False, row=1, col=col)
-    return (            "<p class='trace-header-note'>A kernel adds time when it has more "
-            "launches and their duration does not decrease in the same "
-            "proportion, or when each launch is longer. Without a mark, the "
-            "kernel is not launched in that execution.</p>"
-            "<div class='cm-kernel-scaling-plot' role='img' aria-label='Time, "
-            "launches and duration of one launch of the kernels that add the "
-            "most time (values in the table below)'>"
             + _io_plot_html(fig) + "</div>")
 
 
@@ -4547,6 +4442,13 @@ def _build_kernel_config_plot_html(kernels, trace_list, trace_labels):
     if not kernels:
         return ""
     shown = kernels[:KERNEL_CONFIG_PLOT_ROWS]
+    # With several executions, also the kernels whose time grows the most
+    # (Device Computation Scalability), after the largest ones: why they
+    # grow is read in their launches and duration.
+    grown = [row for row in (_kernels_that_add_time(kernels, trace_list)
+                             if len(trace_list) > 1 else [])
+             if not any(row is other for other in shown)]
+    shown += grown
     names = _row_plot_labels(shown)
     fig = make_subplots(
         rows=1, cols=3, shared_yaxes=True, horizontal_spacing=0.05,
@@ -4639,208 +4541,15 @@ def _build_kernel_config_plot_html(kernels, trace_list, trace_labels):
                 "<p class='trace-header-note'>Kernel time: the measured duration of "
         "all the launches of a kernel, added up. A kernel can take a large "
         "share because it is launched many times (Launches) or because each "
-        "launch is long (Duration).</p>"
+        "launch is long (Duration)." + (
+            " The last {} kernel(s) are not among the largest, but their "
+            "time grows the most from {} (Device Computation "
+            "Scalability).".format(len(grown), html.escape(trace_labels[0]))
+            if grown else "") + "</p>"
         "<div class='cm-kernel-bars' role='img' aria-label='Share of the "
         "kernel time, launches and duration of the kernels with the "
         "most kernel time (values in the table below)'>"
         + _io_plot_html(fig) + "</div>")
-
-
-# Kernel time profile (Kernel Scalability): kernels in the left plot, and the
-# kernels selected at the start: those that add at least this share of the
-# added kernel time, at most KERNEL_PROFILE_DEFAULT_SELECTED. When no kernel
-# adds time, the KERNEL_PROFILE_LARGEST_SELECTED with the most kernel time.
-KERNEL_PROFILE_PLOT_ROWS = 20
-KERNEL_PROFILE_DEFAULT_SELECTED = 8
-KERNEL_PROFILE_MIN_ADDED_SHARE = 0.05
-KERNEL_PROFILE_LARGEST_SELECTED = 3
-KERNEL_PROFILE_DIM_OPACITY = 0.35
-
-
-def _default_profile_selection(times):
-    """(kernels selected at the start, True when they are those that add
-    the most kernel time). times: [[s per execution] per kernel], the
-    largest kernels first; added time = largest increase over the first
-    execution. At least one kernel is left out, so that the selection is
-    not all the kernels."""
-    most = max(1, len(times) - 1)
-    added = [max(0.0, max(row) - row[0]) for row in times]
-    total = sum(added)
-    if total > 0.01 * sum(row[0] for row in times):
-        selected = sorted(
-            (k for k, value in enumerate(added)
-             if value >= KERNEL_PROFILE_MIN_ADDED_SHARE * total),
-            key=lambda k: -added[k])
-        if selected:
-            return selected[:min(KERNEL_PROFILE_DEFAULT_SELECTED,
-                                 most)], True
-    return list(range(min(KERNEL_PROFILE_LARGEST_SELECTED, most))), False
-
-
-def _build_kernel_time_profile_html(kernels, trace_list, trace_labels,
-                                    printable=False):
-    """Time per kernel across the executions (Extrae and nsys2prv GPU
-    traces, two or more executions), as in the "Computation scaling: time
-    in different kernels" slides of the POP assessments: the kernel time
-    (s, summed over the streams) of the kernels with the most time, one bar
-    per execution, and next to it the kernel time of all the kernels and
-    of the selected ones, each with its own scale. At the start, the
-    kernels that add the most kernel time are selected. The interactive report lets the user select the
-    kernels (search box, list, or a click on a bar); the printable one
-    shows the first selection. Returns "" without kernels or with one
-    execution."""
-
-    if not kernels or len(trace_list) < 2:
-        return ""
-    executions = [(index, trace, label) for index, (trace, label)
-                  in enumerate(zip(trace_list, trace_labels))
-                  if any(trace in row["traces"] for row in kernels)]
-    if len(executions) < 2:
-        return ""
-
-    def seconds(row, trace):
-        entry = row["traces"].get(trace)
-        return (entry.get("time_us") or 0.0) / 1e6 if entry else 0.0
-
-    ordered = sorted(kernels, key=lambda row: -max(
-        seconds(row, trace) for _i, trace, _l in executions))
-    labels = _row_plot_labels(ordered)
-    times = [[seconds(row, trace) for _i, trace, _l in executions]
-             for row in ordered]
-    totals = [sum(time[column] for time in times)
-              for column in range(len(executions))]
-    selected, adds_time = _default_profile_selection(times)
-    # The selected kernels and the largest ones, in the order of their time.
-    others = [k for k in range(len(ordered)) if k not in selected]
-    shown = sorted(selected + others[:max(
-        0, KERNEL_PROFILE_PLOT_ROWS - len(selected))])
-
-    left = go.Figure()
-    for column, (index, _trace, label) in enumerate(executions):
-        left.add_trace(go.Bar(
-            y=[labels[k] for k in shown],
-            x=[times[k][column] for k in shown], orientation="h",
-            name=label, customdata=[[ordered[k]["display"], k]
-                                    for k in shown],
-            marker=dict(color=_execution_colour(index),
-                        opacity=[1.0 if k in selected
-                                 else KERNEL_PROFILE_DIM_OPACITY
-                                 for k in shown],
-                        line=dict(color="#ffffff", width=1)),
-            hovertemplate=("<b>%{customdata[0]}</b><br>" + html.escape(label)
-                           + "<br>%{x:,.3f} s<extra></extra>"),
-        ))
-    # At least the height of the selection and the sum chart next to it.
-    height = max(560, 140 + 18 * len(shown) * len(executions) ** 0.6)
-    left.update_layout(
-        height=height, autosize=True, barmode="group", bargap=0.2,
-        bargroupgap=0.05, margin=dict(l=20, r=20, t=45, b=40),
-        legend=dict(orientation="h", yanchor="bottom",
-                    y=1.0 + 25.0 / height, xanchor="left", x=0.0),
-        paper_bgcolor="white", plot_bgcolor="white",
-    )
-    left.update_xaxes(title_text="Kernel time (s)", rangemode="tozero",
-                      showgrid=True, gridcolor="#e3e8ee", zeroline=False)
-    left.update_yaxes(autorange="reversed", automargin=True,
-                      categoryorder="array",
-                      categoryarray=[labels[k] for k in shown],
-                      tickfont=dict(family="monospace", size=12))
-
-    # Two panels with their own scale: a small selection stays readable.
-    # Traces: all the kernels per execution, then the selected ones (the
-    # order that cmKernelProfile updates).
-    groups = ["All kernels", "Selected kernels"]
-    sums = [sum(times[k][column] for k in selected)
-            for column in range(len(executions))]
-    right = make_subplots(rows=1, cols=2, horizontal_spacing=0.14,
-                          subplot_titles=groups)
-    for panel, (group, values) in enumerate(zip(groups, (totals, sums)), 1):
-        for column, (index, _trace, label) in enumerate(executions):
-            right.add_trace(go.Bar(
-                x=[group], y=[values[column]], name=label,
-                marker=dict(color=_execution_colour(index),
-                            line=dict(color="#ffffff", width=1)),
-                texttemplate="%{y:.3~g}", textposition="outside",
-                textangle=0, cliponaxis=False,
-                hovertemplate=("<b>%{x}</b><br>" + html.escape(label)
-                               + "<br>%{y:,.3f} s<extra></extra>"),
-            ), row=1, col=panel)
-    right.update_layout(
-        height=360, autosize=True, barmode="group", bargap=0.25,
-        bargroupgap=0.05, margin=dict(l=20, r=20, t=65, b=20),
-        showlegend=False, paper_bgcolor="white", plot_bgcolor="white",
-    )
-    right.update_annotations(yshift=16)  # above the values of the bars
-    right.update_xaxes(showticklabels=False)
-    right.update_yaxes(rangemode="tozero", showgrid=True,
-                       gridcolor="#e3e8ee", zeroline=False)
-    right.update_yaxes(title_text="Kernel time (s)", row=1, col=1)
-
-    title = ("<p class='trace-header-note'>The kernel time, in seconds, "
-             "added over all the launches and all the GPUs. "
-             + ("" if printable else
-                "Select the kernels whose time grows, and check in the sum "
-                "how much of the total change they explain. ")
-             + "With the same problem size, the sum of all the kernels "
-             "should stay constant.</p>")
-    left_title = "<p class='cm-kp-title'><strong>Time of each kernel</strong></p>"
-    right_title = ("<p class='cm-kp-title'><strong>Sum of all the kernels "
-                   "and of the selected ones</strong></p>")
-    selected_names = ", ".join(html.escape(ordered[k]["display"])
-                               for k in selected)
-    if printable:
-        return (title + left_title
-                + "<div class='cm-kernel-profile' role='img' "
-                "aria-label='Kernel time of each kernel per execution'>"
-                + _io_plot_html(left) + "</div><p>"
-                + ("Selected kernels, those that add the most kernel time: "
-                   if adds_time else "Selected kernels: ")
-                + selected_names + "</p>" + right_title
-                + "<div class='cm-kernel-profile-sum'>"
-                + _io_plot_html(right) + "</div>")
-
-    data = {
-        "names": [row["display"] for row in ordered],
-        "full": [row["kernel"] for row in ordered],
-        "times": times, "totals": totals, "shown": shown,
-        "selected": selected, "dim": KERNEL_PROFILE_DIM_OPACITY,
-    }
-    options = "".join(
-        "<label class='cm-kp-option' title='{full}'><input type='checkbox' "
-        "value='{k}'{checked}> <code>{name}</code></label>".format(
-            full=html.escape(row["kernel"], quote=True), k=k,
-            checked=" checked" if k in selected else "",
-            name=html.escape(row["display"]))
-        for k, row in sorted(enumerate(ordered),
-                             key=lambda item: item[0] not in selected))
-    controls = (
-        "<div class='cm-kp-controls'>"
-        "<input type='search' class='cm-kp-search' placeholder='Filter "
-        "kernels (e.g. gemm)' aria-label='Filter the kernels by name'>"
-        "<button type='button' class='cm-kp-select-shown'>Select the "
-        "listed</button>"
-        "<button type='button' class='cm-kp-clear'>Clear</button>"
-        "<div class='cm-kp-list'>" + options + "</div>"
-        "<p class='cm-kp-status' aria-live='polite'></p></div>")
-    return (
-        title
-        + "<div class='cm-kernel-profile-box'>"
-        "<script type='application/json' class='cm-kp-data'>"
-        + json.dumps(data).replace("</", "<\\/") + "</script>"
-        "<div>" + left_title
-        + "<div class='cm-kp-left' role='img' aria-label='Kernel time of each "
-        "kernel per execution; click a bar to select or unselect the "
-        "kernel'>" + _io_plot_html(left) + "</div></div>"
-        "<div class='cm-kp-right'>" + right_title
-        + "<p class='cm-kp-hint'>"
-        + ("Selected at the start: the kernels that add the most kernel "
-           "time. " if adds_time else "")
-        + "Select kernels in the list (filter by name) or click their bars; "
-        "the chart below sums them (each side has its own scale).</p>"
-        + controls
-        + "<div class='cm-kp-sum' role='img' aria-label='Kernel time of all "
-        "the kernels and of the selected kernels per execution'>"
-        + _io_plot_html(right) + "</div></div></div>")
 
 
 # Work per GPU plot: bars of the kernel-active time and of the launches of
@@ -6069,47 +5778,37 @@ def _build_kernel_config_html(kernels, trace_list, trace_labels):
 
 def _build_kernel_scaling_html(rows, kernels, trace_list, trace_labels):
     """Table of the kernels whose time changes the most (two or more
-    executions): per execution, the kernel time, the launches and the mean
-    duration of one launch and, after the reference, the % of the change of
-    the kernel time. rows: gpuassessment.create_kernel_scaling (order and
-    %); kernels: gpuassessment.create_kernel_launch_config (values). Returns
-    "" without rows."""
+    executions): for each execution after the reference, the % of the change
+    of the kernel time that comes from the kernel. The time, launches and
+    duration are in the plot above and in the CSV files. rows:
+    gpuassessment.create_kernel_scaling (order and %); kernels:
+    gpuassessment.create_kernel_launch_config (whether a kernel is launched
+    in an execution). Returns "" without rows."""
 
     if not rows or len(trace_list) < 2:
         return ""
     shown = rows[:KERNEL_CONFIG_ROWS]
     values = {row["kernel"]: row["traces"] for row in kernels}
-    head1 = ["<th rowspan='2' class='metric-column-header'>Kernel</th>"]
-    head2 = []
-    for index, label in enumerate(trace_labels):
-        head1.append("<th colspan='{}'>{}</th>".format(
-            4 if index else 3, html.escape(label)))
-        head2.append("<th>Time (s)</th><th>Launches</th>"
-                     "<th>Mean (\u00b5s)</th>")
-        if index:
-            head2.append("<th>% of the<br>change</th>")
+    head1 = ["<th rowspan='2' class='metric-column-header'>Kernel</th>",
+             "<th colspan='{}'>% of the change of the kernel time from "
+             "{}</th>".format(len(trace_list) - 1,
+                              html.escape(trace_labels[0]))]
+    head2 = ["<th>{}</th>".format(html.escape(label))
+             for label in trace_labels[1:]]
     body = []
     for row in shown:
         cells = ["<td style='text-align:left;white-space:nowrap' "
                  "title='{}'><code>{}</code></td>".format(
                      html.escape(row["kernel"], quote=True),
                      html.escape(row["display"]))]
-        for index, trace in enumerate(trace_list):
-            entry = (values.get(row["kernel"]) or {}).get(trace)
-            if entry:
-                cells.append("<td>{0:,.4f}</td><td>{1}</td><td>{2}</td>".format(
-                    entry["time_us"] / 1.0e6,
-                    "{0:,.0f}".format(entry["launches"])
-                    if entry.get("launches") is not None else "Non-Avail",
-                    "{0:,.1f}".format(entry["mean_us"])
-                    if entry.get("mean_us") is not None else "Non-Avail"))
-            else:
-                cells.append("<td colspan='3'>not launched</td>")
-            if index:
-                share = (row["traces"].get(trace) or {}).get("added_share")
-                cells.append("<td>{}</td>".format(
-                    "{0:+.1f}%".format(share) if share is not None
-                    else "\u2013"))
+        for trace in trace_list[1:]:
+            if not (values.get(row["kernel"]) or {}).get(trace):
+                cells.append("<td>not launched</td>")
+                continue
+            share = (row["traces"].get(trace) or {}).get("added_share")
+            cells.append("<td>{}</td>".format(
+                "{0:+.1f}%".format(share) if share is not None
+                else "\u2013"))
         body.append("<tr>" + "".join(cells) + "</tr>")
 
     more = len(rows) - len(shown)
@@ -6117,13 +5816,14 @@ def _build_kernel_scaling_html(rows, kernels, trace_list, trace_labels):
         "% of the change: the part of the change of the kernel time from "
         "{ref} that comes from the kernel (negative: it goes in the opposite "
         "direction); the kernels that change the most come first{more}. All "
-        "the kernels are in <code>kernel_scaling.csv</code> and "
+        "the kernels, with their time, launches and mean duration, are in "
+        "<code>kernel_scaling.csv</code> and "
         "<code>kernel_launch_config.csv</code>.").format(
         ref=html.escape(trace_labels[0]),
         more="; {} more kernels are not listed".format(more)
         if more > 0 else "")
     return (
-                "<p class='trace-header-note'>{note}</p>"
+        "<p class='trace-header-note'>{note}</p>"
         "<div class='metric-table-card gpu-assessment-card' "
         "data-export-name='complementary-kernel-scaling'>"
         "<div class='efficiency-table-wrapper'>"
@@ -6177,14 +5877,6 @@ def _slide_figure(section, body):
     if "plotly-graph-div" not in (body or ""):
         return body or ""
     return "<div data-slide-figure='{}'>{}</div>".format(section, body)
-
-
-# Kernel time across executions when the traces have one kernel name.
-ONE_KERNEL_NOTE = (
-    "<p class='trace-header-note'>The traces have a single kernel name "
-    "(<code>{}</code>), so its time is the whole kernel time: see its change "
-    "in Device Computation Scalability. With several kernel names, this "
-    "block shows which kernels explain the change.</p>")
 
 
 def _only_rows(groups, keys):
@@ -6312,20 +6004,11 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         "characterization", spec["groups"], spec["table_label"])
 
     # Computation: the kernels whose time grows (two or more executions).
-    for name in ("kernel_added", "kernel_growth", "kernel_scaling"):
+    for name in ("kernel_added", "kernel_scaling"):
         # [(group of a comparison or "", html)].
         cards[name] = []
-    cards["kernel_profile"] = ""
     if multi and profile:
         kernels = metrics_result.get("kernel_launch_config") or []
-        # All the kernels by name: in Kernel Time Distribution, folded.
-        # With a single kernel name, its time is the total of the kernels:
-        # the plots would repeat the same bars.
-        names = {row.get("display") for row in kernels}
-        cards["kernel_profile"] = (
-            ONE_KERNEL_NOTE.format(html.escape(str(names.pop())))
-            if len(names) == 1 else _build_kernel_time_profile_html(
-                kernels, trace_list, trace_labels, printable=printable))
         # Device Computation Scalability: only what changes.
         # Matched by kernel name: each group of a comparison apart.
         scaling = metrics_result.get("kernel_scaling") or [
@@ -6339,9 +6022,6 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                 trace in row["traces"] for trace in group)]
             cards["kernel_added"].append((name, _slide_figure(
                 "computation", _build_kernel_added_bar_html(
-                    group_kernels, group, group_labels))))
-            cards["kernel_growth"].append((name, _slide_figure(
-                "computation", _build_kernel_scaling_plot_html(
                     group_kernels, group, group_labels))))
             cards["kernel_scaling"].append((name, _build_kernel_scaling_html(
                 rows, group_kernels, group, group_labels)))
@@ -7037,158 +6717,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
             font-size: 11px;
             color: #5b6675;
         }}
-        .device-hwc-analysis .cm-kernel-profile-box {{
-            display: grid;
-            grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr);
-            gap: 16px;
-            align-items: start;
-        }}
-        @media (max-width: 900px) {{
-            .device-hwc-analysis .cm-kernel-profile-box {{
-                grid-template-columns: minmax(0, 1fr);
-            }}
-        }}
-        .device-hwc-analysis .cm-kp-controls {{
-            display: flex;
-            flex-wrap: wrap;
-            gap: 6px;
-            align-items: center;
-        }}
-        .device-hwc-analysis .cm-kp-search {{
-            flex: 1 1 160px;
-            padding: 4px 6px;
-        }}
-        .device-hwc-analysis .cm-kp-list {{
-            flex: 1 1 100%;
-            max-height: 180px;
-            overflow-y: auto;
-            border: 1px solid #d6dde6;
-            padding: 4px 6px;
-        }}
-        .device-hwc-analysis .cm-kp-option {{
-            display: block;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            font-size: 12px;
-        }}
-        .device-hwc-analysis .cm-kp-title {{
-            margin: 4px 0;
-        }}
-        .device-hwc-analysis .cm-kp-hint,
-        .device-hwc-analysis .cm-kp-status {{
-            margin: 4px 0;
-            font-size: 13px;
-            color: #4a5563;
-        }}
         </style>
-        <script>
-        // Time per kernel (Kernel Scalability): the selected kernels are
-        // summed in the right chart and dimmed or not in the left one.
-        function cmKernelProfile(box) {{
-            const data = JSON.parse(
-                box.querySelector(".cm-kp-data").textContent);
-            const left = box.querySelector(".cm-kp-left .plotly-graph-div");
-            const right = box.querySelector(".cm-kp-sum .plotly-graph-div");
-            const boxes = Array.from(
-                box.querySelectorAll(".cm-kp-list input"));
-            const status = box.querySelector(".cm-kp-status");
-            const chosen = new Set(data.selected);
-            function update() {{
-                boxes.forEach(function (b) {{
-                    b.checked = chosen.has(Number(b.value));
-                }});
-                const sums = data.totals.map(function (_t, column) {{
-                    let sum = 0;
-                    chosen.forEach(function (k) {{
-                        sum += data.times[k][column];
-                    }});
-                    return sum;
-                }});
-                if (window.Plotly && right && right.data) {{
-                    Plotly.restyle(right, {{
-                        y: data.totals.concat(sums).map(function (value) {{
-                            return [value];
-                        }})
-                    }});
-                }}
-                if (window.Plotly && left && left.data) {{
-                    const opacity = data.shown.map(function (k) {{
-                        return chosen.has(k) ? 1.0 : data.dim;
-                    }});
-                    Plotly.restyle(left, {{"marker.opacity":
-                        left.data.map(function () {{ return opacity; }})}});
-                }}
-                const last = data.totals.length - 1;
-                status.textContent = chosen.size + " kernel(s) selected: "
-                    + (data.totals[0] ? (100 * sums[0] / data.totals[0])
-                        .toFixed(1) : "0") + "% of the kernel time in the "
-                    + "first execution, " + (data.totals[last]
-                        ? (100 * sums[last] / data.totals[last]).toFixed(1)
-                        : "0") + "% in the last.";
-                const change = data.totals[last] - data.totals[0];
-                if (data.totals[0]
-                        && Math.abs(change) >= 0.01 * data.totals[0]) {{
-                    const part = sums[last] - sums[0];
-                    const signed = function (value) {{
-                        return (value < 0 ? "\u2212" : "+")
-                            + Math.abs(value).toFixed(3) + " s";
-                    }};
-                    status.textContent += " Change of the kernel time, first "
-                        + "to last: " + signed(change) + " (all), "
-                        + signed(part) + " (selected, "
-                        + (100 * part / change).toFixed(0)
-                        + "% of the change).";
-                }}
-            }}
-            boxes.forEach(function (b) {{
-                b.addEventListener("change", function () {{
-                    const k = Number(b.value);
-                    if (b.checked) {{ chosen.add(k); }} else {{ chosen.delete(k); }}
-                    update();
-                }});
-            }});
-            box.querySelector(".cm-kp-search").addEventListener(
-                "input", function (event) {{
-                    const text = event.target.value.toLowerCase();
-                    boxes.forEach(function (b) {{
-                        const k = Number(b.value);
-                        const match = !text
-                            || data.names[k].toLowerCase().includes(text)
-                            || data.full[k].toLowerCase().includes(text);
-                        b.closest("label").style.display =
-                            match ? "" : "none";
-                    }});
-                }});
-            box.querySelector(".cm-kp-select-shown").addEventListener(
-                "click", function () {{
-                    boxes.forEach(function (b) {{
-                        if (b.closest("label").style.display !== "none") {{
-                            chosen.add(Number(b.value));
-                        }}
-                    }});
-                    update();
-                }});
-            box.querySelector(".cm-kp-clear").addEventListener(
-                "click", function () {{
-                    chosen.clear();
-                    update();
-                }});
-            if (left && left.on) {{
-                left.on("plotly_click", function (event) {{
-                    const k = event.points[0].customdata[1];
-                    if (chosen.has(k)) {{ chosen.delete(k); }} else {{ chosen.add(k); }}
-                    update();
-                }});
-            }}
-            update();
-        }}
-        window.addEventListener("load", function () {{
-            document.querySelectorAll(
-                ".device-hwc-analysis .cm-kernel-profile-box").forEach(
-                cmKernelProfile);
-        }});
-        </script>
 
         {sections_html}
     </section>

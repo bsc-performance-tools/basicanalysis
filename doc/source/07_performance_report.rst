@@ -510,27 +510,11 @@ in Extrae traces, the **grid** (blocks per grid) and the **block** (threads
 per block). A grid with fewer blocks than the GPU has SMs leaves SMs idle. All
 the kernels are in ``kernel_launch_config.csv``.
 
-With several executions, **Kernel time across executions (which kernels
-explain the change)** compares the kernel time in seconds, added over all the
-launches and all the GPUs. With the same problem size, the sum of all the
-kernels should stay constant; when it grows, Device Computation Scalability
-falls. Two plots show which kernels are responsible:
-
-* **Time of each kernel** has one bar per execution for each kernel. The
-  selected kernels have strong colours and the others are pale.
-* **Sum of all the kernels and of the selected ones** adds up the time of all
-  the kernels and, with its own scale, of the selected ones. Select kernels in
-  the list or click their bars. The text under the list says how much of the
-  change between the first and the last execution they explain.
-
-When the traces have a single kernel name (for example ``??`` when the names
-are not resolved), its time is the whole kernel time, and the block is a note
-that points to Device Computation Scalability.
-
-At the start, the kernels that add the most time are selected. For example, if
-the sum of all the kernels grows from 100 s to 130 s and the sum of two
-selected kernels from 20 s to 47 s, these two kernels explain 90% of the
-change: analyse them first.
+With several executions, the plot also has, after the largest kernels, those
+whose time grows the most from the first execution (the kernels of Device
+Computation Scalability), so that their launches and duration can be read
+here. Which kernels change the kernel time is in Device Computation
+Scalability.
 
 Long kernel names are shortened in the plots; hover a name to see it
 complete. In *nsys2prv* traces, the launches are read from the kernel events
@@ -718,13 +702,16 @@ kernel time:
   seconds, with the kernels that grow the most in colour (at most 8) and the
   others in grey. They are not always the kernels that take the most time,
   which are in Kernel Time Distribution; the sentence above the plot says how
-  much of the time and of the increase they explain.
-* **Kernel profile (number of launches and duration)**: their kernel time,
-  launches and duration of one launch. A kernel adds time when it has more
+  much of the time and of the increase they explain. Their launches and
+  duration of one launch are in the plot of Kernel Time Distribution, which
+  adds them after the largest kernels. A kernel adds time when it has more
   launches and their duration does not decrease in the same proportion, or
   when each launch is longer.
-* **Kernel profile (change of the time)**: the table of the kernels whose time
-  changes the most. All the kernels are in ``kernel_scaling.csv``.
+* **Kernel profile (change of the time)**: for the kernels whose time changes
+  the most, the part of the change of the kernel time from the first
+  execution that comes from each one, for each of the other executions. The
+  time, launches and duration of all the kernels are in
+  ``kernel_scaling.csv`` and ``kernel_launch_config.csv``.
 
 With GPU hardware counters (*nsys2prv* traces with GPU metrics), four blocks
 show how the kernels use the GPU. Each one has a different base (see

@@ -611,10 +611,6 @@
   Complementary Metrics view, and its CSV files are not written. SIESTA with
   32 GPUs: 203 s instead of 312 s (Extrae) and 32 s instead of 102 s
   (*nsys2prv*). By default, the Complementary Metrics are still calculated.
-- Clearer texts in the comparison of the kernel time between executions: the
-  section *Kernel profile (selected kernels)* is now *Kernel time across
-  executions (which kernels explain the change)*, its two plots have titles,
-  and the note says how to use them. The values do not change.
 - Complementary Metrics with more than 64 GPUs: the plots with one bar per GPU
   (Device Load Balance and Device Communication Efficiency) are curves with
   the GPUs sorted by their value, so that one slow GPU or an uneven
@@ -633,9 +629,17 @@
   with a note on how to read the two MPI shares in the plot. When a plot is
   missing for an execution, the table has all its rows. All the values are
   still in ``gpu_usage_metrics.csv``.
-- Kernel Time Distribution: with a single kernel name (for example ``??``),
-  *Kernel time across executions* is a short note instead of the same bars
-  three times.
+- Complementary Metrics, kernels: each question in one section. Kernel Time
+  Distribution shows each execution; which kernels change the kernel time
+  between executions, and why, is only in Device Computation Scalability.
+  The interactive plot *Kernel profile (selected kernels)* of Kernel Time
+  Distribution is removed: the stacked bar *Kernel profile (total time)*
+  shows the same kernels. The plot *Kernel profile (number of launches and
+  duration)* of Device Computation Scalability is removed: it repeated the
+  kernel profile of Kernel Time Distribution, which now also has the kernels
+  whose time grows the most. The table *Kernel profile (change of the time)*
+  keeps only the % of the change of each kernel; its time, launches and
+  duration are in the plot above it and in ``kernel_scaling.csv``.
 - Device Communication Efficiency, table *Communication time relative to the
   GPU time, busy time and kernel time*: a note says how its rows give the
   factor (about 1 / (1 + D / compute kernel time), or 100% minus D / busy

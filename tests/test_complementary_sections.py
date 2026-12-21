@@ -22,7 +22,7 @@ class SectionOrderTests(unittest.TestCase):
             self.assertTrue(spec["question"].endswith("?"))
 
     def test_blocks_go_in_one_section(self):
-        bodies = {"kernel_plot": "<p>C</p>", "kernel_profile": "<p>K</p>",
+        bodies = {"kernel_plot": "<p>C</p>", "kernel_config": "<p>K</p>",
                   "copy_sizes": "<p>T</p>", "gpu_time": "<p>G</p>",
                   "hwc_active": "<p>A</p>", "sm": "<p>S</p>",
                   "counters_missing": "<p>N</p>"}
@@ -51,7 +51,7 @@ class SectionOrderTests(unittest.TestCase):
     def test_one_block_per_group_of_a_comparison(self):
         html = ip._complementary_section_body("computation", {
             "kernel_added": [("Extrae", "<p>E</p>"), ("nsys2prv", "<p>V</p>")],
-            "kernel_growth": [("Extrae", "")]})
+            "kernel_scaling": [("Extrae", "")]})
         self.assertIn("Kernel profile (total time), Extrae traces<", html)
         self.assertIn("Kernel profile (total time), nsys2prv traces<", html)
         self.assertEqual(html.count("<summary>"), 2)
@@ -208,24 +208,15 @@ class ExtraeCardsTests(unittest.TestCase):
         cards, _keys = ip._build_complementary_cards(
             result, traces, ["A", "B"], "device-hwc")
         body = "".join(html for name in (
-            "kernel_added", "kernel_growth", "kernel_scaling")
+            "kernel_added", "kernel_scaling")
                        for _group, html in cards[name])
-        self.assertIn("kernel-scaling", body)
+        self.assertIn("Kernel time of each execution", body)
+        self.assertIn("are in Kernel Time Distribution.", body)
         self.assertNotIn("_ratio'", body)
         self.assertNotIn("\u00d7", body.replace("\\u00d7", "\u00d7"))
-        # A single kernel name: a note instead of the same bars again.
-        self.assertIn("a single kernel name (<code>k</code>)",
-                      cards["kernel_profile"])
-        self.assertNotIn("cm-kernel-profile", cards["kernel_profile"])
-        result["kernel_launch_config"].append({
-            "kernel": "m", "display": "m",
-            "traces": {t: {"pct": 10.0, "launches": 1, "time_us": 1.0,
-                           "mean_us": 1.0} for t in traces}})
-        cards, _keys = ip._build_complementary_cards(
-            result, traces, ["A", "B"], "device-hwc")
-        self.assertIn("cm-kernel-profile", cards["kernel_profile"])
-        self.assertEqual(ip.COMPLEMENTARY_PART_SECTION["kernel_profile"],
-                         "characterization")
+        # The kernel time across executions is only in this section.
+        self.assertNotIn("kernel_profile", cards)
+        self.assertNotIn("kernel_profile", ip.COMPLEMENTARY_PART_SECTION)
         # One execution: nothing changes.
         cards, _keys = ip._build_complementary_cards(
             result, traces[:1], ["A"], "device-hwc")
