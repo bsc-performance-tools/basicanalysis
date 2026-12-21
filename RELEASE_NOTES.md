@@ -617,14 +617,18 @@
   distribution of the work can be seen with thousands of GPUs. The table
   *Idle time of each GPU* has the 10 GPUs at each end and the median one,
   instead of the first 64.
+- *Idle time of each GPU*: the time the GPU works is the empty part of the
+  small bars. It was grey, the colour of the idle time in the plot of the
+  GPUs. The title and the note say that the coloured part is the idle time.
 - Offloading Efficiency: the table *GPU call profile (all the values)* is
   removed. It also had the MPI calls, and its GPU calls repeated the plot
   above it. A note under the plot says that all the calls, MPI included, are
   in ``host_cuda_call_breakdown.csv``; in *nsys2prv* traces it keeps the
   buttons that copy the Paraver command of each execution.
 - Device Orchestration Efficiency: the tables under the plots keep only what
-  the plots do not show. *Time of the GPUs* keeps the mean idle time in
-  seconds and the least and most idle GPU; *GPU activity and Host MPI* keeps
+  the plots do not show. *Time of the GPUs* keeps the mean idle time (in
+  seconds and as % of the execution time) and the least and most idle GPU,
+  and its labels say what each % refers to; *GPU activity and Host MPI* keeps
   the kernel launches per MPI call and the mean Host time between MPI calls,
   with a note on how to read the two MPI shares in the plot. When a plot is
   missing for an execution, the table has all its rows. All the values are
@@ -647,11 +651,15 @@
   whose time grows the most. The table *Kernel profile (change of the time)*
   keeps only the % of the change of each kernel; its time, launches and
   duration are in the plot above it and in ``kernel_scaling.csv``.
-- Device Communication Efficiency, table *Communication time relative to the
-  GPU time, busy time and kernel time*: a note says how its rows give the
-  factor (about 1 / (1 + D / compute kernel time), or 100% minus D / busy
-  time). *Transfer Time Ratio* shows "–" instead of "NaN" when the first
-  execution has no communication, and is left out when no execution has it.
+- Device Communication Efficiency, table *Amount of communication*
+  (before, *Communication time relative to the GPU time, busy time and kernel
+  time*): it starts with the execution time, the compute kernels and the
+  communication outside compute kernels in seconds, as the mean of the GPUs,
+  and then gives the communication as % of the execution time, the GPU busy
+  time and the compute kernel time. A note says how they give the factor
+  (about 100% minus the communication as % of the GPU busy time). The ratio
+  to the first execution shows "–" instead of "NaN" when the first execution
+  has no communication, and is left out when no execution has it.
 - Device Communication Efficiency: the table *Communication operations* gives,
   as the statistics of *nsys*, the mean, median and maximum duration of each
   operation and, for copies and memset, the total, median and maximum size;

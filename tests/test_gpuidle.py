@@ -156,10 +156,17 @@ class FactorTests(unittest.TestCase):
         self.assertIn("<code>n:D2</code> least idle", html)
         self.assertIn("Host launching", html)
         self.assertNotIn("Host in graph calls", html)
+        # The colours are the idle time; the rest of the bar, the GPU
+        # working, is empty: grey is "Device: idle" in the plot of the GPUs.
+        self.assertIn("GPU idle time, by Host activity", html)
+        self.assertIn("The empty part is the time the GPU works", html)
+        self.assertIn("background:#ffffff;border:1px solid", html)
+        self.assertNotIn("#e5e7eb", html)
         # Without the Host calls: the idle time only.
         rows = gpuassessment.create_gpu_time(self.raw(None), ["t"])
         html = ip._build_gpu_idle_table_html(rows, ["t"], ["T"])
         self.assertIn("60.00%", html)
+        self.assertIn("<th>GPU idle time</th>", html)
         self.assertNotIn("Host launching", html)
         # One GPU: the mean is its value; no table, no minimum, no maximum.
         raw["gpu_time"]["t"] = raw["gpu_time"]["t"][:1]

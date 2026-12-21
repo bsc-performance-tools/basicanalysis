@@ -176,7 +176,9 @@ maximum size) and ``device_copy_sizes.csv`` (per memory operation with a
 size, range of size and trace: the operations, their time in µs and their
 bytes)
 (see :ref:`gpu-assessment-indicators`). GPU traces (Extrae and *nsys2prv*)
-also give ``gpu_usage_metrics.csv``: GPU Busy and the Device communication
+also give ``gpu_usage_metrics.csv``: the execution time, the compute kernels
+and the communication outside compute kernels in seconds (mean of the GPUs),
+GPU Busy and the Device communication
 outside compute kernels, in seconds and in % of the GPU time, of the GPU
 busy time and of the compute kernel time, the idle time of the GPUs by what
 the Host does meanwhile, the kernel launches and durations, the kernel time

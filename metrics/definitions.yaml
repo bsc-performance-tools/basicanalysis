@@ -2133,6 +2133,91 @@ metrics:
     sources:
       - basicanalysis_gpu_assessment
 
+  dev_execution_time:
+    name: Execution Time (s)
+    short_name: Execution time
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Duration of the analyzed execution, in seconds. It is the time of each GPU, working or idle.
+    formula:
+      text: Execution time = T
+      latex: T
+      variables:
+        T: >-
+          Duration of the analyzed execution interval.
+    interpretation:
+      reading: >-
+        It is the reference to see how much of the run the GPUs compute and communicate.
+      low: >-
+        The execution is short.
+      high: >-
+        The execution is long.
+    next_steps:
+      - Read it with the other times of the table and with the percentages of the communication.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_compute_time_mean:
+    name: Compute Kernels per GPU, Mean (s)
+    short_name: Compute kernels per GPU
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean over the GPUs of the time with at least one compute kernel running, in seconds.
+    formula:
+      text: Compute kernels per GPU = G / N
+      latex: \frac{G}{N}
+      variables:
+        G: >-
+          Kernel Time: per device, the time with at least one stream running a compute kernel, added over the devices.
+        N: >-
+          Number of devices.
+    interpretation:
+      reading: >-
+        Without the kernels that are Device communication (NCCL and the kernels given with --comm-kernels).
+      low: >-
+        The GPUs compute for a short time; a short communication is enough to lower the Device Communication Efficiency.
+      high: >-
+        The GPUs compute for a long time.
+    next_steps:
+      - Read it with the other times of the table and with the percentages of the communication.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
+  dev_comm_time_mean:
+    name: Communication Outside Compute Kernels per GPU, Mean (s)
+    short_name: Communication per GPU
+    family: device
+    analysis_level: execution_domain
+    metric_type: performance_indicator
+    definition: >-
+      Mean over the GPUs of the time in Device communication while no compute kernel runs, in seconds.
+    formula:
+      text: Communication per GPU = D / N
+      latex: \frac{D}{N}
+      variables:
+        D: >-
+          Communication Time Outside Compute Kernels, added over the devices.
+        N: >-
+          Number of devices.
+    interpretation:
+      reading: >-
+        Added to the compute kernels per GPU, it is the GPU busy time. Communication that overlaps compute kernels is not counted.
+      low: >-
+        Communication is short or overlaps kernels.
+      high: >-
+        The GPUs communicate for a long time without computing; it lowers the Device Communication Efficiency.
+    next_steps:
+      - Read it with the other times of the table and with the percentages of the communication.
+    children: []
+    sources:
+      - basicanalysis_gpu_assessment
+
   dev_kernel_launches:
     name: Kernel Launches
     short_name: Launches

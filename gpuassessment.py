@@ -151,6 +151,11 @@ mod_host_offload_doc = OrderedDict([
 mod_gpu_usage_doc = OrderedDict([
     ('dev_transfer_time', 'Device Communication Outside Compute Kernels (s)'),
     ('dev_gpu_busy', 'GPU Busy'),
+    # Mean per GPU, in seconds: read next to the execution time.
+    ('dev_execution_time', 'Execution Time (s)'),
+    ('dev_compute_time_mean', 'Compute Kernels per GPU, Mean (s)'),
+    ('dev_comm_time_mean',
+     'Communication Outside Compute Kernels per GPU, Mean (s)'),
     # Time of the GPUs (N x T): computation, communication (dev_transfer_
     # gpu_pct) and idle, with the idle time by Host activity (gpuidle).
     ('dev_compute_gpu_pct', 'Compute Kernels (% of GPU Time)'),
@@ -889,6 +894,9 @@ def _device_comm_bases(factors, trace, devices, runtime, compute, busy):
         factors['dev_gpu_busy'][trace] = 100.0 * busy / (devices * runtime)
         factors['dev_transfer_gpu_pct'][trace] = (
             100.0 * comm / (devices * runtime))
+        factors['dev_execution_time'][trace] = runtime / 1.0e6
+        factors['dev_compute_time_mean'][trace] = compute / devices / 1.0e6
+        factors['dev_comm_time_mean'][trace] = comm / devices / 1.0e6
 
 
 def create_gpu_usage_factors(raw_data, trace_list):
@@ -1919,6 +1927,13 @@ def format_value(key, value):
     if (key in ('dev_kernel_time', 'dev_transfer_time')
             or key in DEVICE_WORK_SECONDS):
         return '{0:.3f}'.format(number)
+    if key in ('dev_execution_time', 'dev_compute_time_mean',
+               'dev_comm_time_mean'):
+        # Short traces: at least three significant digits.
+        decimals = 3
+        while decimals < 7 and 0 < abs(number) < 10 ** (2 - decimals):
+            decimals += 1
+        return '{0:.{1}f}'.format(number, decimals)
     if key == 'dev_kernel_launches':
         return '{0:,.0f}'.format(number)
     if key in ('dev_kernel_mean', 'host_time_between_mpi'):

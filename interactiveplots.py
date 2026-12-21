@@ -1316,8 +1316,7 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("gpu_time", "Computation and communication of each GPU"),
             ("device_comm", "Communication operations"),
             ("copy_sizes", "Copies by size"),
-            ("comm_weight", "Communication time relative to the GPU time, "
-                            "busy time and kernel time"),
+            ("comm_weight", "Amount of communication"),
         ],
         "reading": [
             ("gpu_time", "Which GPU limits the factor?",
@@ -1340,9 +1339,9 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              "them."),
             ("comm_weight", "Can little communication lower the "
                             "factor?",
-             "the factor compares the communication with the compute kernel "
-             "time, not with the GPU time. When the kernels take little "
-             "time, a small part of the run is enough to lower it."),
+             "yes. The factor compares it with the time the GPU works, not "
+             "with the whole run. When the kernels take little time, a small "
+             "part of the run is enough."),
         ],
     }),
     ("orchestration", {
@@ -1499,34 +1498,43 @@ COMPLEMENTARY_CARDS = OrderedDict([
         "table_label": "Device communication outside compute kernels",
         # Extrae and nsys2prv: D = busy time - compute kernel time, and
         # its three bases (FR-05.1 of the SIESTA requirements addendum).
-        "groups": [(None, [
-            ("dev_gpu_busy", "GPU Busy (compute kernels or communication)"),
-            ("dev_transfer_time",
-             "Communication Time Outside Compute Kernels"),
-        ]), ("Communication outside compute kernels, relative to", [
-            ("dev_transfer_gpu_pct", "GPU time (GPUs \u00d7 elapsed time)"),
-            ("dev_transfer_busy_pct", "GPU busy time"),
+        "groups": [("Time, mean of the GPUs", [
+            ("dev_execution_time", "Execution time"),
+            ("dev_compute_time_mean", "Compute kernels"),
+            ("dev_comm_time_mean", "Communication outside compute kernels"),
+        ]), ("Communication outside compute kernels, as % of", [
+            ("dev_transfer_gpu_pct", "Execution time"),
+            ("dev_transfer_busy_pct",
+             "GPU busy time (compute kernels + communication)"),
             ("dev_transfer_kernel_pct", "Compute kernel time"),
         ])],
         # Two or more executions.
         "extrae_ratio_rows": [
-            ("dev_transfer_time_ratio", "Transfer Time Ratio"),
+            # Added over the GPUs, not the mean of the rows above.
+            ("dev_transfer_time_ratio", "Communication time added over the "
+             "GPUs, ratio to the first execution"),
         ],
     }),
     # Time of the GPUs, with the idle time by Host activity (gpuidle).
     ("idle", {
         "table_label": "Time of the GPUs",
-        # Rows also with the plot (the others are in it).
-        "plot_rows": ("dev_idle_time", "dev_idle_min", "dev_idle_max",
-                      "dev_hwc_gpu_active"),
+        # Rows also with the plot (the others are in it; the mean idle time
+        # is in both, to read it with the least and the most idle GPU).
+        "plot_rows": ("dev_idle_pct", "dev_idle_time", "dev_idle_min",
+                      "dev_idle_max", "dev_hwc_gpu_active"),
         "groups": [(None, [
-            ("dev_compute_gpu_pct", "Compute kernels"),
-            ("dev_transfer_gpu_pct", "Communication outside compute kernels"),
-            ("dev_idle_pct", "GPU idle, mean of the GPUs"),
-            ("dev_idle_time", "GPU idle, mean of the GPUs, in seconds"),
-            ("dev_idle_min", "GPU idle, least idle GPU"),
-            ("dev_idle_max", "GPU idle, most idle GPU"),
-        ]), ("GPU idle and, at the same time, the Host", [
+            ("dev_compute_gpu_pct",
+             "Compute kernels, mean of the GPUs (% of the execution time)"),
+            ("dev_transfer_gpu_pct", "Communication outside compute kernels, "
+             "mean of the GPUs (% of the execution time)"),
+            ("dev_idle_time", "Idle time, mean of the GPUs"),
+            ("dev_idle_pct",
+             "Idle time, mean of the GPUs (% of the execution time)"),
+            ("dev_idle_min", "Least idle GPU (% of the execution time): gives "
+             "the factor"),
+            ("dev_idle_max", "Most idle GPU (% of the execution time)"),
+        ]), ("GPU idle (% of the execution time) and, at the same time, the "
+             "Host", [
             ("dev_idle_outside", "Outside MPI and GPU calls (other work)"),
             ("dev_idle_mpi", "In MPI calls"),
             ("dev_idle_launch", "In kernel launch calls"),
@@ -1535,7 +1543,8 @@ COMPLEMENTARY_CARDS = OrderedDict([
             ("dev_idle_graph", "In graph management calls"),
             ("dev_idle_other", "In other GPU calls"),
         ]), ("Check with the GPU counters", [
-            ("dev_hwc_gpu_active", "GPU Active (HW counters)"),
+            ("dev_hwc_gpu_active", "GPU Active (HW counters): close to 100% "
+             "\u2212 mean idle time"),
         ])],
     }),
     # Extrae MPI + GPU traces: does the GPU wait while the Host is in MPI?
@@ -1652,6 +1661,8 @@ GPU_ASSESSMENT_UNITS = {
 GPU_ASSESSMENT_UNITS.update({key: "\u00d7" for key in WORK_RATIO_ORDER})
 GPU_ASSESSMENT_UNITS.update({
     "dev_transfer_time": "s", "dev_gpu_busy": "%",
+    "dev_execution_time": "s", "dev_compute_time_mean": "s",
+    "dev_comm_time_mean": "s",
     "dev_kernel_launches": "", "dev_kernel_mean": "\u00b5s",
     "dev_kernel_concurrency": "",
     "dev_no_kernel_in_mpi": "%", "dev_mpi_in_no_kernel": "%",
@@ -3600,6 +3611,9 @@ def _build_grouped_indicator_card_html(groups, sources, trace_list,
                     unit = {"dev_kernel_time": "s", "dev_transfer_time": "s",
                             "dev_gpu_active_mean": "s",
                             "dev_idle_time": "s",
+                            "dev_execution_time": "s",
+                            "dev_compute_time_mean": "s",
+                            "dev_comm_time_mean": "s",
                             "dev_sm_issue_seconds": "s",
                             "dev_tensor_seconds": "s",
                             "dev_dram_read_seconds": "s",
@@ -5161,8 +5175,9 @@ def _build_gpu_idle_table_html(rows, trace_list, trace_labels):
             body.append(
                 "<tr{row}><td style='text-align:left'><code>{device}</code>"
                 "{mark}</td><td style='text-align:left;white-space:nowrap'>"
-                "<div aria-hidden='true' style='background:#e5e7eb;"
-                "width:160px;display:inline-flex;vertical-align:middle;"
+                "<div aria-hidden='true' style='background:#ffffff;"
+                "border:1px solid #9aa5b1;width:160px;"
+                "display:inline-flex;vertical-align:middle;"
                 "margin-right:8px'>{segments}</div>{idle:.2f}%</td>{cells}"
                 "</tr>".format(
                     row=" style='font-weight:600'" if index == least else "",
@@ -5186,9 +5201,11 @@ def _build_gpu_idle_table_html(rows, trace_list, trace_labels):
             "<div class='efficiency-table-wrapper'>"
             "<table class='metric-table device-hwc-indicators "
             "gpu-assessment-indicators cm-call-table'><thead><tr>"
-            "<th class='metric-column-header'>GPU</th><th>Idle time</th>"
+            "<th class='metric-column-header'>GPU</th>"
+            "<th>GPU idle time{by}</th>"
             "{heads}</tr></thead><tbody>{body}</tbody></table></div></div>"
             .format(label=html.escape(label), count=len(gpus),
+                    by=", by Host activity" if groups else "",
                     heads="".join("<th>" + name + "</th>"
                                   for _group, name in groups),
                     body="".join(body)))
@@ -5196,7 +5213,10 @@ def _build_gpu_idle_table_html(rows, trace_list, trace_labels):
         return ""
     return (
         "<p class='trace-header-note'>In % of the execution "
-        "time, with the colours of the plot of the GPUs. Device Orchestration "
+        "time. The coloured part of each bar is the time the GPU is idle "
+        "(the value beside it), and each colour is what the Host does "
+        "meanwhile, as in the plot above. The empty part is the time the "
+        "GPU works. Device Orchestration "
         "Efficiency is 100% minus the idle time of the least idle GPU. A GPU "
         "that is idle longer than that one also has less computation or "
         "communication: see Device Load Balance.</p>{}".format("".join(blocks)))
@@ -5966,18 +5986,16 @@ HOST_MPI_NOTE = (
     "kernels could run during the MPI calls.</p>")
 
 
-# How the rows of the communication time relative to the GPU time, busy time
-# and kernel time give the Device Communication Efficiency.
+# How the rows of the table give the Device Communication Efficiency.
 COMM_WEIGHT_NOTE = (
-    "<p class='trace-header-note'>D is the communication outside compute "
-    "kernels. When the GPUs are similar, Device Communication Efficiency is "
-    "about <strong>1 / (1 + D relative to the compute kernel time)</strong>, "
-    "which is also about <strong>100% \u2212 D relative to the GPU busy "
-    "time</strong>: for example, D of 70.8% of the kernel time gives about "
-    "58.5%, and D of 505% about 16.5%. The factor uses the GPU with the "
-    "maximum, so it can differ a little. D relative to the GPU time says how "
-    "much of the whole run it takes: a small part of the run still lowers "
-    "the factor a lot when the kernels are short.</p>")
+    "<p class='trace-header-note'>Communication here is the time in which "
+    "the GPU communicates and runs no compute kernel. The factor compares it "
+    "with the time the GPU works, not with the whole run: Device "
+    "Communication Efficiency is about <strong>100% minus the communication "
+    "as % of the GPU busy time</strong>. So a communication that is a small "
+    "part of the run can still give a low factor when the kernels also take "
+    "little time. The factor uses the GPUs with the maximum times, so it can "
+    "differ from the mean of the GPUs.</p>")
 
 
 def _build_complementary_cards(metrics_result, trace_list, trace_labels,

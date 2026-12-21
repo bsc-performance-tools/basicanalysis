@@ -265,6 +265,14 @@ class ExtraeGpuTest(unittest.TestCase):
                                100.0 / 3)
         self.assertAlmostEqual(factors['dev_transfer_kernel_pct']['t'], 50.0)
         self.assertAlmostEqual(factors['dev_gpu_busy']['t'], 15.0)
+        # Mean of the 2 GPUs, in seconds.
+        self.assertAlmostEqual(factors['dev_execution_time']['t'], 0.05)
+        self.assertAlmostEqual(factors['dev_compute_time_mean']['t'], 0.005)
+        self.assertAlmostEqual(factors['dev_comm_time_mean']['t'], 0.0025)
+        for value, text in ((5.5176, '5.518'), (0.0025, '0.00250'),
+                            (0.0, '0.000')):
+            self.assertEqual(gpuassessment.format_value(
+                'dev_comm_time_mean', value), text)
         # No compute kernel time (device activity not traced): Non-Avail.
         raw['useful_device'] = {'t': 0.0}
         factors = gpuassessment.create_gpu_usage_factors(raw, ['t'])

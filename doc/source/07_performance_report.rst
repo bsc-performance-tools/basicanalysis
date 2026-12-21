@@ -599,22 +599,30 @@ by the fixed cost of each copy: group them. For example, in a Laplace solver
 value per iteration) take 30% of the time of the copies and move almost no
 data. The values are in ``device_copy_sizes.csv``.
 
-**Communication time relative to the GPU time, busy time and kernel time**
-gives the communication time outside compute kernels :math:`D` relative to the
-GPU time, to the GPU busy time and to the compute kernel time. A communication
-that is a small part of the elapsed time can still be large next to the
-computation, and that is what lowers the factor. When the GPUs are similar,
-Device Communication Efficiency is about :math:`1 / (1 + D/K)`, with
-:math:`K` the compute kernel time, which is also about 100% minus :math:`D`
-relative to the GPU busy time; the factor uses the GPU with the maximum, so it
-can differ a little. For example, in a ring benchmark (*nsys2prv*, 4, 8 and
-16 GPUs) :math:`D` is 70.8%, 505% and 644% of the compute kernel time, which
-gives about 58.5%, 16.5% and 13.4%, and Device Communication Efficiency is
-59.1%, 16.7% and 13.6%. :math:`D` relative to the GPU time says how much of
-the whole run it takes. *Transfer Time Ratio* (Extrae, several executions) is
-:math:`D` relative to the first execution; without communication in the
-first execution it is shown as "–", and without communication in any
-execution the row is left out.
+**Amount of communication** gives, as the mean of the GPUs, the
+execution time, the time in compute kernels :math:`K` and the communication
+time outside compute kernels :math:`D`. Then it gives this communication as %
+of three times, each one with its own question:
+
+* **the execution time**: how much of the whole run is it?
+* **the GPU busy time** (:math:`K + D`): when the GPU works, how much of it is
+  communication?
+* **the compute kernel time**: how much communication is there for each second
+  of kernels?
+
+The factor compares the communication with the time the GPU works, not with
+the whole run: Device Communication Efficiency is about 100% minus the
+communication as % of the GPU busy time, which is the same as
+:math:`1 / (1 + D/K)`. The factor uses the GPUs with the maximum times, so it
+can differ from the mean of the GPUs. For example, in SIESTA with 4 GPUs
+(*nsys2prv*), each GPU computes 0.402 s and communicates 0.197 s of a run of
+5.518 s. The communication is 3.6% of the run but 32.9% of the GPU busy time,
+which gives about 67.1%; Device Communication Efficiency is 67.4%.
+
+In Extrae traces with several executions, the last row is the ratio of the
+communication time, added over the GPUs, to the first execution. Without
+communication in the first execution it is shown as "–", and without
+communication in any execution the row is left out.
 
 
 Device Orchestration Efficiency
@@ -633,9 +641,13 @@ in seconds:
 
 Each bar adds up the time of each activity: it is not a timeline. The bars
 are the mean of the GPUs, and the factor is 100% minus the idle time of the
-least idle GPU. The table under the plot gives what the plot does not show:
-the mean idle time in seconds and the idle time of the least and the most idle
-GPU (with all the rows, when the plot is missing for an execution).
+least idle GPU. The table under the plot gives the mean idle time, in seconds
+and as % of the execution time, and the idle time of the least and the most
+idle GPU (with all the rows, when the plot is missing for an execution). When
+the least and the most idle GPU have similar values, all the GPUs are equally
+idle; when they are very different, see Device Load Balance. With GPU
+counters, *GPU Active* checks the idle time from another source: it is close
+to 100% minus the mean idle time.
 
 * **Idle with the Host in other work**: the Host does not feed the GPU. Look
   for work that can be moved to the GPU or done while a kernel runs.
@@ -648,7 +660,10 @@ GPU (with all the rows, when the plot is missing for an execution).
 
 The plot says what happens at the same time, not what causes the idle time.
 **Idle time of each GPU** has the same split for each GPU (with more than 64
-GPUs, the 10 least idle, the median and the 10 most idle). Two more blocks
+GPUs, the 10 least idle, the median and the 10 most idle). The coloured part of
+each small bar is the idle time of the GPU, the value beside it, and each
+colour is what the Host does meanwhile; the empty part is the time the GPU
+works. Two more blocks
 complete the section: **Streams of each process**, with the streams that run
 kernels and how often two or more run at once, and **Kernels running during
 Host MPI** (Extrae traces with MPI). Its plot splits the time of the

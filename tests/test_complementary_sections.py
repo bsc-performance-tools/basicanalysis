@@ -145,6 +145,7 @@ def _extrae_result(traditional=False):
         "dev_kernel_mean": {"a": 10.0, "b": 5.0},
         "dev_gpu_busy": {"a": 60.0, "b": 50.0},
         "dev_transfer_time": {"a": 0.01, "b": 0.02},
+        "dev_comm_time_mean": {"a": 0.005, "b": 0.005},
         "dev_h2d_transfers": {"a": 4, "b": 8},
     }
     result = {
@@ -183,8 +184,13 @@ class ExtraeCardsTests(unittest.TestCase):
         result, traces = _extrae_result()
         cards, _keys = ip._build_complementary_cards(
             result, traces, ["A", "B"], "device-hwc")
-        self.assertIn("1 / (1 + D relative to the compute kernel time)",
-                      cards["comm_weight"])
+        self.assertIn("100% minus the communication as % of the GPU busy "
+                      "time", cards["comm_weight"])
+        # The times are the mean of the GPUs; the time added over the GPUs
+        # and GPU Busy, without a base in their names, are not in the table.
+        self.assertIn("'dev_comm_time_mean'", cards["comm_weight"])
+        self.assertNotIn("'dev_transfer_time'", cards["comm_weight"])
+        self.assertNotIn("'dev_gpu_busy'", cards["comm_weight"])
         # No communication in the first execution: a dash, not NaN.
         result["work_ratio_factors"]["dev_transfer_time_ratio"] = {
             "a": "NaN", "b": 2.0}
@@ -223,6 +229,11 @@ class ExtraeCardsTests(unittest.TestCase):
         cards, _keys = ip._build_complementary_cards(
             result, traces, ["A", "B"], "device-hwc")
         self.assertIn("dev_idle_min", cards["idle"])
+        # The mean in % is also in the plot: here, next to the least and the
+        # most idle GPU.
+        self.assertIn("'dev_idle_pct'", cards["idle"])
+        self.assertIn("Least idle GPU (% of the execution time)",
+                      cards["idle"])
         self.assertNotIn("dev_compute_gpu_pct", cards["idle"])
         self.assertNotIn("dev_idle_mpi", cards["idle"])
         self.assertIn("Host in MPI, no kernel", cards["host_mpi"])
