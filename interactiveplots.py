@@ -1265,8 +1265,7 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "question": "Do all the GPUs have the same useful computation time?",
         "blocks": [
             ("model_load_balance", "Device time model: Load Balance"),
-            ("gpu_plot", "Useful computation time and kernel instances of "
-                         "each GPU"),
+            ("gpu_plot", "Useful computation time of each GPU"),
         ],
         "reading": [
             ("model_load_balance", "How large is the Load Balance part?",
@@ -1277,8 +1276,12 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              "a few GPUs far from the mean point to those GPUs or their "
              "nodes; differences in all of them, to the distribution of the "
              "work."),
+            ("gpu_plot", "How large is the difference?",
+             "the orange band, from the mean to the maximum: the useful "
+             "computation that the other GPUs lack to reach the busiest one."),
             ("gpu_plot", "Does the busiest GPU have more work?",
-             "more kernel instances than the mean point to the distribution "
+             "hover the GPUs: more kernel instances than the mean point to "
+             "the distribution "
              "of the work; the same instances with more time, to longer "
              "kernels or a slower GPU."),
             ("gpu_plot", "Which kernels make the difference?",
@@ -5200,27 +5203,41 @@ def _gpu_name_axis(rows, shown):
                 tickfont=dict(size=10 if many else 12), automargin=True)
 
 
+# Band between the mean and the maximum useful computation time of the
+# GPUs (the loss of Device Load Balance), drawn behind the bars: the orange
+# of Load Balance in the Device time model (DEVICE_MODEL_FACTORS).
+GPU_IMBALANCE_COLOUR = "#ed7d31"
+
+
+def _gpu_plot_height(rows, shown, base=330):
+    """Height of a plot with one bar per GPU: the plot area plus the space
+    of the GPU names under it (rotated), so that the names do not take the
+    plot area. The sorted curves (many GPUs) have no names."""
+    longest = max([len(str(gpu["device"])) for trace, _label in shown
+                   if not _many_gpus(rows[trace]) for gpu in rows[trace]]
+                  or [0])
+    gpus = max(len(rows[trace]) for trace, _label in shown)
+    factor = 6.5 if gpus > 16 else 5.5
+    return int(base + min(160, factor * longest)
+               + (40 if len(shown) > 1 else 0))
+
+
 def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
-    """Bars of the kernel-active time and of the launches of each GPU, two
-    panels sharing the GPUs, with a dashed line at the mean (Device Load
-    Balance = mean / maximum of the first panel). One view per execution,
-    chosen with buttons (the last one shown). Returns ""
-    without rows or with one GPU in every execution."""
+    """Bars of the useful computation (kernel-active) time of each GPU, with
+    a dashed line at the mean and, in orange (GPU_IMBALANCE_COLOUR), the
+    band from the mean to the maximum: Device Load Balance = mean / maximum.
+    The kernel instances are in the tooltip. One view per execution,
+    chosen with buttons (the last one shown). Returns "" without rows or
+    with one GPU in every execution."""
 
     shown = [(trace, label) for trace, label in zip(trace_list, trace_labels)
              if rows.get(trace)]
     # With one GPU per execution there is nothing to compare.
     if not any(len(rows[trace]) > 1 for trace, _label in shown):
         return ""
-    fig = make_subplots(rows=2, cols=1, shared_xaxes=True,
-                        vertical_spacing=0.10,
-                        subplot_titles=("Useful computation time (s)",
-                                        "Kernel instances"))
-    traces_per_view = 2
+    fig = go.Figure()
     buttons = []
     shapes_per_view = []
-    titles = [annotation.to_plotly_json()
-              for annotation in fig.layout.annotations]
     annotations_per_view = []
     for view, (trace, label) in enumerate(shown):
         gpus = rows[trace]
@@ -5232,125 +5249,118 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
                    for index in range(len(gpus))]
         visible = view == len(shown) - 1
         many = _many_gpus(gpus)
+        order = _gpu_order(active) if many else list(range(len(gpus)))
+        custom = [[names[index], gpus[index]["active_pct_max"] or 0.0,
+                   gpus[index]["processes"], launches[index],
+                   gpus[index]["mean_us"] or 0.0] for index in order]
+        details = ("<br>%{customdata[1]:.1f}% of the busiest GPU"
+                   "<br>%{customdata[2]} process(es)"
+                   "<br>%{customdata[3]:,.0f} kernel instances, mean "
+                   "%{customdata[4]:,.1f} \u00b5s<extra></extra>")
         if many:
-            # A curve from the busiest GPU to the one with the least work; the
-            # launches in the same order.
-            order = _gpu_order(active)
-            position = list(range(1, len(order) + 1))
+            # A curve from the busiest GPU to the one with the least work.
             fig.add_trace(go.Scatter(
-                x=position, y=[active[index] for index in order],
+                x=list(range(1, len(order) + 1)),
+                y=[active[index] for index in order],
                 mode="lines+markers", fill="tozeroy", visible=visible,
                 fillcolor="rgba(127,179,224,0.35)",
                 line=dict(color=GPU_BAR_COLOUR, width=2),
                 marker=_busiest_marker(len(order), 0),
-                name="Kernel-active time", showlegend=False,
-                customdata=[[names[index],
-                             gpus[index]["active_pct_max"] or 0.0,
-                             gpus[index]["processes"]] for index in order],
+                name="Useful computation time", showlegend=False,
+                customdata=custom,
                 hovertemplate=("<b>%{customdata[0]}</b> (GPU %{x} of "
                                + str(len(order)) + ")"
-                               "<br>%{y:.3f} s kernel-active"
-                               "<br>%{customdata[1]:.1f}% of the busiest GPU"
-                               "<br>%{customdata[2]} process(es)"
-                               "<extra></extra>"),
-            ), row=1, col=1)
-            fig.add_trace(go.Scatter(
-                x=position, y=[launches[index] for index in order],
-                mode="markers", visible=visible, name="Kernel instances",
-                marker=_busiest_marker(len(order), 0, others=4),
-                showlegend=False,
-                customdata=[[names[index], gpus[index]["mean_us"] or 0.0]
-                            for index in order],
-                hovertemplate=("<b>%{customdata[0]}</b><br>%{y:,.0f} instances"
-                               "<br>mean kernel %{customdata[1]:,.1f} \u00b5s"
-                               "<extra></extra>"),
-            ), row=2, col=1)
+                               "<br>%{y:.3f} s useful computation"
+                               + details)))
         else:
             fig.add_trace(go.Bar(
-                x=names, y=active, marker=dict(color=colours), visible=visible,
-                name="Kernel-active time", showlegend=False,
-                customdata=[[gpu["active_pct_max"] or 0.0, gpu["processes"]]
-                            for gpu in gpus],
-                hovertemplate=("<b>%{x}</b><br>%{y:.3f} s kernel-active"
-                               "<br>%{customdata[0]:.1f}% of the busiest GPU"
-                               "<br>%{customdata[1]} process(es)<extra></extra>"),
-            ), row=1, col=1)
-            fig.add_trace(go.Bar(
-                x=names, y=launches, marker=dict(color=colours),
-                visible=visible, name="Kernel instances", showlegend=False,
-                customdata=[[gpu["mean_us"] or 0.0] for gpu in gpus],
-                hovertemplate=("<b>%{x}</b><br>%{y:,.0f} instances"
-                               "<br>mean kernel %{customdata[0]:,.1f} \u00b5s"
-                               "<extra></extra>"),
-            ), row=2, col=1)
+                x=names, y=active, marker=dict(color=colours),
+                visible=visible, name="Useful computation time",
+                showlegend=False, customdata=custom,
+                hovertemplate=("<b>%{x}</b><br>%{y:.3f} s useful "
+                               "computation" + details)))
         mean_active = sum(active) / len(active)
-        mean_launches = sum(launches) / len(launches)
+        maximum = active[busiest]
+        balance = 100.0 * mean_active / maximum if maximum > 0 else None
         shapes_per_view.append([
+            # Mean to maximum: the loss of Device Load Balance.
+            dict(type="rect", xref="x domain", x0=0, x1=1, yref="y",
+                 y0=mean_active, y1=maximum, layer="below",
+                 fillcolor=GPU_IMBALANCE_COLOUR, line=dict(width=0)),
             dict(type="line", xref="x domain", x0=0, x1=1, yref="y",
                  y0=mean_active, y1=mean_active,
                  line=dict(color="#1a1a1a", width=1.5, dash="dash")),
-            dict(type="line", xref="x2 domain", x0=0, x1=1, yref="y2",
-                 y0=mean_launches, y1=mean_launches,
-                 line=dict(color="#1a1a1a", width=1.5, dash="dash")),
         ])
-        annotations_per_view.append(titles + [
-            dict(x=1, xref="x", y=active[busiest], yref="y", xshift=10,
+        annotations_per_view.append([
+            dict(x=1, xref="x", y=maximum, yref="y", xshift=10,
                  text="max. {0:.4g} s: {1}".format(
-                     active[busiest], html.escape(names[busiest])),
+                     maximum, html.escape(names[busiest])),
                  showarrow=False, xanchor="left", yanchor="middle",
                  font=dict(size=12)) if many else
-            dict(x=names[busiest], xref="x", y=active[busiest], yref="y",
-                 text="max. {0:.4g} s".format(active[busiest]),
+            dict(x=names[busiest], xref="x", y=maximum, yref="y",
+                 text="max. {0:.4g} s".format(maximum),
                  showarrow=False, yanchor="bottom", font=dict(size=12)),
             dict(x=1.0, xref="x domain", y=mean_active, yref="y",
                  text="mean {0:.4g} s".format(mean_active), showarrow=False,
                  # Outside the bars, at the end of the dashed line.
-                 xanchor="left", yanchor="middle", font=dict(size=12))])
+                 xanchor="left", yanchor="top", font=dict(size=12)),
+            # Key of the band, above the plot on the right.
+            dict(x=1.0, xref="x domain", y=1.0, yref="y domain",
+                 text=("<span style='color:" + GPU_IMBALANCE_COLOUR
+                       + "'>\u25a0</span> max. \u2212 mean = {0:.4g} s"
+                       .format(maximum - mean_active)
+                       + (" \u00a0 Device Load Balance = mean / max. = "
+                          "{0:.1f}%".format(balance)
+                          if balance is not None else "")),
+                 showarrow=False, xanchor="right", yanchor="bottom",
+                 yshift=18, font=dict(size=13))])
     axis_settings = _gpu_axis_settings(
         rows, shown, "GPUs, from the most to the least useful computation "
-        "time", ["xaxis", "xaxis2"])
-    total = traces_per_view * len(shown)
+        "time", ["xaxis"])
     for view, (trace, label) in enumerate(shown):
-        visible = [False] * total
-        visible[view * traces_per_view:(view + 1) * traces_per_view] = [
-            True] * traces_per_view
+        visible = [index == view for index in range(len(shown))]
         buttons.append(dict(
             label=label, method="update",
             args=[{"visible": visible},
                   dict(axis_settings[view], shapes=shapes_per_view[view],
                        annotations=annotations_per_view[view])]))
     fig.update_layout(
-        height=560, autosize=True, bargap=0.25,
-        margin=dict(l=20, r=110, t=80 if len(shown) > 1 else 40, b=20),
+        height=_gpu_plot_height(rows, shown), autosize=True, bargap=0.25,
+        margin=dict(l=20, r=110, t=90 if len(shown) > 1 else 50, b=20),
         shapes=shapes_per_view[-1], annotations=annotations_per_view[-1],
         paper_bgcolor="white", plot_bgcolor="white",
         updatemenus=[dict(type="buttons", direction="right",
                           active=len(shown) - 1, buttons=buttons,
-                          x=0.0, xanchor="left", y=1.08, yanchor="bottom",
-                          showactive=True)] if len(shown) > 1 else [],
+                          x=0.0, xanchor="left", y=1.0, yanchor="bottom",
+                          pad=dict(b=45), showactive=True)]
+        if len(shown) > 1 else [],
     )
-    fig.update_xaxes(**_gpu_name_axis(rows, shown), row=2, col=1)
+    fig.update_xaxes(**_gpu_name_axis(rows, shown))
     _apply_axis_settings(fig, axis_settings[-1])
     fig.update_yaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
-                     rangemode="tozero")
+                     rangemode="tozero", title_text="Useful computation "
+                     "time (s)")
     many = [_many_gpus(rows[trace]) for trace, _label in shown]
     note = ("Useful computation time: time with at least one compute kernel "
-            "running on the GPU. Dashed line: mean of the GPUs. ")
+            "running on the GPU. Dashed line: mean of the GPUs. Orange: "
+            "from the mean to the maximum, the useful computation that the "
+            "other GPUs lack to reach the busiest one (Device Load Balance "
+            "= mean / maximum). ")
     if not all(many):
         note += "Dark bar: the busiest GPU. "
     if any(many):
-        note += ("{} sorted, in both plots, from the most to the least useful "
-                 "computation time, and the busiest GPU is the dark point on "
-                 "the left. A few GPUs above the rest make a peak there; work "
-                 "spread unevenly makes a slope.".format(
+        note += ("{} sorted from the most to the least useful computation "
+                 "time, and the busiest GPU is the dark point on the left. A "
+                 "few GPUs above the rest make a peak there; work spread "
+                 "unevenly makes a slope.".format(
                      "The GPUs are" if all(many) else
                      "With more than {} GPUs, they are".format(MANY_GPUS)))
-    note += (" Hover a GPU to see its values; all the GPUs are in "
-             "<code>gpu_distribution.csv</code>.")
+    note += (" Hover a GPU to see its values and its kernel instances; all "
+             "the GPUs are in <code>gpu_distribution.csv</code>.")
     return ("<p class='trace-header-note'>" + " ".join(note.split()) + "</p>"
-            "<div class='cm-gpu-plot' role='img' aria-label='Kernel-active "
-            "time and kernel instances of each GPU (values in "
-            "gpu_distribution.csv)'>"
+            "<div class='cm-gpu-plot' role='img' aria-label='Useful "
+            "computation time of each GPU, with the mean and the maximum "
+            "(values in gpu_distribution.csv)'>"
             + _io_plot_html(fig) + "</div>")
 
 
@@ -5538,7 +5548,9 @@ def _build_gpu_idle_table_html(rows, trace_list, trace_labels):
         "communication: see Device Load Balance.</p>{}".format("".join(blocks)))
 
 
-GPU_TIME_COMM_COLOUR = "#f47230"
+# The magenta of Communication Eff. in the Device time model
+# (DEVICE_MODEL_FACTORS).
+GPU_TIME_COMM_COLOUR = "#ff4fc4"
 
 
 def _build_gpu_time_html(rows, trace_list, trace_labels):
@@ -5574,7 +5586,7 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
                      "rgba(127,179,224,0.6)", "of computation"),
                     ("Communication not overlapping with computation",
                      [gpu["comm_s"] for gpu in gpus], GPU_TIME_COMM_COLOUR,
-                     "rgba(244,114,48,0.6)", "of communication")):
+                     "rgba(255,79,196,0.6)", "of communication")):
                 fig.add_trace(go.Scatter(
                     x=position, y=[values[index] for index in order],
                     name=name, visible=visible, mode="lines",
@@ -6926,7 +6938,9 @@ _EVIDENCE_HOST_CALLS = (
 _EVIDENCE_LOAD_BALANCE = (
     "gpu_distribution",
     "the useful computation time of each GPU (mean / maximum is this "
-    "factor) and its kernel instances: more instances or longer kernels?")
+    "factor), with the difference between the maximum and the mean in "
+    "orange; the kernel instances in the tooltip: more instances or "
+    "longer kernels?")
 _EVIDENCE_COMM = (
     "device_comm",
     "the computation and the non-overlapping communication of each GPU: this "

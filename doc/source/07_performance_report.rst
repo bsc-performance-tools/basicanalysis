@@ -546,12 +546,15 @@ with 4 GPUs (Extrae), :math:`\max K` = 0.7131 s, :math:`\max (K + D)` =
 Device Load Balance
 ~~~~~~~~~~~~~~~~~~~
 
-**Useful computation time and kernel instances of each GPU** is a plot with a
-dashed line at the mean and the busiest GPU in a darker colour. Device Load
-Balance is the mean divided by the maximum of the computation time. With
-several executions, buttons select the execution. Hover a GPU to see its
-values; all the GPUs are in ``gpu_distribution.csv``. A kernel instance is one
-execution of a kernel on the GPU. More instances in the busiest GPU point to
+**Useful computation time of each GPU** is a plot with a dashed line at the
+mean and the busiest GPU in a darker colour. The band in orange, from the mean
+to the maximum, is the useful computation that the other GPUs lack to reach
+the busiest one; its size and Device Load Balance (the mean divided by the
+maximum) are above the plot. With several executions, buttons select the
+execution. The height of the plot follows the length of the GPU names. Hover
+a GPU to see its values and its kernel instances; all the GPUs are in
+``gpu_distribution.csv``. A kernel instance is one execution of a kernel on
+the GPU. More instances in the busiest GPU point to
 the distribution of the work; the same instances with more time, to longer
 kernels (the size of the problem in that GPU) or to a slower GPU. The busiest
 GPU and the mean of the GPUs, in numbers, are in ``gpu_usage_metrics.csv``,
@@ -576,8 +579,9 @@ Device Communication Efficiency
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **Computation and communication of each GPU** shows the useful computation and
-the **communication not overlapping with computation**: the communication time
-in which the GPU runs no compute kernel. Communication at the same time as
+the **communication not overlapping with computation** (magenta, as in the
+Device time model): the communication time in which the GPU runs no compute
+kernel. Communication at the same time as
 compute kernels counts as computation. The factor is the maximum computation
 divided by the maximum of both added, and the plot marks the two GPUs that
 give these maximums; hover a GPU to see its values. With one GPU per

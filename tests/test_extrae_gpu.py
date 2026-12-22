@@ -804,6 +804,12 @@ class ExtraeGpuTest(unittest.TestCase):
             rows, ['t'], ['T1'])
         self.assertIn('Useful computation time (s)', plot)
         self.assertIn('n1:D2', plot)
+        # One plot, without the kernel instances (in the tooltip), and the
+        # band from the mean to the maximum in orange.
+        self.assertNotIn('"yaxis2"', plot)
+        self.assertIn('kernel instances, mean', plot)
+        self.assertIn('"fillcolor":"#ed7d31"', plot)
+        self.assertIn('max. \\u2212 mean = ', plot)
         self.assertIn('gpu_distribution.csv', plot)
         self.assertIn('"showticklabels":true', plot)
         # More than 16 GPUs in one execution: the names are still shown, in
@@ -812,9 +818,7 @@ class ExtraeGpuTest(unittest.TestCase):
                              for index in range(20)])
         plot = interactiveplots._build_gpu_distribution_plot_html(
             many, ['t', 'u'], ['T1', 'T2'])
-        # (The upper panel shares the axis of the lower one.)
-        self.assertIn('"xaxis2":{"anchor":"y2","domain":[0.0,1.0],'
-                      '"tickfont":{"size":10},"showticklabels":true,'
+        self.assertIn('"tickfont":{"size":10},"showticklabels":true,'
                       '"tickangle":-90', plot)
         self.assertEqual(interactiveplots._build_gpu_distribution_plot_html(
             {}, ['t'], ['T1']), '')

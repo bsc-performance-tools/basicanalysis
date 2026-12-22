@@ -628,6 +628,16 @@
   It replaces the plot of *Time of the GPUs and Host activity* (mean bars of
   the Device and the Host); its table stays, as *Idle time of the GPUs*, with
   all its rows.
+- Complementary Metrics, Device Communication Efficiency: in *Computation
+  and communication of each GPU*, the communication is magenta, as
+  Communication Eff. in the Device time model (it was orange, the colour of
+  Load Balance).
+- Complementary Metrics, Device Load Balance: *Useful computation time of
+  each GPU* is one plot (the kernel instances are in the tooltip, no longer
+  a second plot), with the band from the mean to the maximum in orange (the
+  colour of Load Balance in the Device time model) and
+  its size and Device Load Balance above the plot; the height follows the
+  GPU names instead of a fixed height.
 - Complementary Metrics, Offloading Efficiency: the GPU call profile is in
   three tabs (accumulated time in % of the Host time outside MPI, with the
   seconds per process in the tooltip; calls; duration of one call), as the
