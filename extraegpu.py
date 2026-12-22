@@ -516,7 +516,7 @@ def gpu_time(prv_file, pcf_path, codes, per_device, thread_to_device, runtime,
     def group_of(code, value):
         return 'mpi' if code in mpi_codes else groups.get(value, 'other')
 
-    return gpuidle.gpu_time_split(
+    result = gpuidle.gpu_time_split(
         OrderedDict((device, (per_device[device]['useful_intervals_merged'],
                               per_device[device]['memtransfer_only_intervals']))
                     for device in sorted(per_device, key=_natural_key)),
@@ -524,6 +524,15 @@ def gpu_time(prv_file, pcf_path, codes, per_device, thread_to_device, runtime,
         gpuidle.scan_host_calls(prv_file, (calls_code,) + tuple(mpi_codes),
                                 hosts, scale=_trace_units_per_us(prv_file)),
         hosts, runtime, group_of)
+    # Part of the idle time with the GPU not created (all its streams in the
+    # Not created state), inside the execution.
+    for gpu in result:
+        intervals = per_device[gpu['device']].get('not_created_intervals')
+        if intervals is not None:
+            gpu['not_created_us'] = sum(
+                max(0.0, min(end, runtime) - max(start, 0.0))
+                for start, end in intervals)
+    return result
 
 
 # Memory transfers of the GPU streams: the event with the name of the call

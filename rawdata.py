@@ -2781,7 +2781,8 @@ def aggregate_gpu_metrics_from_stream_stats(useful_stats_path, memtransfer_stats
                                             comm_kernel_stats_path=None,
                                             comm_kernel_values=(),
                                             nccl_stats_path=None,
-                                            nccl_kernel_values=()):
+                                            nccl_kernel_values=(),
+                                            notcreated_stats_path=None):
     """
     Aggregate GPU metrics per device using the .row file as the authoritative
     mapping from Paraver thread objects to CUDA device labels.
@@ -2820,6 +2821,11 @@ def aggregate_gpu_metrics_from_stream_stats(useful_stats_path, memtransfer_stats
     kernel event of the streams (every burst is an NCCL kernel), and
     nccl_kernel_values the kernels with an NCCL name in
     comm_kernel_stats_path.
+
+    notcreated_stats_path: the Not created state (2) of the streams; a GPU is
+    not created while all its streams are not created, before its first
+    kernel or transfer or after its last one (per_device
+    'not_created_intervals').
     """
     thread_to_device = build_thread_to_device_map_from_row(row_path)
     host_threads = {
@@ -2922,6 +2928,16 @@ def aggregate_gpu_metrics_from_stream_stats(useful_stats_path, memtransfer_stats
 
     all_devices = sorted(set(useful_by_device.keys()) | set(memtransfer_by_device.keys()))
 
+    streams_of_device = defaultdict(list)
+    for thread_obj, device_key in thread_to_device.items():
+        streams_of_device[device_key].append(thread_obj)
+    not_created_by_stream = defaultdict(list)
+    if notcreated_stats_path and os.path.exists(notcreated_stats_path):
+        for thread_obj, start, end in parse_gpu_stream_stats(
+                notcreated_stats_path, positive_only=True):
+            if thread_obj in thread_to_device:
+                not_created_by_stream[thread_obj].append((start, end))
+
     result = {
         'useful_device_total': 0.0,
         'useful_device_max': 0.0,
@@ -2966,7 +2982,33 @@ def aggregate_gpu_metrics_from_stream_stats(useful_stats_path, memtransfer_stats
         result['kernel_total'] += sum_intervals(
             merge_intervals(kernel_by_device.get(device_key, [])))
 
+        # Not created: all the streams of the device not created yet (or
+        # anymore), outside its useful and transfer time.
+        streams = streams_of_device.get(device_key) or []
+        not_created = None
+        for thread_obj in streams:
+            intervals = merge_intervals(not_created_by_stream.get(thread_obj,
+                                                                  []))
+            not_created = (intervals if not_created is None else
+                           subtract_intervals(not_created, subtract_intervals(
+                               not_created, intervals)))
+            if not not_created:
+                break
+        not_created = subtract_intervals(
+            subtract_intervals(not_created or [], useful_flat),
+            memtransfer_only)
+        # Only before the first activity of the GPU (kernel or transfer) and
+        # after the last one: some Extrae versions also write Not created in
+        # the gaps between the kernels of a stream that exists (SIESTA,
+        # 59600 gaps in one stream), which are idle time.
+        busy = merge_intervals(list(useful_flat) + list(memtransfer_flat))
+        if busy:
+            first, last = busy[0][0], busy[-1][1]
+            not_created = [(start, end) for start, end in not_created
+                           if end <= first or start >= last]
+
         result['per_device'][device_key] = {
+            'not_created_intervals': not_created,
             'useful_total': useful_total,
             'memtransfer_total': memtransfer_total,
             'memtransfer_only_total': memtransfer_only_total,
@@ -3091,6 +3133,7 @@ def init_cfgs():
     # Memory transfers: state 17 (Memory transfer), for CUDA and HIP. The
     # transfer event code changes between Extrae versions.
     cfgs['memtransfer_streams'] = os.path.join(cfgs['root_dir'], 'memtransfer_streams_state.cfg')
+    cfgs['notcreated_streams'] = os.path.join(cfgs['root_dir'], 'notcreated_streams_state.cfg')
 
     ### HIP
     cfgs['useful_host_hip'] = os.path.join(cfgs['root_dir'], 'useful_host_hip.cfg')
@@ -3351,6 +3394,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
     extrae_gpu_runs = {}
     complementary = complementary_enabled(cmdl_args)
     gpu_memtransfer_stats = None
+    gpu_notcreated_stats = None
     gpu_comm_kernel_stats = None
     gpu_nccl_stats = None
     comm_kernels = OrderedDict()
@@ -3478,6 +3522,11 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             memtransfer_streams_cfg,
             gpu_memtransfer_stats
         ])
+
+        # Not created state of the GPU streams: the time before a GPU has
+        # any stream is part of its idle time (Device time model).
+        gpu_notcreated_stats = trace_name + '.notcreated_streams.stats.csv'
+        cmd_base.extend([cfgs['notcreated_streams'], gpu_notcreated_stats])
 
         # Complementary Metrics of Extrae GPU traces: CUDA/HIP and MPI calls
         # of the Host, kernels and their launch configuration (cfgs with the
@@ -4030,6 +4079,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
                 comm_kernel_values=list(comm_kernels),
                 nccl_stats_path=gpu_nccl_stats,
                 nccl_kernel_values=list(nccl_kernels),
+                notcreated_stats_path=gpu_notcreated_stats,
             )
             if gpu_agg['nccl_total'] > 0.0:
                 print('==> NCCL kernels: {0:.3f} s (Device communication, not '
@@ -4435,6 +4485,10 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             move_files(trace_name + '.memtransfer_streams.stats.csv', local_path_dest, cmdl_args)
         if os.path.exists(trace_name + '.memtransfer_streams.stats.legend.csv'):
             move_files(trace_name + '.memtransfer_streams.stats.legend.csv', local_path_dest, cmdl_args)
+        for suffix in ('.notcreated_streams.stats.csv',
+                       '.notcreated_streams.stats.legend.csv'):
+            if os.path.exists(trace_name + suffix):
+                move_files(trace_name + suffix, local_path_dest, cmdl_args)
         for extrae_cfg, extrae_stats in extrae_gpu_runs.values():
             move_files(extrae_cfg, local_path_dest, cmdl_args)
             move_files(extrae_stats, local_path_dest, cmdl_args)

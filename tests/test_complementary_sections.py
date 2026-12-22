@@ -518,3 +518,92 @@ class ComputeOnlyCountersTests(unittest.TestCase):
         self.assertEqual(factors["dev_sm_issue_compute_pct"]["t"], "Non-Avail")
         self.assertAlmostEqual(factors["dev_compute_only_coverage"]["t"],
                                100.0 * 5 / 150)
+
+
+
+class DeviceModelTests(unittest.TestCase):
+    """Device time model (POP Tools Metrics, Figures 4 and 16-19): the first
+    figure of the Device factor sections."""
+
+    @staticmethod
+    def _rows(count=4):
+        # SIESTA covid-8k, 4 GPUs (Extrae): Device Load Balance 98.90%,
+        # Communication 78.96%, Orchestration 14.32%, Parallel 11.18%.
+        values = [(0.713089, 0.190032), (0.709067, 0.190170),
+                  (0.701366, 0.190051), (0.697381, 0.189297)]
+        return [{"device": "n1:D{}".format(index + 1), "compute_s": k,
+                 "comm_s": d, "idle_s": 6.308581 - k - d,
+                 "runtime_s": 6.308581}
+                for index, (k, d) in enumerate(values[:count])]
+
+    def test_values_give_the_factors(self):
+        values = ip._device_model_values(self._rows())
+        runtime = values["runtime"]
+        k = [row[0] for row in values["gpus"]]
+        self.assertAlmostEqual(100 * sum(k) / (4 * runtime), 11.1788, 3)
+        self.assertAlmostEqual(100 * sum(k) / (4 * values["max_k"]),
+                               98.8973, 3)
+        self.assertAlmostEqual(100 * values["max_k"] / values["max_kd"],
+                               78.9583, 3)
+        self.assertAlmostEqual(100 * values["max_kd"] / runtime, 14.3158, 3)
+        for row in values["gpus"]:
+            # Measured K + D + I and the factor parts both add up to E.
+            self.assertAlmostEqual(sum(row[:3]), runtime)
+            self.assertAlmostEqual(row[0] + sum(row[3:]), runtime)
+        # The GPU with max(K + D) is the least idle; its idle time is the
+        # Orchestration part.
+        least = values["least_idle"]
+        self.assertEqual(least, 0)
+        self.assertAlmostEqual(values["gpus"][least][2],
+                               values["gpus"][0][5])
+
+    def test_focus_and_device_times_only(self):
+        rows = {"a": self._rows(), "b": self._rows(2)}
+        html = ip._build_device_model_html(rows, ["a", "b"], ["A", "B"],
+                                           "load_balance")
+        self.assertIn("max&nbsp;K &minus; K<sub>g</sub>", html)
+        # The measured time only in the hover.
+        self.assertIn("Measured: K %{customdata[2]:.4f} s", html)
+        self.assertNotIn("compacted", html)
+        # Orchestration: GPU idle time, without the Host activity (it is
+        # in the Host activity plot).
+        html = ip._build_device_model_html(rows, ["a", "b"], ["A", "B"],
+                                           "orchestration")
+        self.assertIn('"name":"Orchestration"', html.replace(" ", ""))
+        self.assertNotIn("Host: MPI", html)
+        self.assertIn("next block, Time of the GPUs and Host activity", html)
+        self.assertEqual(ip._build_device_model_html({}, ["a"], ["A"],
+                                                     "comm"), "")
+
+    def test_orchestration_split_into_idle_and_not_created(self):
+        # The least idle GPU (D1) is not created during 1.0 s of its idle
+        # time: the Orchestration part is split; not in the other sections.
+        rows = self._rows()
+        rows[0]["not_created_s"] = 1.0
+        html = ip._build_device_model_html({"a": rows}, ["a"], ["A"],
+                                           "orchestration")
+        self.assertIn("Orchestration: not created", html)
+        self.assertIn("Orchestration: idle", html)
+        self.assertIn("GPU not created", html)
+        html = ip._build_device_model_html({"a": rows}, ["a"], ["A"],
+                                           "comm")
+        self.assertNotIn("not created", html)
+        # Without the Not created time: one Orchestration part.
+        html = ip._build_device_model_html({"a": self._rows()}, ["a"], ["A"],
+                                           "orchestration")
+        self.assertNotIn("Orchestration: idle", html)
+
+    def test_many_gpus(self):
+        rows = [dict(row, device="n{}:D1".format(index))
+                for index, row in enumerate(self._rows() * 10)]
+        values = ip._device_model_values(rows)
+        shown, labels = ip._device_model_shown_gpus(rows, values)
+        self.assertLessEqual(len(shown), 4)
+        self.assertEqual(labels[0], "n0:D1 (max. K, max. K + D)")
+
+    def test_first_figure_of_the_device_sections(self):
+        for section, block in (("gpu_distribution", "model_load_balance"),
+                               ("device_comm", "model_comm"),
+                               ("orchestration", "model_orchestration")):
+            blocks = ip.COMPLEMENTARY_SECTIONS[section]["blocks"]
+            self.assertEqual(blocks[0][0], block)

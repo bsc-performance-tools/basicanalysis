@@ -1259,10 +1259,14 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "factor": "dev_load_balance",
         "question": "Do all the GPUs have the same useful computation time?",
         "blocks": [
+            ("model_load_balance", "Device time model: Load Balance"),
             ("gpu_plot", "Useful computation time and kernel instances of "
                          "each GPU"),
         ],
         "reading": [
+            ("model_load_balance", "How large is the Load Balance part?",
+             "the orange part of each GPU: the useful computation it lacks "
+             "to reach the busiest GPU."),
             ("gpu_plot",
              "Is one GPU different, or is the work spread unevenly?",
              "a few GPUs far from the mean point to those GPUs or their "
@@ -1282,10 +1286,15 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "factor": "dev_comm_eff",
         "question": "How much do the GPUs communicate without computing?",
         "blocks": [
+            ("model_comm", "Device time model: Communication"),
             ("gpu_time", "Computation and communication of each GPU"),
             ("comm_weight", "Amount of communication"),
         ],
         "reading": [
+            ("model_comm", "How large is the Communication part?",
+             "the magenta part: the data movement of the GPU with the least "
+             "idle time beyond the busiest computation. It is the same in "
+             "every GPU."),
             ("gpu_time", "Which GPU limits the factor?",
              "the factor is the maximum computation divided by the maximum "
              "computation + communication; they can be in different GPUs."),
@@ -1304,10 +1313,15 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "factor": "dev_orches_eff",
         "question": "Are the GPUs idle, and what does the Host do meanwhile?",
         "blocks": [
+            ("model_orchestration", "Device time model: Orchestration"),
             ("idle", "Time of the GPUs and Host activity"),
             ("host_mpi", "Kernels running during Host MPI"),
         ],
         "reading": [
+            ("model_orchestration", "How large is the Orchestration part?",
+             "the green part: GPU idle time, the idle time of the GPU with "
+             "the least idle time. It is the same in every GPU and depends "
+             "only on the times of the Device."),
             ("idle", "What does the Host do while the GPUs are idle?",
              "the Host bar, to the right of the dotted line. It is what "
              "happens at the same time, not necessarily the cause."),
@@ -5397,6 +5411,262 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
             + _io_plot_html(fig) + "</div>")
 
 
+# Device time model (POP Tools Metrics, Figures 16-19): the first figure of
+# the Device factor sections of the Complementary Metrics. The execution time
+# of each GPU split by factor: useful K_g, Load Balance (max K - K_g),
+# Communication (max(K + D) - max K) and Orchestration (E - max(K + D)); the
+# measured K, D and I are in the hover (the bars of the measured time take
+# too much space with many GPUs). The factor of the section in full colour,
+# the others faded. Colours of the POP document.
+DEVICE_MODEL_FACTORS = [
+    # (focus key, name, colour)
+    (None, "Useful", "#5b9bd5"),
+    ("load_balance", "Load Balance", "#ed7d31"),
+    ("comm", "Communication Eff.", "#ff4fc4"),
+    ("orchestration", "Orchestration", "#4caf50"),
+]
+DEVICE_MODEL_FADED = 0.3
+# With more GPUs, only some of them (the busiest, the least idle, the median
+# and the least busy); all are in gpu_distribution.csv.
+DEVICE_MODEL_MAX_GPUS = 16
+
+
+def _device_model_values(gpus):
+    """Times (s) of the device model of one execution, from the rows of
+    gpuassessment.create_gpu_time: {"runtime", "max_k", "max_kd", "least_idle"
+    (index of the GPU with max(K + D)), "gpus": [(K, D, I, load balance,
+    communication, orchestration)]}; None without execution time. E is the
+    execution time (runtime of the trace, hybridmetrics: E = max(K + D + I))."""
+    runtime = next((gpu["runtime_s"] for gpu in gpus if gpu.get("runtime_s")),
+                   None) or max(
+        (gpu["compute_s"] + gpu["comm_s"] + gpu["idle_s"] for gpu in gpus),
+        default=0.0)
+    if not runtime:
+        return None
+    both = [gpu["compute_s"] + gpu["comm_s"] for gpu in gpus]
+    max_k = max(gpu["compute_s"] for gpu in gpus)
+    least_idle = max(range(len(gpus)), key=lambda index: both[index])
+    max_kd = both[least_idle]
+    return {"runtime": runtime, "max_k": max_k, "max_kd": max_kd,
+            "least_idle": least_idle,
+            "gpus": [(gpu["compute_s"], gpu["comm_s"],
+                      max(0.0, runtime - both[index]),
+                      max_k - gpu["compute_s"], max_kd - max_k,
+                      max(0.0, runtime - max_kd))
+                     for index, gpu in enumerate(gpus)]}
+
+
+def _device_model_shown_gpus(gpus, values):
+    """Positions of the GPUs drawn, top to bottom, and their labels."""
+    names = [str(gpu["device"]) for gpu in gpus]
+    if len(gpus) <= DEVICE_MODEL_MAX_GPUS:
+        return list(range(len(gpus))), names
+    k = [row[0] for row in values["gpus"]]
+    order = _gpu_order(k)
+    picks = [("max. K", order[0]), ("max. K + D", values["least_idle"]),
+             ("median K", order[(len(order) - 1) // 2]),
+             ("min. K", order[-1])]
+    shown, labels = [], []
+    for title, index in picks:
+        if index in shown:
+            labels[shown.index(index)] += ", " + title
+            continue
+        shown.append(index)
+        labels.append(names[index] + " (" + title)
+    return shown, [label + ")" for label in labels]
+
+
+def _build_device_model_html(rows, trace_list, trace_labels, focus):
+    """Device time model of each execution (one view per execution, the last
+    one shown), with the part of focus ("load_balance", "comm" or
+    "orchestration") in full colour. Only Device times (K, D, E): what the
+    Host does during the idle time is in the Host activity plot. With
+    "orchestration", its part split into the time with the GPU not created
+    (Extrae: all its streams in the Not created state) and idle. rows:
+    gpuassessment.create_gpu_time. Returns "" without them."""
+
+    shown = [(trace, label) for trace, label in zip(trace_list, trace_labels)
+             if rows.get(trace) and _device_model_values(rows[trace])]
+    if not shown:
+        return ""
+    fig = go.Figure()
+    views = []
+    largest = 1
+    for view, (trace, label) in enumerate(shown):
+        gpus = rows[trace]
+        values = _device_model_values(gpus)
+        picks, names = _device_model_shown_gpus(gpus, values)
+        largest = max(largest, len(picks))
+        visible = view == len(shown) - 1
+        runtime = values["runtime"]
+        first = len(fig.data)
+        legend = view == len(shown) - 1
+
+        def pct(seconds):
+            return 100.0 * seconds / runtime
+
+        # Factors: useful, Load Balance, Communication, Orchestration. The
+        # measured time of the GPU (K, D, I) is in the hover of every part:
+        # customdata = [% of E, unused, K, D, I].
+        measured = ("<br><i>Measured: K %{customdata[2]:.4f} s, "
+                    "D %{customdata[3]:.4f} s, I %{customdata[4]:.4f} s</i>")
+
+        def custom(xs):
+            return [[pct(x), 0.0] + list(values["gpus"][index][:3])
+                    for x, index in zip(xs, picks)]
+        # Orchestration part = idle time of the least idle GPU: the time with
+        # that GPU not created and the rest (idle).
+        orch_parts = None
+        least = gpus[values["least_idle"]]
+        if focus == "orchestration" and least.get("not_created_s"):
+            orch = values["gpus"][values["least_idle"]][5]
+            created = min(orch, least["not_created_s"])
+            if orch > 0.0 and created > 0.0:
+                orch_parts = [("Orchestration: idle", "", (orch - created) / orch),
+                              ("Orchestration: not created", ".",
+                               created / orch)]
+        for key, name, colour in DEVICE_MODEL_FACTORS:
+            # Position in values["gpus"]: K, D, I, Load Balance,
+            # Communication, Orchestration.
+            column = {None: 0, "load_balance": 3, "comm": 4,
+                      "orchestration": 5}[key]
+            opacity = 1.0 if key == focus else DEVICE_MODEL_FADED
+            xs = [values["gpus"][index][column] for index in picks]
+            if key == "orchestration" and orch_parts:
+                for part_name, shape, share in orch_parts:
+                    if share <= 0.0:
+                        continue
+                    part_xs = [x * share for x in xs]
+                    fig.add_trace(go.Bar(
+                        y=names, x=part_xs, orientation="h", name=part_name,
+                        showlegend=legend, visible=visible,
+                        marker=dict(color=colour, opacity=opacity,
+                                    line=dict(color="#ffffff", width=1),
+                                    pattern=dict(shape=shape,
+                                                 fgcolor="#ffffff", size=7,
+                                                 solidity=0.4)),
+                        customdata=[[pct(x), 100.0 * share]
+                                    + list(values["gpus"][index][:3])
+                                    for x, index in zip(part_xs, picks)],
+                        hovertemplate=(
+                            "<b>%{y}</b><br>" + part_name + ": %{x:.4f} s "
+                            "(%{customdata[0]:.2f}% of E, %{customdata[1]:.1f}% "
+                            "of the Orchestration part)" + measured
+                            + "<extra></extra>")))
+                continue
+            fig.add_trace(go.Bar(
+                y=names, x=xs, orientation="h", name=name,
+                showlegend=legend, visible=visible,
+                marker=dict(color=colour, opacity=opacity,
+                            line=dict(color="#ffffff", width=1)),
+                customdata=custom(xs),
+                hovertemplate=("<b>%{y}</b><br>" + name + ": %{x:.4f} s "
+                               "(%{customdata[0]:.2f}% of E)" + measured
+                               + "<extra></extra>")))
+        # Arrows of max K, max(K + D) and E under the axis: y in pixels
+        # below it, set in paper units once the height is known.
+        arrow = dict(xref="x", axref="x", showarrow=True, arrowhead=2,
+                     arrowside="end+start", arrowwidth=1.5, text="")
+        annotations = [
+            dict(arrow, x=runtime, ax=0, yref="paper", ayref="pixel",
+                 y=-104, ay=0, arrowcolor="#1a1a1a"),
+            dict(x=runtime / 2, xref="x", y=-104, yref="paper",
+                 yanchor="top", showarrow=False, font=dict(size=12),
+                 text="E = {0:.4g} s".format(runtime)),
+            dict(arrow, x=values["max_k"], ax=0, yref="paper",
+                 ayref="pixel", y=-40, ay=0, arrowcolor="#2e75b6"),
+            dict(x=values["max_k"] / 2, xref="x", y=-40, yref="paper",
+                 yanchor="top", showarrow=False, font=dict(size=12),
+                 text="max K = {0:.4g} s".format(values["max_k"])),
+            dict(arrow, x=values["max_kd"], ax=0, yref="paper",
+                 ayref="pixel", y=-72, ay=0, arrowcolor="#c55a11"),
+            dict(x=values["max_kd"] / 2, xref="x", y=-72, yref="paper",
+                 yanchor="top", showarrow=False, font=dict(size=12),
+                 text="max (K + D) = {0:.4g} s".format(values["max_kd"])),
+        ]
+        views.append((first, len(fig.data), annotations, names))
+    titles = []
+    # The legend above the plot: four entries per line.
+    entries = max(sum(1 for index in range(first, last)
+                      if fig.data[index].showlegend is not False)
+                  for first, last, _a, _n in views[-1:])
+    legend_lines = (entries + 3) // 4
+    top = 30 + 32 * legend_lines + (40 if len(shown) > 1 else 0)
+    bottom = 140
+    height = top + bottom + 60 + 30 * largest
+    plot_height = float(height - top - bottom)
+    for _first, _last, annotations, _names in views:
+        for annotation in annotations:
+            if annotation.get("yref") == "paper":
+                annotation["y"] = annotation["y"] / plot_height
+    buttons = []
+    for view, (first, last, annotations, _names) in enumerate(views):
+        buttons.append(dict(
+            label=shown[view][1], method="update",
+            args=[{"visible": [first <= index < last
+                               for index in range(len(fig.data))]},
+                  {"annotations": titles + annotations}]))
+    fig.update_layout(
+        height=height, autosize=True, barmode="stack", bargap=0.3,
+        margin=dict(l=20, r=20, t=top, b=bottom),
+        annotations=titles + views[-1][2],
+        paper_bgcolor="white", plot_bgcolor="white",
+        legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0.0,
+                    xanchor="left", traceorder="normal"),
+        updatemenus=[dict(type="buttons", direction="right",
+                          active=len(shown) - 1, buttons=buttons,
+                          x=0.0, xanchor="left",
+                          y=1.0 + (12.0 + 32 * legend_lines)
+                          / (height - top - bottom),
+                          yanchor="bottom", showactive=True)]
+        if len(shown) > 1 else [],
+    )
+    fig.update_xaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
+                     rangemode="tozero")
+    fig.update_xaxes(ticksuffix=" s")
+    fig.update_yaxes(autorange="reversed", automargin=True,
+                     tickfont=dict(family="monospace", size=12))
+    parts = {
+        "load_balance": "<strong>Load Balance</strong> (orange): "
+                        "max&nbsp;K &minus; K<sub>g</sub>. Device Load "
+                        "Balance = mean&nbsp;K / max&nbsp;K",
+        "comm": "<strong>Communication Eff.</strong> (magenta): "
+                "max&nbsp;(K&nbsp;+&nbsp;D) &minus; max&nbsp;K, the same in "
+                "every GPU. Device Communication Efficiency = max&nbsp;K / "
+                "max&nbsp;(K&nbsp;+&nbsp;D)",
+        "orchestration": "<strong>Orchestration</strong> (green): "
+                         "E &minus; max&nbsp;(K&nbsp;+&nbsp;D): GPU idle "
+                         "time, the idle time of the GPU with the least idle "
+                         "time, the same in every GPU. Device Orchestration "
+                         "Efficiency = max&nbsp;(K&nbsp;+&nbsp;D) / E",
+    }
+    note = (
+        "Each bar is the execution time E of a GPU split by factor: its "
+        "useful computation K (at least one compute kernel, blue) and the "
+        "loss of each factor. " + parts[focus] + "; the other parts are "
+        "faded. Hover a bar to see its values and the measured time of the "
+        "GPU: K, data movement D (communication not overlapping with "
+        "computation) and idle time I.")
+    if any(len(rows[trace]) > DEVICE_MODEL_MAX_GPUS for trace, _l in shown):
+        note += (" With more than {} GPUs, only the busiest GPU, the least "
+                 "idle one, the median and the least busy are drawn; all "
+                 "the GPUs are in <code>gpu_distribution.csv</code>.".format(
+                     DEVICE_MODEL_MAX_GPUS))
+    if focus == "orchestration":
+        if any(gpu.get("not_created_s") for trace, _l in shown
+               for gpu in rows[trace]):
+            note += (" The Orchestration part is split into the time with "
+                     "the GPU not created (none of its streams exists yet, "
+                     "or anymore, usually at the start of a full trace) and "
+                     "idle.")
+        note += (" Whether the idle time comes from the Host is in the next "
+                 "block, Time of the GPUs and Host activity.")
+    return ("<p class='trace-header-note'>" + note + "</p>"
+            "<div class='cm-gpu-plot' role='img' aria-label='Device time "
+            "model: the time of each GPU split by factor'>"
+            + _io_plot_html(fig) + "</div>")
+
+
 def _call_profile_note_html(trace_list, trace_labels, printable=False,
                             paraver_views=None, extrae=False):
     """Note under the GPU call profile: where all the calls are (MPI
@@ -5963,6 +6233,14 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     # Device Communication Efficiency.
     cards["gpu_time"] = _build_gpu_time_html(
         metrics_result.get("gpu_time") or {}, trace_list, trace_labels)
+    # Device time model: the first figure of the Device factor sections.
+    for focus, section in (("load_balance", "gpu_distribution"),
+                           ("comm", "device_comm"),
+                           ("orchestration", "orchestration")):
+        cards["model_" + focus] = _slide_figure(
+            section, _build_device_model_html(
+                metrics_result.get("gpu_time") or {}, trace_list,
+                trace_labels, focus))
     cards["device_comm"] = _build_device_comm_html(
         metrics_result.get("device_comm_breakdown") or [],
         trace_list, trace_labels, printable=printable)

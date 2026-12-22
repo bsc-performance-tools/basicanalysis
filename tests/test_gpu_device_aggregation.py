@@ -78,6 +78,47 @@ class GpuDeviceAggregationTests(unittest.TestCase):
         # useful 150 + non-overlapped transfer 50; host interval ignored.
         self.assertAlmostEqual(result["useful_memtransf_device_total"], 200.0)
 
+    def test_not_created_needs_all_the_streams(self):
+        # Stream 1 not created from 300 to 500, stream 2 from 0 to 50 and
+        # from 280 to 600; the host thread is ignored. The GPU is not
+        # created only when both streams are: 300 to 500, after its last
+        # transfer (200).
+        result = aggregate_gpu_metrics_from_stream_stats(
+            self._write("useful.csv", USEFUL),
+            self._write("memtransfer.csv", MEMTRANSFER),
+            self._write("trace.row", ROW),
+            notcreated_stats_path=self._write("notcreated.csv", (
+                "#paramedir timeline\n"
+                "1.1.1\t0\t900\t1\n"
+                "1.1.2\t300\t200\t1\n"
+                "1.1.3\t0\t50\t1\n"
+                "1.1.3\t280\t320\t1\n")),
+        )
+        device = next(iter(result["per_device"].values()))
+        self.assertEqual(device["not_created_intervals"], [(300.0, 500.0)])
+        # Without the file: no time with the GPU not created.
+        device = next(iter(self._aggregate()["per_device"].values()))
+        self.assertEqual(device["not_created_intervals"], [])
+
+    def test_not_created_between_kernels_is_idle(self):
+        # Kernels from 100 to 200 and from 400 to 500 on stream 1; both
+        # streams in Not created from 0 to 100 (before the GPU exists), from
+        # 250 to 350 (a gap between kernels, as some Extrae versions write
+        # it) and from 500 to 700 (after the last kernel).
+        result = aggregate_gpu_metrics_from_stream_stats(
+            self._write("useful2.csv", "#paramedir timeline\n"
+                        "1.1.2\t100\t100\t1\n1.1.2\t400\t100\t1\n"),
+            None, self._write("trace.row", ROW),
+            notcreated_stats_path=self._write("notcreated2.csv", (
+                "#paramedir timeline\n"
+                "1.1.2\t0\t100\t1\n1.1.2\t250\t100\t1\n"
+                "1.1.2\t500\t200\t1\n"
+                "1.1.3\t0\t700\t1\n")),
+        )
+        device = next(iter(result["per_device"].values()))
+        self.assertEqual(device["not_created_intervals"],
+                         [(0.0, 100.0), (500.0, 700.0)])
+
     def test_host_intervals_are_not_reported(self):
         result = self._aggregate()
         self.assertEqual(result["unknown_memtransfer_threads"], [])

@@ -63,15 +63,15 @@
   in two groups, **Efficiency Metrics** (one section per factor, with its
   direct evidence) and **Other Views** (details of the kernels, the
   communication operations, the GPUs and the streams):
+  - The Device factors start with the **Device time model** of their factor.
   - **Device Load Balance**: useful computation time and kernel instances of
     each GPU (`gpu_distribution.csv`).
   - **Device Communication Efficiency**: computation and communication not
     overlapping with computation of each GPU, and the communication time
     relative to the execution time, the GPU busy time and the compute kernel
     time.
-  - **Device Orchestration Efficiency**: the idle time of the GPUs, split by
-    what the Host does meanwhile, and, in Extrae traces, the kernels that run
-    during Host MPI.
+  - **Device Orchestration Efficiency**: the idle time of the GPUs, split by what the Host does meanwhile, and, in
+    Extrae traces, the kernels that run during Host MPI.
   - **Offloading Efficiency**: the Host time outside MPI split into useful
     computation and the causes of the loss (`device_offload_breakdown.csv`),
     the split of the whole Host time, and the GPU calls with the most Host
@@ -591,6 +591,18 @@
 
 ### Improvements
 
+- Complementary Metrics: new figure *Device time model*, the first figure of
+  Device Load Balance, Device Communication Efficiency and Device
+  Orchestration Efficiency, as in the definitions of the POP metrics. One bar
+  per GPU with its execution time split by factor (useful K, Load Balance
+  max K - K, Communication max(K + D) - max K, Orchestration E - max(K + D)),
+  with the part of the section in full colour and the others faded; the
+  measured useful, data movement and idle time of the GPU are in the
+  tooltip. Only Device times. In Device Orchestration Efficiency, the
+  Orchestration part is split into the time with the GPU not created (Extrae:
+  all its streams in *Not created* before its first kernel or transfer or
+  after its last one; new paramedir view `notcreated_streams_state.cfg`) and
+  idle.
 - Complementary Metrics reorganised (meeting with the POP team, 2026-12-21):
   *Efficiency Metrics* keep the direct evidence of each factor, and the
   details go to the new *Other Views*: Kernel profile (total time), Kernel

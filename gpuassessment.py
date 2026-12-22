@@ -1023,6 +1023,10 @@ def create_gpu_time(raw_data, trace_list):
             'compute_s': gpu['compute_us'] / 1.0e6,
             'comm_s': gpu['comm_us'] / 1.0e6,
             'idle_s': gpu['idle_us'] / 1.0e6,
+            # Part of the idle time with the GPU not created (Extrae).
+            'not_created_s': (gpu['not_created_us'] / 1.0e6
+                              if gpu.get('not_created_us') is not None
+                              else None),
             'idle_pct': (100.0 * gpu['idle_us'] / runtime
                          if runtime else None),
             'idle_split': percentages(gpu.get('idle'), runtime, with_mpi),

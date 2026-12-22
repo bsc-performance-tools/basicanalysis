@@ -513,6 +513,36 @@ for each tool. The printable report has all the sections and blocks open.
    to read this section** open.
 
 
+Device time model
+~~~~~~~~~~~~~~~~~
+
+The first figure of Device Load Balance, Device Communication Efficiency and
+Device Orchestration Efficiency is the **Device time model**, the graphical
+definition of the Device factors (see :ref:`gpu-assessment-indicators`). It
+has one bar per GPU with its execution time :math:`E` split by factor: the
+useful computation :math:`K_g` (at least one compute kernel running, in blue),
+**Load Balance** :math:`\max K - K_g` (orange), **Communication Eff.**
+:math:`\max (K + D) - \max K` (magenta) and **Orchestration**
+:math:`E - \max (K + D)` (green), with :math:`D` the communication not
+overlapping with computation. Arrows under the bars mark :math:`\max K`,
+:math:`\max (K + D)` and :math:`E`. The measured time of each GPU, the
+useful computation :math:`K_g`, the data movement :math:`D_g` and the idle
+time :math:`I_g`, is in the tooltip of the bar; a second plot with these
+times would take too much space with many GPUs.
+
+The part of the factor of the section is in full colour, and the others are
+faded. Device Load Balance is :math:`\overline{K} / \max K`, Device
+Communication Efficiency :math:`\max K / \max (K + D)` and Device
+Orchestration Efficiency :math:`\max (K + D) / E`. The Communication and
+Orchestration parts are the same in every GPU, because they come from the
+maxima over all the GPUs. With more than 16 GPUs, the figure has only the
+busiest GPU (max K), the least idle one (max K + D), the median and the least
+busy one; all the GPUs are in ``gpu_distribution.csv``. For example, in SIESTA
+with 4 GPUs (Extrae), :math:`\max K` = 0.7131 s, :math:`\max (K + D)` =
+0.9031 s and :math:`E` = 6.309 s: Communication 78.96% and Orchestration
+14.32%, the values of the Heterogeneous Model.
+
+
 Device Load Balance
 ~~~~~~~~~~~~~~~~~~~
 
@@ -582,6 +612,23 @@ communication in any execution the row is left out.
 
 Device Orchestration Efficiency
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+**Device time model: Orchestration** is the figure of the section, described
+above. The Orchestration part (green) is :math:`E - \max (K + D)`: the time
+in which the GPU with the least idle time neither computes nor moves data.
+Like the factor, it depends only on the times of the Device. In this section
+it is split into:
+
+* **not created**: the GPU does not exist yet, or anymore. In Extrae traces,
+  the time before the first kernel or transfer of the GPU, or after the last
+  one, with all its streams in the state *Not created*. It appears in full
+  traces (the start of the application), not in traces cut to the part with
+  GPU work. Some Extrae versions also write *Not created* between the
+  kernels of a stream; that time is idle;
+* **idle**: the rest.
+
+Whether the idle time comes from the Host is in the next block, **Time of the
+GPUs and Host activity**.
 
 The plot of **Time of the GPUs and Host activity** has two bars per execution,
 one for the **Device** and one for the **Host**, in % of the execution time or
