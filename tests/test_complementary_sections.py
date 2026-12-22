@@ -32,7 +32,7 @@ class SectionOrderTests(unittest.TestCase):
     def test_blocks_go_in_one_section(self):
         bodies = {"kernel_plot": "<p>C</p>", "device_comm": "<p>O</p>",
                   "copy_sizes": "<p>T</p>", "gpu_time": "<p>G</p>",
-                  "hwc_active": "<p>A</p>", "sm": "<p>S</p>",
+                  "counters": "<p>A</p>", "sm": "<p>S</p>",
                   "counters_missing": "<p>N</p>"}
         html = ip._complementary_sections_html(bodies)
         self.assertEqual(html.count(H), 3)

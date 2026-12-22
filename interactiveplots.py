@@ -1405,11 +1405,7 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "blocks": [
             ("dcs_model", "Kernel time model: Computation Scalability"),
             ("kernel_plot", "Kernel profile (kernel time, instances and duration)"),
-            ("hwc_work", "Work of the kernels (GPU counters, in seconds)"),
-            ("counters", "Computational resources and device memory "
-                         "(relative to the kernel time)"),
-            ("hwc_active", "Computational resources and device memory "
-                           "(relative to GPU Active)"),
+            ("counters", "Microarchitectural Resource Utilization"),
             ("sm", "SM utilization"),
             ("counters_missing", None),
         ],
@@ -1432,18 +1428,18 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              "largest; all of them are in Kernel profile (total time), in "
              "Other Views.", ("kernel_added", "")),
             # GPU counters.
-            ("hwc_work", "Do the kernels do more work?",
-             "when the work of the counters grows like the kernel time, there "
-             "is more work; when the kernel time grows more, the kernels use "
-             "the GPU less.", ("kernel_added", "")),
             ("counters", "Computational resources or device memory?",
-             "high memory activity with low computation points to kernels "
-             "limited by the device memory; low values of both, to kernels "
-             "that do not use the GPU fully."),
-            ("hwc_active", "Is the GPU also active without compute kernels?",
-             "values clearly lower than relative to the kernel time mean that "
-             "it is, for example with communication kernels.",
-             ("counters", "")),
+             "tab Kernel time: high memory activity with low computation "
+             "points to kernels limited by the device memory; low values of "
+             "both, to kernels that do not use the GPU fully."),
+            ("counters", "Do the kernels do more work?",
+             "the time at full use (table below the tabs): when it grows "
+             "like the kernel time, there is more work; when the kernel time "
+             "grows more, the kernels use the GPU less.",
+             ("kernel_added", "")),
+            ("counters", "Is the GPU also active without compute kernels?",
+             "tab GPU Active: values clearly lower than in the tab Kernel "
+             "time mean that it is, for example with communication kernels."),
             ("sm", "Do the kernels use all the SMs?",
              "SM Utilization = SM Coverage \u00d7 SM Issue Efficiency. "
              "SMs without work lower the first one; SMs with work that do "
@@ -1647,10 +1643,14 @@ COMPLEMENTARY_CARDS = OrderedDict([
             ("dev_dram_write_seconds", "DRAM Write"),
         ])],
     }),
-    # The values relative to the kernel time are in the counters plot, the
-    # SM Utilization in the SM tables and the GPC Clock below the plot. The
-    # work of the counters as ratios and scalability, and the estimate during
-    # the compute kernels only, are in the CSV files, not in the view.
+    # The values relative to the elapsed time, the kernel time and GPU
+    # Active are in the tabs of Microarchitectural Resource Utilization, the
+    # SM Utilization in the SM tables, the Achieved Occupancy in the table
+    # of the tab GPU Active and the GPC Clock below the tabs. The work of the counters as ratios and
+    # scalability, and the estimate during the compute kernels only, are in
+    # the CSV files, not in the view.
+    # Under the plot of the tab GPU Active of Microarchitectural Resource
+    # Utilization: the values with their Metric Details.
     ("hwc_active", {
         "table_label": "Relative to GPU Active",
         "groups": [("Computational resources", [
@@ -4585,17 +4585,35 @@ def _build_kernel_added_bar_html(kernels, trace_list, trace_labels):
             + _io_plot_html(fig) + "</div>")
 
 
-# Counters of the plot "Computational resources or device memory?": (key, row
-# label, what 100% is).
-COUNTERS_PLOT = [
-    ("dev_sm_issue_kernel_pct", "<b>Computation</b>: SM Issue",
-     "of the cycles"),
-    ("dev_tensor_kernel_pct", "<b>Computation</b>: Tensor Core",
-     "of the cycles"),
-    ("dev_dram_read_kernel_pct", "<b>Device memory</b>: DRAM Read",
-     "of the peak sustained rate"),
-    ("dev_dram_write_kernel_pct", "<b>Device memory</b>: DRAM Write",
-     "of the peak sustained rate"),
+# Microarchitectural Resource Utilization: the same counters relative to
+# three bases, one tab each (meeting with the POP team, 2026-12-21). All come
+# from the same integrals I of each counter (added over the GPUs):
+#   elapsed time: I / (E x GPUs) = the value relative to GPU Active x GPU
+#                 Active (the average over the whole execution);
+#   kernel time:  I / K (dev_*_kernel_pct);
+#   GPU Active:   I / integral of GR Active (dev_hwc_*; for SM Issue it is
+#                 SM Utilization).
+# (counter, row label, what 100% is, key relative to the kernel time, key
+# relative to GPU Active, key of the time at full use in seconds).
+MICROARCH_COUNTERS = [
+    ("sm_issue", "<b>Computation</b>: SM Issue", "of the cycles",
+     "dev_sm_issue_kernel_pct", "dev_hwc_sm_utilization",
+     "dev_sm_issue_seconds"),
+    ("tensor", "<b>Computation</b>: Tensor Core", "of the cycles",
+     "dev_tensor_kernel_pct", "dev_hwc_tensor_activity",
+     "dev_tensor_seconds"),
+    ("dram_read", "<b>Device memory</b>: DRAM Read",
+     "of the peak sustained rate", "dev_dram_read_kernel_pct",
+     "dev_hwc_dram_read", "dev_dram_read_seconds"),
+    ("dram_write", "<b>Device memory</b>: DRAM Write",
+     "of the peak sustained rate", "dev_dram_write_kernel_pct",
+     "dev_hwc_dram_write", "dev_dram_write_seconds"),
+]
+# The tabs: (base, tab label, base in the tooltip).
+MICROARCH_BASES = [
+    ("elapsed", "Elapsed time", "of the elapsed time of all the GPUs"),
+    ("kernel", "Kernel time", "of the kernel time"),
+    ("active", "GPU Active", "of the time with the GPU active"),
 ]
 
 
@@ -4604,32 +4622,49 @@ COUNTERS_PLOT = [
 COUNTERS_COMPUTE_COVERAGE = 99.0
 
 
-def _build_counters_plot_html(kernel_pct, device_hwc, trace_list,
-                              trace_labels):
-    """Use of the computational resources and of the device memory during
-    the kernels (GPU counters relative to the kernel time), one bar per
-    execution, and the GPC Clock below as context. Returns "" without
-    counters."""
+def _microarch_value(base, counter, kernel_pct, device_hwc, trace):
+    """Value (%) of a counter of MICROARCH_COUNTERS relative to a base of
+    MICROARCH_BASES, or None."""
+    _name, _label, _unit, kernel_key, active_key, _seconds = counter
+    if base == "kernel":
+        return _clean_value(_read_metric(kernel_pct, kernel_key, trace))
+    active = _clean_value(_read_metric(device_hwc, active_key, trace))
+    if base == "active" or active is None:
+        return active
+    gpu_active = _clean_value(_read_metric(device_hwc, "dev_hwc_gpu_active",
+                                           trace))
+    return None if gpu_active is None else active * gpu_active / 100.0
 
-    rows = [(key, name, unit) for key, name, unit in COUNTERS_PLOT
-            if any(_clean_value(_read_metric(kernel_pct, key, trace))
-                   is not None for trace in trace_list)]
-    if not rows:
-        return ""
+
+def _microarch_figure(base, base_text, kernel_pct, device_hwc, work,
+                      trace_list, trace_labels):
+    """Bars of one tab: one row per counter, one bar per execution. With the
+    elapsed time, GPU Active is the first row. Returns (html, executions
+    without values) or ("", ...) without values."""
+    rows = []
+    if base == "elapsed":
+        rows.append(("<b>GPU</b>: GPU Active", "of the elapsed time",
+                     lambda trace: _clean_value(_read_metric(
+                         device_hwc, "dev_hwc_gpu_active", trace)), None))
+    for counter in MICROARCH_COUNTERS:
+        rows.append((counter[1], counter[2],
+                     (lambda c: lambda trace: _microarch_value(
+                         base, c, kernel_pct, device_hwc, trace))(counter),
+                     counter[5]))
+    rows = [row for row in rows
+            if any(row[2](trace) is not None for trace in trace_list)]
+    if not rows or (base == "elapsed" and len(rows) == 1):
+        return "", []
     fig = go.Figure()
-    missing, clocks = [], []
-    names = [name for _key, name, _unit in rows]
+    missing = []
+    names = [name for name, _unit, _value, _seconds in rows]
     for index, (trace, label) in enumerate(zip(trace_list, trace_labels)):
-        values = [_clean_value(_read_metric(kernel_pct, key, trace))
-                  for key, _name, _unit in rows]
+        values = [value(trace) for _name, _unit, value, _seconds in rows]
         if all(value is None for value in values):
             missing.append(html.escape(label))
             continue
-        clock = _clean_value(_read_metric(device_hwc, "dev_hwc_gpc_clock",
-                                          trace))
-        if clock is not None:
-            clocks.append("{}: <strong>{:,.0f}\u00a0MHz</strong>".format(
-                html.escape(label), clock))
+        seconds = [_clean_value(_read_metric(work, key, trace))
+                   if key else None for _n, _u, _v, key in rows]
         fig.add_trace(go.Bar(
             y=names, x=values, orientation="h", name=label,
             marker=dict(color=_execution_colour(index),
@@ -4638,25 +4673,66 @@ def _build_counters_plot_html(kernel_pct, device_hwc, trace_list,
                   for value in values],
             textposition="outside", cliponaxis=False,
             textfont=dict(size=12, color="#1a1a1a"),
-            customdata=[[name, unit] for _key, name, unit in rows],
+            customdata=[[name, unit, "<br>Time at full use: {0:,.4g} s "
+                         "(all the GPUs)".format(second)
+                         if second is not None else ""]
+                        for (name, unit, _v, _k), second
+                        in zip(rows, seconds)],
             hovertemplate=("%{customdata[0]}<br>" + html.escape(label)
                            + "<br>%{x:.2f}% %{customdata[1]}, relative to "
-                           "the kernel time<extra></extra>")))
+                           "the " + base_text.split(" of the ", 1)[-1]
+                           .replace("of the ", "") + "%{customdata[2]}"
+                           "<extra></extra>")))
     height = 105 + len(rows) * (16 + 20 * len(fig.data))
     fig.update_layout(
         height=height, autosize=True, barmode="group", bargap=0.25,
-        bargroupgap=0.05, margin=dict(l=20, r=45, t=50, b=35),
+        bargroupgap=0.05, margin=dict(l=20, r=45, t=50, b=50),
         showlegend=True,
         legend=dict(orientation="h", yanchor="bottom",
-                    y=1.0 + 10.0 / (height - 85.0), xanchor="left", x=0.0),
+                    y=1.0 + 10.0 / (height - 100.0), xanchor="left", x=0.0),
         paper_bgcolor="white", plot_bgcolor="white")
     fig.update_xaxes(range=[0, max([100.0] + [
         value for trace in fig.data for value in trace.x
         if value is not None])], ticksuffix="%", showgrid=True,
-        gridcolor="#e3e8ee", zeroline=False)
+        gridcolor="#e3e8ee", zeroline=False,
+        title_text="% " + base_text)
     fig.update_yaxes(autorange="reversed", automargin=True,
                      categoryorder="array", categoryarray=names)
+    return ("<div class='cm-host-bar' role='img' aria-label='GPU counters "
+            "of computation and device memory, % " + html.escape(base_text)
+            + "'>" + _io_plot_html(fig) + "</div>"), missing
+
+
+def _build_counters_plot_html(kernel_pct, device_hwc, trace_list,
+                              trace_labels, work=None, tab_tables=None):
+    """Microarchitectural Resource Utilization: the use of the computational
+    resources and of the device memory (GPU counters), relative to the
+    elapsed time, to the kernel time and to GPU Active, one tab each
+    (MICROARCH_BASES), one bar per execution; the GPC Clock below as
+    context (the Achieved Occupancy is in the table of the tab GPU
+    Active). tab_tables: {base: html} added
+    under the plot of a tab (the table with the Metric Details). Returns ""
+    without counters."""
+
+    tabs = []
+    missing = []
+    for base, tab, base_text in MICROARCH_BASES:
+        body, absent = _microarch_figure(base, base_text, kernel_pct,
+                                         device_hwc, work or {}, trace_list,
+                                         trace_labels)
+        if body:
+            tabs.append((tab, body + (tab_tables or {}).get(base, "")))
+            missing = missing or absent
+    if not tabs:
+        return ""
     context = ""
+    clocks = []
+    for trace, label in zip(trace_list, trace_labels):
+        clock = _clean_value(_read_metric(device_hwc, "dev_hwc_gpc_clock",
+                                          trace))
+        if clock is not None:
+            clocks.append("{}: <strong>{:,.0f}\u00a0MHz</strong>".format(
+                html.escape(label), clock))
     if clocks:
         context += ("<p class='trace-header-note'>GPC Clock, for context (a "
                     "lower clock makes the same work slower): "
@@ -4681,17 +4757,24 @@ def _build_counters_plot_html(kernel_pct, device_hwc, trace_list,
     if missing:
         context += ("<p class='trace-header-note'>Without counter values: "
                     + ", ".join(missing) + ".</p>")
-    return ("<p class='trace-header-note'>GPU counters relative to the "
-            "kernel time. Compare each counter across the executions. High "
-            "device memory activity with low computation points to kernels "
-            "limited by the memory; low values of both, to kernels that do "
-            "not use the GPU fully. SM Issue and Tensor Core are in % of the "
-            "cycles, and DRAM in % of its peak sustained rate, so 50% of one "
-            "is not comparable with 50% of the other.</p>"
-            "<div class='cm-host-bar' role='img' aria-label='GPU counters of "
-            "computation and device memory relative to the kernel time "
-            "(values in the tables below)'>"
-            + _io_plot_html(fig) + "</div>" + context)
+    return ("<p class='trace-header-note'>The use of the computational "
+            "resources and of the device memory (GPU counters, whole GPU: "
+            "the communication kernels and the copies included), relative "
+            "to three bases, one tab each. <strong>Elapsed time</strong>: "
+            "the average over the whole execution. <strong>Kernel "
+            "time</strong>: during the compute kernels; compare it across "
+            "the executions. <strong>GPU Active</strong>: while the compute "
+            "engines of the GPU are active (for SM Issue, the SM "
+            "Utilization); clearly lower than relative to "
+            "the kernel time means that the GPU is also active without "
+            "compute kernels. High device memory activity with low "
+            "computation points to kernels limited by the memory; low "
+            "values of both, to kernels that do not use the GPU fully. SM "
+            "Issue and Tensor Core are in % of the cycles, and DRAM in % of "
+            "its peak sustained rate, so 50% of one is not comparable with "
+            "50% of the other. The tooltip gives the time at full use in "
+            "seconds (the table below).</p>"
+            + _cm_tabs_html(tabs, "Bases of the GPU counters") + context)
 
 
 # Section 6 when the traces have kernels but no GPU counters.
@@ -6368,20 +6451,11 @@ def _is_extrae_complementary(metrics_result):
 
 
 HWC_WORK_NOTE = (
-    "<p class='trace-header-note'>The work of each resource, as the seconds "
-    "it would take at 100% of its capacity, added over all the GPUs. Compare "
-    "its growth with the kernel time: similar growth points to more work; "
-    "when the kernel time grows more than all of them, the kernels use the "
-    "GPU less. The counters include the communication kernels and the "
-    "copies.</p>")
-
-
-HWC_ACTIVE_NOTE = (
-    "<p class='trace-header-note'>The average of each counter while the "
-    "compute engines of the GPU are active (GPU Active), the communication "
-    "kernels included. The block relative to the kernel time divides the same counters by the time "
-    "of the computation kernels. SM Utilization, also relative to GPU "
-    "Active, is in the next block.</p>")
+    "<p class='trace-header-note'><strong>Time at full use</strong>: the "
+    "work of each resource, as the seconds it would take at 100% of its "
+    "capacity, added over all the GPUs. Compare its growth with the kernel "
+    "time: similar growth points to more work; when the kernel time grows "
+    "more than all of them, the kernels use the GPU less.</p>")
 
 
 def _slide_figure(section, body):
@@ -6580,23 +6654,17 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     cards["streams"] = card(
         "streams", spec["groups"], spec["table_label"]) if profile else ""
 
-    # Computation: the work of the kernels, in seconds (GPU counters).
+    # Computation: the work of the kernels, in seconds (GPU counters), the
+    # table under the tabs of Microarchitectural Resource Utilization.
     spec = COMPLEMENTARY_CARDS["hwc_work"]
     work = metrics_result.get("device_work_factors") or {}
-    cards["hwc_work"] = card(
+    hwc_work = card(
         "hwc-work", spec["groups"], spec["table_label"]) if any(
             _clean_value(_read_metric(work, key, trace)) is not None
             for key in gpuassessment.DEVICE_WORK_SECONDS
             for trace in trace_list) else ""
-    if cards["hwc_work"]:
-        cards["hwc_work"] = HWC_WORK_NOTE + cards["hwc_work"]
-
-    # Computation: use of the GPU units (GPU counters).
-    spec = COMPLEMENTARY_CARDS["hwc_active"]
-    cards["hwc_active"] = "" if extrae else card(
-        "hwc-active", spec["groups"], spec["table_label"])
-    if cards["hwc_active"]:
-        cards["hwc_active"] = HWC_ACTIVE_NOTE + cards["hwc_active"]
+    if hwc_work:
+        hwc_work = HWC_WORK_NOTE + hwc_work
 
     # What the colours of the SM table do not cover: the communication
     # kernels and the whole GPU.
@@ -6613,11 +6681,18 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     cards["sm_context"] = "" if extrae else card(
         "sm-context", groups, "Context, not efficiencies")
 
-    cards["counters"] = "" if extrae else _slide_figure(
-        "computation", _build_counters_plot_html(
-            metrics_result.get("kernel_pct_factors") or {},
-            metrics_result.get("device_hwc_factors") or {},
-            trace_list, trace_labels))
+    # Microarchitectural Resource Utilization: the counters relative to the
+    # elapsed time, the kernel time and GPU Active (tabs), and the time at
+    # full use below.
+    spec = COMPLEMENTARY_CARDS["hwc_active"]
+    hwc_active = "" if extrae else card(
+        "hwc-active", spec["groups"], spec["table_label"])
+    cards["counters"] = "" if extrae else _build_counters_plot_html(
+        metrics_result.get("kernel_pct_factors") or {},
+        metrics_result.get("device_hwc_factors") or {},
+        trace_list, trace_labels, work, {"active": hwc_active})
+    if hwc_work:
+        cards["counters"] = (cards["counters"] or "") + hwc_work
     if cards["kernel_added"] and profile and not cards["counters"]:
         cards["counters_missing"] = COUNTERS_MISSING_NOTE
 

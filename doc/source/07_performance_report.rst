@@ -793,27 +793,35 @@ from the kernel events of the GPU streams. Their records are not always in
 time order and the kernels of a stream can overlap, so each start is paired
 with the next end of its stream.
 
-With GPU hardware counters (*nsys2prv* traces with GPU metrics), four blocks
-show how the kernels use the GPU. Each one has a different base (see
-:ref:`gpu-assessment-indicators`):
+With GPU hardware counters (*nsys2prv* traces with GPU metrics), two blocks
+show how the kernels use the GPU (see :ref:`gpu-assessment-indicators`):
 
-* **Work of the kernels (GPU counters, in seconds)**: the work of the SM
-  Issue, Tensor Core, DRAM Read and DRAM Write counters, as the **seconds at
-  full use**: the time that the same work would take with the resource at
-  100%. Compare its growth with the growth of the kernel time, in the first
-  row. Similar growth points to more work; when the kernel time grows more
-  than all of them, the kernels use the GPU less.
-* **Computational resources and device memory (relative to the kernel time)**:
-  the same counters in % of the kernel time. High memory activity with low
-  computation points to kernels limited by the device memory; low values of
-  both, to kernels that do not use the GPU fully. The GPC Clock is below the
-  plot, as context.
-* **Computational resources and device memory (relative to GPU Active)**:
-  Tensor Core Activity, Achieved Occupancy and DRAM bandwidth relative to GPU
-  Active. GPU Active includes the communication kernels, and the kernel time
-  of the plot does not, so the two bases give different values when the
-  application uses NCCL. In the ring with 16 GPUs, Tensor Core Activity is
-  59.4% of the kernel time, but 7.97% while the GPU is active.
+* **Microarchitectural Resource Utilization**: the SM Issue, Tensor Core,
+  DRAM Read and DRAM Write counters relative to three bases, one tab each,
+  one bar per execution. All come from the same integrals of the counters,
+  added over the GPUs:
+
+  - **Elapsed time**: the average over the whole execution, with GPU Active
+    in the first row; each value is the one relative to GPU Active × GPU
+    Active. In vLLM with batch size 1, DRAM Read is 70.0% while the GPU is
+    active and 42.1% of the elapsed time (GPU Active 60.1%).
+  - **Kernel time**: during the compute kernels. High memory activity with
+    low computation points to kernels limited by the device memory; low
+    values of both, to kernels that do not use the GPU fully.
+  - **GPU Active**: while the compute engines are active (for SM Issue, the
+    SM Utilization), with the table of Tensor Core Activity, Achieved
+    Occupancy and DRAM bandwidth and their Metric Details. GPU Active
+    includes the communication kernels, and the kernel time does not, so the
+    two bases give different values when the application uses NCCL. In the
+    ring with 16 GPUs, Tensor Core Activity is 59.4% of the kernel time, but
+    7.97% while the GPU is active.
+
+  The GPC Clock is below the tabs, as context. The table **Time at full use**
+  gives the work of the same counters as the **seconds at full use**: the
+  time that the same work would take with the resource at 100% (also in the
+  tooltip of the bars). Compare its growth with the growth of the kernel
+  time, in the first row. Similar growth points to more work; when the
+  kernel time grows more than all of them, the kernels use the GPU less.
 * **SM utilization**: SM Utilization and its factors, SM Coverage (are the
   available SMs given work?) and SM Issue Efficiency (do the active SMs issue
   instructions, or do their warps wait?). It is the only table of the section

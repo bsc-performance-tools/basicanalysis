@@ -350,12 +350,14 @@ class HwcOutputTests(unittest.TestCase):
         # the blocks after it.
         body = html[html.index('</details>'):]
         # The GPU counters are evidence of the Device Computation
-        # Scalability, the last section: plot, values relative to GPU
-        # Active, SM utilization.
+        # Scalability, the last section: the counters relative to three
+        # bases in tabs (the GPU Active table in its tab), SM utilization.
         headings = ["<h3 class='gpu-assessment-heading'>Offloading Efficiency<",
                     "<h3 class='gpu-assessment-heading'>Device Computation Scalability<",
-                    "<summary>Computational resources and device memory (relative to the kernel time)<",
-                    "<summary>Computational resources and device memory (relative to GPU Active)<",
+                    "<summary>Microarchitectural Resource Utilization<",
+                    ">Kernel time</button>",
+                    ">GPU Active</button>",
+                    "Relative to GPU Active",
                     "<summary>SM utilization<"]
         positions = [body.index(text) for text in headings]
         self.assertEqual(positions, sorted(positions))
@@ -375,7 +377,7 @@ class HwcOutputTests(unittest.TestCase):
 
         # One table, relative to GPU Active: the values relative to the
         # kernel time are only in the plot.
-        use = body[body.index(headings[3]):body.index(headings[4])]
+        use = body[body.index(headings[4]):body.index(headings[6])]
         rows = [use.index(key) for key in (
             "'dev_hwc_tensor_activity'", "'dev_hwc_dram_read'")]
         self.assertEqual(rows, sorted(rows))
@@ -442,8 +444,12 @@ class HwcOutputTests(unittest.TestCase):
         }
         html = _build_printable_device_hwc_section(
             metrics_result, ['b1', 'b2'], ['T1', 'T2'], '', 5)
-        self.assertLess(html.index("(relative to GPU Active)<"),
+        self.assertLess(html.index("Relative to GPU Active"),
                         html.index("<summary>SM utilization<"))
+        # All the tabs open, without their buttons.
+        self.assertNotIn(" hidden>", html[html.index(
+            "Microarchitectural Resource Utilization<"):html.index(
+            "<summary>SM utilization<")])
         self.assertNotIn('cm-switch', html)
         self.assertNotIn("'dev_dram_read_kernel_pct'", html)
         self.assertIn("'dev_hwc_dram_read'", html)

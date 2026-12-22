@@ -2974,8 +2974,8 @@ metrics and with knowledge of the application.
 Graphics/Compute Engines are active, considering only the devices with sampled
 hardware counters. The activity of the copy engines is not included. It is an
 activity indicator rather than an efficiency metric. Unlike the values
-relative to GPU Active (the block *Computational resources and device memory
-(relative to GPU Active)* of the report), it is averaged over the execution
+relative to GPU Active (the tab *GPU Active* of *Microarchitectural Resource
+Utilization* in the report), it is averaged over the execution
 time.
 
 It can be compared with the fraction of the execution covered by GPU kernels
@@ -3337,12 +3337,13 @@ three different bases, each answering a different question:
 In the report (see :ref:`complementary-metrics-view`), they are in the section
 **Device Computation Scalability**, by base:
 
-* **Work of the kernels (GPU counters, in seconds)**: the integrals, as the
-  seconds at full use, next to the kernel time.
-* **Computational resources and device memory (relative to the kernel time)**:
-  the percentages over kernel time.
-* **Computational resources and device memory (relative to GPU Active)** and
-  **SM utilization**: the values relative to GPU Active.
+* **Microarchitectural Resource Utilization**: the counters relative to the
+  elapsed time (the values relative to GPU Active × GPU Active), to the
+  kernel time and to GPU Active, one tab each, and the table **Time at full
+  use** with the integrals as the seconds at full use, next to the kernel
+  time.
+* **SM utilization**: SM Utilization and its factors, relative to GPU
+  Active.
 
 The scalabilities of the counters and the estimates during compute kernels
 only are in the CSV files and in the standard output, not in the report. The

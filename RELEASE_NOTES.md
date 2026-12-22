@@ -628,6 +628,16 @@
   It replaces the plot of *Time of the GPUs and Host activity* (mean bars of
   the Device and the Host); its table stays, as *Idle time of the GPUs*, with
   all its rows.
+- Complementary Metrics, Device Computation Scalability: new block
+  *Microarchitectural Resource Utilization* (meeting with the POP team,
+  2026-12-21), in place of *Work of the kernels (GPU counters, in seconds)*
+  and the two blocks *Computational resources and device memory*: SM Issue,
+  Tensor Core, DRAM Read and DRAM Write relative to the elapsed time (new:
+  the value relative to GPU Active x GPU Active, with GPU Active in the
+  first row), to the kernel time and to GPU Active (SM Utilization for SM
+  Issue), one tab each. The GPU Active tab keeps its table with the Metric
+  Details; the table *Time at full use* (seconds) is under the tabs, and
+  the seconds are also in the tooltip.
 - Complementary Metrics, Device Computation Scalability: the kernel profile
   (kernel time, instances and duration) is split into three tabs, one per
   view, each with the full width (meeting with the POP team, 2026-12-21);

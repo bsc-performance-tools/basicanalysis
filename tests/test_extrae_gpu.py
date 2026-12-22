@@ -549,6 +549,17 @@ class ExtraeGpuTest(unittest.TestCase):
             self.assertEqual('(NCCL)</strong>: A.' in note, noted)
         self.assertEqual(interactiveplots._build_counters_plot_html(
             {}, {}, ['a'], ['A']), '')
+        # Elapsed time = relative to GPU Active x GPU Active; three tabs.
+        hwc = {'dev_hwc_dram_read': {'a': 80.0}, 'dev_hwc_gpu_active':
+               {'a': 50.0}}
+        plot = interactiveplots._build_counters_plot_html(
+            pct, hwc, ['a'], ['A'], {}, {'active': '<p>TABLE</p>'})
+        self.assertIn('40.0%', plot)
+        self.assertIn('80.0%', plot)
+        for tab in ('Elapsed time', 'Kernel time', 'GPU Active'):
+            self.assertIn('>{}</button>'.format(tab), plot)
+        self.assertLess(plot.index('>GPU Active</button>'),
+                        plot.index('<p>TABLE</p>'))
 
     def test_kernels_that_add_time(self):
         def entry(time, launches):
