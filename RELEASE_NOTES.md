@@ -629,8 +629,9 @@
   the Device and the Host); its table stays, as *Idle time of the GPUs*, with
   all its rows.
 - Complementary Metrics, Offloading Efficiency: the GPU call profile is in
-  three tabs (accumulated time per Host process in seconds, with the share
-  in the tooltip; calls; duration of one call), as the kernel profile,
+  three tabs (accumulated time in % of the Host time outside MPI, with the
+  seconds per process in the tooltip; calls; duration of one call), as the
+  kernel profile,
   and goes in the block of the whole Host time, under its table (*Whole Host
   time (MPI included) and GPU call profile*; meeting with the POP team,
   2026-12-21).

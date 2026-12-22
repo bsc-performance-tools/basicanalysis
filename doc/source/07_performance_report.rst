@@ -735,10 +735,10 @@ are not shown in the report; they are listed in the standard output.
 
 The **GPU call profile** shows the GPU calls with the most Host time in three
 tabs with the same calls in the same order, as the kernel profile: the
-**accumulated time** per Host process (all the calls added up, in seconds;
-its share of the Host time outside MPI is in the tooltip), the number of
-**calls** per Host process and the mean **duration of one call** (log
-scale): accumulated time = calls × duration of one call. Without the number
+**accumulated time** (all the calls added up, in % of the Host time outside
+MPI; the tooltip gives it in seconds per Host process, which is calls ×
+duration of one call), the number of **calls** per Host process and the mean
+**duration of one call** (log scale). Without the number
 of calls, only the accumulated time is shown. A call takes a large share because it is
 made many times, as the launches of short kernels, or because each one is
 long, as waiting for the Device. It is Host time, not the duration of the

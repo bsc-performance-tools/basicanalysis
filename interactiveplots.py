@@ -4194,8 +4194,8 @@ HOST_CALLS_PLOT_MIN = 0.1
 # Views of the GPU call profile (Offloading Efficiency), one tab each, with
 # the same calls in the same order: (view, tab label, axis title).
 HOST_CALL_PROFILE_VIEWS = [
-    ("time", "Accumulated time", "Accumulated time of the call per Host "
-     "process (s): all its calls added up"),
+    ("time", "Accumulated time", "Accumulated time of the call: all its "
+     "calls added up, % of the Host time outside MPI"),
     ("calls", "Calls", "Calls per Host process"),
     ("duration", "Duration of one call", "Mean duration of one call (µs, "
      "log scale)"),
@@ -4204,8 +4204,8 @@ HOST_CALL_PROFILE_VIEWS = [
 
 def _build_host_calls_plot_html(breakdown, trace_list, trace_labels):
     """GPU calls with the most Host time, in three tabs with the same calls
-    (HOST_CALL_PROFILE_VIEWS), as the kernel profile: accumulated time per
-    Host process (s; the % of the Host time outside MPI in the tooltip),
+    (HOST_CALL_PROFILE_VIEWS), as the kernel profile: accumulated time in
+    % of the Host time outside MPI (the seconds per process in the tooltip),
     calls per process and mean duration (log axis), one mark per
     execution. Without the number of calls, only the accumulated time. The MPI
     calls are not part of Offloading Efficiency and are left out. Returns
@@ -4248,8 +4248,8 @@ def _build_host_calls_plot_html(breakdown, trace_list, trace_labels):
                       for name, row, entry in zip(names, shown, entries)]
             hover = ("<b>%{customdata[0]}</b> (%{customdata[1]})<br>"
                      + html.escape(label)
-                     + "<br>%{customdata[5]:,.4g} s per process, "
-                     "%{customdata[2]:.2f}% of the Host time outside MPI"
+                     + "<br>%{customdata[2]:.2f}% of the Host time outside "
+                     "MPI (%{customdata[5]:,.4g} s per process)"
                      "<br>%{customdata[3]} calls per process, mean "
                      "%{customdata[4]} \u00b5s<extra></extra>")
             if view == "duration":
@@ -4262,7 +4262,7 @@ def _build_host_calls_plot_html(breakdown, trace_list, trace_labels):
                                 line=dict(color="#ffffff", width=1)),
                     customdata=custom, hovertemplate=hover))
                 continue
-            xs = ([entry.get("time_per_host_s") for entry in entries]
+            xs = ([entry.get("outside_mpi_pct") for entry in entries]
                   if view == "time" else
                   [entry.get("count_per_host") or None for entry in entries])
             fig.add_trace(go.Bar(
@@ -4285,7 +4285,7 @@ def _build_host_calls_plot_html(breakdown, trace_list, trace_labels):
             fig.update_xaxes(type="log", dtick=1)
         else:
             fig.update_xaxes(rangemode="tozero",
-                             ticksuffix=" s" if view == "time" else "")
+                             ticksuffix="%" if view == "time" else "")
         for row in range(1, len(names)):
             fig.add_hline(y=row - 0.5, layer="below",
                           line=dict(color="#d6dde6", width=1))
@@ -4299,11 +4299,12 @@ def _build_host_calls_plot_html(breakdown, trace_list, trace_labels):
     return (
         "<p class='trace-header-note'><strong>GPU call profile</strong>: the "
         "GPU calls with the most Host time. The accumulated time of a call is "
-        "its calls added up: calls \u00d7 duration of one call. A call can "
+        "all its calls added up, in % of the Host time outside MPI (the "
+        "seconds per Host process, calls \u00d7 duration of one call, are in "
+        "the tooltip). A call can "
         "take much time because the Host makes it many times (Calls), as "
         "the launches of short kernels, or because each call is long "
-        "(Duration of one call), as waiting for the Device. Its share of the "
-        "Host time outside MPI is in the tooltip. It is Host time, not the duration of the "
+        "(Duration of one call), as waiting for the Device. It is Host time, not the duration of the "
         "Device operation." + (" The tabs show the same calls in the same "
                                "order." if len(tabs) > 1 else "") + "</p>"
         + _cm_tabs_html(tabs, "Views of the GPU call profile"))

@@ -484,6 +484,7 @@ class HostCallsTest(unittest.TestCase):
         self.assertIn('cudaLaunch', plot)
         self.assertIn('>Accumulated time</button>', plot)
         self.assertNotIn('>Share</button>', plot)
+        self.assertIn('% of the Host time outside MPI', plot)
         self.assertNotIn('MPI_Waitall', plot)
         self.assertEqual(ip._build_host_calls_plot_html([], ['t'], ['T']), '')
         html = ip._build_device_hwc_section({
