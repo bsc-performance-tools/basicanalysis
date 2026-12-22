@@ -635,6 +635,8 @@
   unit drives one GPU), and MPI and the other Host time in light red. Up to 16
   units; with more, the lowest, median and highest U / (U + W) and the one
   with most other time. Extrae: W and MPI of the main thread of each process.
+  It replaces the bar of the mean (*Host time: useful computation and GPU
+  calls*); its table stays, as *Parts of U + W*.
 - Complementary Metrics reorganised (meeting with the POP team, 2026-12-21):
   *Efficiency Metrics* keep the direct evidence of each factor, and the
   details go to the new *Other Views*: Kernel profile (total time), Kernel

@@ -1363,7 +1363,8 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "question": "Which GPU calls take the time of the Host?",
         "blocks": [
             ("host_model", "Host time model: Offloading"),
-            ("host_offload", "Host time: useful computation and GPU calls"),
+            ("host_offload", "Parts of U + W (useful computation and GPU "
+                             "calls)"),
             ("host_calls", "Whole Host time (MPI included)"),
             ("host_calls_plot",
              "GPU call profile (share, calls and duration)"),
@@ -1372,7 +1373,7 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("host_model", "How large is the GPU-call part?",
              "the green parts: the time of each Host unit in GPU calls W. "
              "Offloading Efficiency is U / (U + W); MPI and the other Host "
-             "time (faded red) are not part of it."),
+             "time (light red) are not part of it."),
             ("host_model", "Is it the same in every process?",
              "a process with more green than the others drives its GPU "
              "differently: more launches, copies or waits."),
@@ -3864,23 +3865,6 @@ HOST_CALLS_BAR = OrderedDict([
 HOST_CALLS_BAR_LABEL_MIN = 8.0
 
 
-# Offloading bar: the factor and the causes of the loss, with the colours
-# of the Host bar of Device Orchestration Efficiency (the synchronization
-# while the Device works, light). (key, legend name, colour, text colour).
-HOST_OFFLOAD_BAR = [
-    ("offload_useful", "Useful computation = factor", "#257de0", "#ffffff"),
-    ("offload_sync_busy", "Synchronization, Device working", "#a6e7da",
-     "#1a1a1a"),
-    ("offload_sync_idle", "Synchronization, Device idle", "#00b894",
-     "#1a1a1a"),
-    ("offload_sync", "Synchronization", "#00b894", "#1a1a1a"),
-    ("offload_launch", "Launch", "#f47230", "#1a1a1a"),
-    ("offload_memory", "Memory", "#f2a600", "#1a1a1a"),
-    ("offload_graph", "Graph", "#ee7fac", "#1a1a1a"),
-    ("offload_other", "Other GPU calls", "#008a17", "#ffffff"),
-]
-
-
 # Host time model (POP Tools Metrics, Figures 3 and 14): the first figure of
 # Offloading Efficiency. One bar per Host unit over the execution time E:
 # useful U (blue), the GPU calls W (green, one texture per type of call),
@@ -4075,64 +4059,6 @@ def _build_host_time_model_html(models, trace_list, trace_labels):
             "model: the time of each Host unit split into useful "
             "computation, GPU calls, MPI and other time'>"
             + _io_plot_html(fig) + "</div>")
-
-
-def _build_host_offload_bar_html(factors, trace_list, trace_labels):
-    """Stacked horizontal bar of U + W (useful computation and GPU calls),
-    one per execution (100%): the useful computation, which is Offloading
-    Efficiency, and the causes of the loss. Returns "" without the split."""
-
-    rows = []
-    for trace, label in zip(trace_list, trace_labels):
-        values = {key: _clean_value(_read_metric(factors, key, trace))
-                  for key, _name, _colour, _text in HOST_OFFLOAD_BAR}
-        if values["offload_useful"] is not None:
-            rows.append((label, values))
-    if not rows:
-        return ""
-    labels = [label for label, _values in rows]
-    positions = list(range(len(rows)))
-    fig = go.Figure()
-    for key, name, colour, text_colour in HOST_OFFLOAD_BAR:
-        shares = [values[key] or 0.0 for _label, values in rows]
-        if not any(share >= 0.005 for share in shares):
-            continue
-        fig.add_trace(go.Bar(
-            y=positions, x=shares, orientation="h", name=name,
-            marker=dict(color=colour, line=dict(color="#ffffff", width=2)),
-            text=["{0:.1f}%".format(share)
-                  if share >= HOST_CALLS_BAR_LABEL_MIN else ""
-                  for share in shares],
-            textposition="inside", insidetextanchor="middle", textangle=0,
-            textfont=dict(color=text_colour, size=13),
-            customdata=[html.escape(label) for label in labels],
-            hovertemplate=("<b>" + html.escape(name) + "</b><br>"
-                           "%{customdata}<br>%{x:.2f}% of the Host time in "
-                           "useful computation or GPU calls (U + W)"
-                           "<extra></extra>")))
-    height = 150 + 44 * len(labels)
-    fig.update_layout(
-        height=height, autosize=True, barmode="stack", bargap=0.35,
-        margin=dict(l=20, r=20, t=85, b=35),
-        legend=dict(orientation="h", yanchor="bottom",
-                    y=1.0 + 8.0 / (height - 120), xanchor="left", x=0.0,
-                    traceorder="normal"),
-        paper_bgcolor="white", plot_bgcolor="white")
-    fig.update_xaxes(range=[0, 100], ticksuffix="%", showgrid=True,
-                     gridcolor="#e3e8ee", zeroline=False)
-    fig.update_yaxes(autorange="reversed", automargin=True, zeroline=False,
-                     tickmode="array", tickvals=positions,
-                     ticktext=[html.escape(label) for label in labels])
-    return (            "<p class='trace-header-note'><strong>Blue</strong>: useful Host "
-            "computation; it is Offloading Efficiency. The other parts "
-            "are its loss. <strong>Light green</strong>: the Host waits while "
-            "the Device works, as expected when it has nothing else to do. "
-            "<strong>Dark green</strong>: the Host is in a synchronization "
-            "call while the Device is idle. Without MPI calls, this is the "
-            "whole Host time.</p>"
-            "<div class='cm-host-bar' role='img' aria-label='Host time "
-            "outside MPI: useful computation and causes of the loss (values "
-            "in the table below)'>" + _io_plot_html(fig) + "</div>")
 
 
 # GPU calls plot: at most these calls, each with at least this share of the
@@ -6523,9 +6449,6 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         nonzero_rows(offload, spec["groups"], keep=("offload_useful",)),
         spec["table_label"])
     if cards["host_offload"]:
-        cards["host_offload"] = (
-            _build_host_offload_bar_html(offload, trace_list, trace_labels)
-            + cards["host_offload"])
         cards["host_calls_plot"] = _build_host_calls_plot_html(
             metrics_result.get("host_call_breakdown") or [], trace_list,
             trace_labels)

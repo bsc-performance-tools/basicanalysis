@@ -704,9 +704,9 @@ is in memory calls, and Offloading Efficiency is 25.4%; in SIESTA (Extrae, 4
 GPUs) the Host computes most of the time and the GPU calls are mostly kernel
 launches and synchronization while the Device is idle (72.4%).
 
-**Host time: useful computation and GPU calls**
+The table **Parts of U + W (useful computation and GPU calls)**
 (:numref:`fig-report-complementary-sm-host`) splits U + W, the base of the
-factor, into parts that add up to 100%. The useful Host computation is the
+factor, into parts that add up to 100%, for each execution. The useful Host computation is the
 Offloading Efficiency, and the other parts are its loss:
 
 * **Synchronization while the Device works**: the Host waits for the kernels.
