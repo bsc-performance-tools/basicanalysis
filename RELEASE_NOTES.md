@@ -719,6 +719,18 @@
 
 ### Fixes
 
+- Extrae GPU traces: the Host threads of the `.row` file that are "Not
+  created" during the whole trace were counted as Host units. In SIESTA
+  (Extrae, 4 processes with 1 GPU each, a cut of one step), the `.row` file
+  has 72 Host threads and only 4 exist in the trace: the Application Parallel
+  Efficiency was 3.8% instead of 35.7%, and the CUDA Parallel Efficiency and
+  Load Balance were also too low. The count is also used by Offloading
+  Efficiency without MPI, the Host and Application Computation Scalability
+  with weak scaling or `--workload`, the I/O metrics and the Scaling view.
+  The Host units are now the threads that exist in the trace; the standard
+  output prints how many are left out. The useful time, the metrics with MPI
+  (Host Parallel Efficiency, Offloading Efficiency) and the Device metrics do
+  not change, nor do *nsys2prv* traces.
 - Extrae GPU traces: Device communication operations named "Memory transfer"
   although the trace has the name of the call (for example
   `cudaMemcpyAsync`). The records of the event with the name are not always

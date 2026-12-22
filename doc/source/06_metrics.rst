@@ -1281,6 +1281,15 @@ Communication Efficiency, Parallel Efficiency, and Computation Scalability
 are *Non-Avail*: BasicAnalysis does not fall back to counting each stream
 as a unit.
 
+In Extrae traces, the Host units are the Host threads of the ``.row`` file
+that exist in the trace. A thread that is *Not created* during the whole
+trace (for example, a thread that starts after the end of a cut trace) is not
+a Host unit, and the standard output prints how many are left out. In SIESTA
+with 4 MPI processes and 1 GPU each (Extrae, a cut of one step), the ``.row``
+file has 72 Host threads, but only 4 exist in the trace: with 72 units, the
+Application Parallel Efficiency was 3.8 % instead of 35.7 %. A thread that
+exists but does not compute is still a unit: its idle time is a loss.
+
 When no kernel time is recorded on any device of a trace (device useful
 time 0, for example OpenACC traced with an Extrae without the offload
 support, which writes the GPU stream rows but no kernels), the device

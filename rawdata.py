@@ -204,6 +204,43 @@ def count_host_threads_from_row(row_path):
         if str(label).strip().startswith("THREAD ")
     )
 
+def count_created_host_threads(timings_path, has_pcf=False):
+    """Host threads that exist in the trace, from timings.stats.csv (time
+    of each thread in each state): the THREAD rows with time in some state
+    other than "Not created". A thread of the .row that is "Not created"
+    during the whole trace (for example, threads started after the cut of
+    the trace) is not a Host unit. Returns (created, not created), or None
+    when the statistics have no "Not created" column or no THREAD row."""
+    label = 'Not created' if has_pcf else 'Unknown state 2'
+    created = not_created = 0
+    column = None
+    with open(timings_path) as stats:
+        for line_num, raw_line in enumerate(stats):
+            fields = raw_line.rstrip('\n').split('\t')
+            if line_num == 0:
+                if label not in fields:
+                    return None
+                column = fields.index(label)
+                continue
+            if not fields[0].strip().startswith('THREAD '):
+                continue
+            values = []
+            for index, value in enumerate(fields[1:], start=1):
+                if index == column or not value.strip():
+                    continue
+                try:
+                    values.append(float(value))
+                except ValueError:
+                    continue
+            if any(value > 0.0 for value in values):
+                created += 1
+            else:
+                not_created += 1
+    if created + not_created == 0:
+        return None
+    return created, not_created
+
+
 # ----------------------------------------------------------------------
 # Helper functions to parser data from paramedir outputs.
 # ----------------------------------------------------------------------
@@ -3835,6 +3872,22 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
         trace_raw_data['io_state_max'] = timings_data['io_state_max']
         trace_raw_data['useful_plus_io_avg'] = timings_data['useful_plus_io_avg']
         trace_raw_data['useful_plus_io_max'] = timings_data['useful_plus_io_max']
+
+        # Host units: only the Host threads of the .row that exist in the
+        # trace (the others are "Not created" during the whole trace).
+        threads = count_created_host_threads(
+            trace_name + '.timings.stats.csv',
+            has_pcf=os.path.exists(trace_name_control + '.pcf'))
+        # Without a .row file the labels do not tell the Host threads from
+        # the GPU streams: the count of the .row is kept (0).
+        if (threads is not None and threads[0] > 0
+                and trace_raw_data.get('count_host_threads', 0) > 0):
+            created, not_created = threads
+            if not_created:
+                print('==> Host threads: {} ({} more in the .row are "Not '
+                      'created" during the whole trace and are not '
+                      'counted)'.format(created, not_created))
+            trace_raw_data['count_host_threads'] = created
     else:
         trace_raw_data['useful_tot'] = 'NaN'
         trace_raw_data['useful_avg'] = 'NaN'
