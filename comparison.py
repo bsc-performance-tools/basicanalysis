@@ -656,6 +656,10 @@ def build_comparison_cells(trace_list, trace_mode, mod_factors,
             rows.append((label.format(runtime), cells))
 
     if has_gpu:
+        rows.append(row('-- Host Other Time efficiency', {
+            'gpu': (host_factors, 'host_other_eff'),
+            'host_gpu': (host_factors, 'host_other_eff'),
+        }))
         rows.append(row('-- Offloading efficiency', {
             'gpu': (host_factors, 'dev_offload_eff'),
             'host_gpu': (host_factors, 'dev_offload_eff'),

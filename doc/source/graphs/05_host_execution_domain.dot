@@ -48,6 +48,12 @@ digraph HostExecutionDomain {
         color="#2E7D32"
     ];
 
+    host_other [
+        label="Host Other Time\nEfficiency",
+        fillcolor="#E8F5E9",
+        color="#EF6C00"
+    ];
+
     offload [
         label="Offloading\nEfficiency",
         fillcolor="#E8F5E9",
@@ -94,6 +100,7 @@ digraph HostExecutionDomain {
      */
 
     host_pe -> mpi_pe;
+    host_pe -> host_other;
     host_pe -> offload;
 
     /*

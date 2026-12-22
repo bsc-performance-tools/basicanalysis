@@ -255,6 +255,8 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
                     raw_data, trace_list, host_factors),
             "host_call_breakdown": gpuassessment.create_host_call_breakdown(
                 raw_data, trace_list),
+            "host_time_model": gpuassessment.create_host_time_model(
+                raw_data, trace_list),
             "device_comm_breakdown":
                 gpuassessment.create_device_comm_breakdown(
                     raw_data, trace_list, list(groups.values())),

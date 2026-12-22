@@ -895,8 +895,8 @@ metrics:
       losses associated with MPI execution and with offloading, managing, and
       waiting for accelerator activity.
     formula:
-      text: HostPE = MPI_PE × DeviceOffloadE
-      latex: HostPE = MPI\_PE \times DeviceOffloadE
+      text: HostPE = MPI_PE × HostOtherE × DeviceOffloadE
+      latex: HostPE = MPI\_PE \times HostOtherE \times DeviceOffloadE
     interpretation:
       low: >
         Low values indicate significant Host-side efficiency loss associated with
@@ -913,10 +913,52 @@ metrics:
     - Host-device data movement
     - Waiting for accelerator execution
     next_steps:
-      - Compare MPI Parallel Efficiency and Device Offload Efficiency.
+      - Compare MPI Parallel Efficiency, Host Other Time Efficiency and Device Offload Efficiency.
     children:
     - mpi_parallel_eff
+    - host_other_eff
     - dev_offload_eff
+    sources:
+    - basicanalysis_host_device
+  host_other_eff:
+    name: Host Other Time Efficiency
+    short_name: Host Other
+    family: host
+    analysis_level: execution_domain
+    metric_type: efficiency
+    definition: >
+      Share of the Host time outside MPI that is useful computation or in GPU
+      calls. Its loss is the Host time that is neither: I/O, or time without a
+      Running state in the trace. MPI Parallel Efficiency counts all the time
+      outside MPI as useful, and Device Offload Efficiency only useful
+      computation and GPU calls; this factor keeps the product of Host
+      Parallel Efficiency. Without MPI, the Host time outside MPI is the whole
+      Host time.
+    formula:
+      text: HostOtherE = sum(C_i + W_i) / sum O_i
+      latex: HostOtherE = \frac{\sum_{i=1}^{P} (C_i + W_i)}{\sum_{i=1}^{P} O_i}
+      variables:
+        C_i: Useful CPU time of host process i
+        W_i: CPU time in GPU calls for process i
+        O_i: Time of host process i outside MPI (the whole elapsed time without MPI)
+        P: Number of host processes
+      status: model_specific
+    interpretation:
+      low: >
+        Low values indicate that the Host loses time outside MPI and the GPU
+        calls: I/O, or time without a Running state (a process not created
+        yet, or not traced).
+      high: >
+        High values indicate that almost all the Host time outside MPI is
+        useful computation or GPU calls.
+      above_100: Values above 100% are not expected and should be checked.
+    typical_causes:
+    - File I/O on the Host
+    - Host threads not created during part of the execution
+    - Time without a Running state in the trace
+    next_steps:
+    - Look at the I/O of the Host and at the states of the Host threads in the trace.
+    children: []
     sources:
     - basicanalysis_host_device
   dev_offload_eff:
@@ -927,15 +969,17 @@ metrics:
     metric_type: efficiency
     definition: >
       Measures the efficiency of the Host execution domain with respect to
-      accelerator offload activity, accounting for Host time spent managing or
-      waiting for accelerator activity rather than performing useful Host
-      computation.
+      accelerator offload activity: the share of useful Host computation in
+      the Host time that is useful computation or in GPU calls (launching
+      kernels, copying data, managing the devices or waiting for them). The
+      Host time that is neither (I/O, time without a Running state) is not
+      part of it: it is the loss of Host Other Time Efficiency.
     formula:
       text: DeviceOffloadE = sum C_i / sum(C_i + W_i)
       latex: DeviceOffloadE = \frac{\sum_{i=1}^{P} C_i}{\sum_{i=1}^{P} C_i + \sum_{i=1}^{P} W_i}
       variables:
         C_i: Useful CPU time of host process i
-        W_i: CPU time waiting for or managing accelerator activity for process i
+        W_i: CPU time in GPU calls (waiting for or managing accelerator activity) for process i
         P: Number of host processes
       status: model_specific
     interpretation:
@@ -5059,26 +5103,22 @@ metrics:
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >-
-      Share of the Host time outside MPI spent in useful computation. It is Device Offload Efficiency, without the colours of the model.
+      Share of U + W, the Host time in useful computation or in GPU calls, spent in useful computation. It is Device Offload Efficiency, without the colours of the model.
     formula:
-      text: "Useful Host time / (H x T - T_MPI)"
-      latex: '\frac{T_{useful}}{H \cdot T - T_{MPI}}'
+      text: "U / (U + W)"
+      latex: '\frac{U}{U + W}'
       variables:
-        T_{useful}: >-
-          Useful computation time of the Host.
-        H: >-
-          Number of Host processes.
-        T: >-
-          Duration of the analyzed execution interval.
-        T_MPI: >-
-          Time in MPI calls, added over the Hosts.
+        U: >-
+          Useful computation time of the Host, added over the Hosts.
+        W: >-
+          Time of the Host in GPU calls, added over the Hosts.
     interpretation:
       reading: >-
         The other parts of the split are the loss of the factor.
       low: >-
         The Host spends most of its time in GPU calls. This is expected when it only feeds the Device and waits for it.
       high: >-
-        The Host computes during most of its time outside MPI.
+        The Host computes during most of the time it is not in MPI or other non-GPU activity.
     next_steps:
       - Look at which of the other parts takes the most time.
     children: []
@@ -5092,19 +5132,17 @@ metrics:
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >-
-      Share of the Host time outside MPI spent in synchronization calls while the Device of the process runs kernels or communicates.
+      Share of U + W, the Host time in useful computation or in GPU calls, spent in synchronization calls while the Device of the process runs kernels or communicates.
     formula:
-      text: "Synchronization time with the Device working / (H x T - T_MPI)"
-      latex: '\frac{T_{sync}^{busy}}{H \cdot T - T_{MPI}}'
+      text: "Synchronization time with the Device working / (U + W)"
+      latex: '\frac{T_{sync}^{busy}}{U + W}'
       variables:
         T_{sync}^{busy}: >-
           Time in synchronization calls while the Device works, added over the Hosts.
-        H: >-
-          Number of Host processes.
-        T: >-
-          Duration of the analyzed execution interval.
-        T_MPI: >-
-          Time in MPI calls, added over the Hosts.
+        U: >-
+          Useful computation time of the Host, added over the Hosts.
+        W: >-
+          Time of the Host in GPU calls, added over the Hosts.
     interpretation:
       reading: >-
         The Host waits for work that is in progress. It lowers the factor but it does not leave the Device idle.
@@ -5125,19 +5163,17 @@ metrics:
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >-
-      Share of the Host time outside MPI spent in synchronization calls while the Device of the process is idle.
+      Share of U + W, the Host time in useful computation or in GPU calls, spent in synchronization calls while the Device of the process is idle.
     formula:
-      text: "Synchronization time with the Device idle / (H x T - T_MPI)"
-      latex: '\frac{T_{sync}^{idle}}{H \cdot T - T_{MPI}}'
+      text: "Synchronization time with the Device idle / (U + W)"
+      latex: '\frac{T_{sync}^{idle}}{U + W}'
       variables:
         T_{sync}^{idle}: >-
           Time in synchronization calls while the Device is idle, added over the Hosts.
-        H: >-
-          Number of Host processes.
-        T: >-
-          Duration of the analyzed execution interval.
-        T_MPI: >-
-          Time in MPI calls, added over the Hosts.
+        U: >-
+          Useful computation time of the Host, added over the Hosts.
+        W: >-
+          Time of the Host in GPU calls, added over the Hosts.
     interpretation:
       reading: >-
         Time at the start and at the end of the synchronization calls, when no work runs on the Device. It also lowers Device Orchestration Efficiency.
@@ -5152,25 +5188,23 @@ metrics:
       - basicanalysis_gpu_assessment
 
   offload_sync:
-    name: "Synchronization Calls (Outside MPI)"
+    name: "Synchronization Calls"
     short_name: "Sync"
     family: host
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >-
-      Share of the Host time outside MPI spent in synchronization and completion query calls, when the state of the Device during them is not known.
+      Share of U + W, the Host time in useful computation or in GPU calls, spent in synchronization and completion query calls, when the state of the Device during them is not known.
     formula:
-      text: "Synchronization time / (H x T - T_MPI)"
-      latex: '\frac{T_{sync}}{H \cdot T - T_{MPI}}'
+      text: "Synchronization time / (U + W)"
+      latex: '\frac{T_{sync}}{U + W}'
       variables:
         T_{sync}: >-
           Time in synchronization calls, added over the Hosts.
-        H: >-
-          Number of Host processes.
-        T: >-
-          Duration of the analyzed execution interval.
-        T_MPI: >-
-          Time in MPI calls, added over the Hosts.
+        U: >-
+          Useful computation time of the Host, added over the Hosts.
+        W: >-
+          Time of the Host in GPU calls, added over the Hosts.
     interpretation:
       reading: >-
         It includes waiting for the kernels and the cost of the calls.
@@ -5185,25 +5219,23 @@ metrics:
       - basicanalysis_gpu_assessment
 
   offload_launch:
-    name: "Kernel Launch Calls (Outside MPI)"
+    name: "Kernel Launch Calls"
     short_name: "Launch"
     family: host
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >-
-      Share of the Host time outside MPI spent in kernel launch calls.
+      Share of U + W, the Host time in useful computation or in GPU calls, spent in kernel launch calls.
     formula:
-      text: "Launch time / (H x T - T_MPI)"
-      latex: '\frac{T_{launch}}{H \cdot T - T_{MPI}}'
+      text: "Launch time / (U + W)"
+      latex: '\frac{T_{launch}}{U + W}'
       variables:
         T_{launch}: >-
           Time in kernel launch calls, added over the Hosts.
-        H: >-
-          Number of Host processes.
-        T: >-
-          Duration of the analyzed execution interval.
-        T_MPI: >-
-          Time in MPI calls, added over the Hosts.
+        U: >-
+          Useful computation time of the Host, added over the Hosts.
+        W: >-
+          Time of the Host in GPU calls, added over the Hosts.
     interpretation:
       reading: >-
         The cost of the launches depends on their number, not on the duration of the kernels. With short kernels it can be as long as the computation.
@@ -5218,25 +5250,23 @@ metrics:
       - basicanalysis_gpu_assessment
 
   offload_memory:
-    name: "Memory Calls (Outside MPI)"
+    name: "Memory Calls"
     short_name: "Memory"
     family: host
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >-
-      Share of the Host time outside MPI spent in memory calls (copies, allocation, initialization).
+      Share of U + W, the Host time in useful computation or in GPU calls, spent in memory calls (copies, allocation, initialization).
     formula:
-      text: "Memory call time / (H x T - T_MPI)"
-      latex: '\frac{T_{memory}}{H \cdot T - T_{MPI}}'
+      text: "Memory call time / (U + W)"
+      latex: '\frac{T_{memory}}{U + W}'
       variables:
         T_{memory}: >-
           Time in memory calls, added over the Hosts.
-        H: >-
-          Number of Host processes.
-        T: >-
-          Duration of the analyzed execution interval.
-        T_MPI: >-
-          Time in MPI calls, added over the Hosts.
+        U: >-
+          Useful computation time of the Host, added over the Hosts.
+        W: >-
+          Time of the Host in GPU calls, added over the Hosts.
     interpretation:
       reading: >-
         A synchronous copy keeps the Host in the call until the copy ends. Allocations also take Host time.
@@ -5251,25 +5281,23 @@ metrics:
       - basicanalysis_gpu_assessment
 
   offload_graph:
-    name: "Graph Management Calls (Outside MPI)"
+    name: "Graph Management Calls"
     short_name: "Graph"
     family: host
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >-
-      Share of the Host time outside MPI spent in CUDA graph management calls.
+      Share of U + W, the Host time in useful computation or in GPU calls, spent in CUDA graph management calls.
     formula:
-      text: "Graph call time / (H x T - T_MPI)"
-      latex: '\frac{T_{graph}}{H \cdot T - T_{MPI}}'
+      text: "Graph call time / (U + W)"
+      latex: '\frac{T_{graph}}{U + W}'
       variables:
         T_{graph}: >-
           Time in graph management calls, added over the Hosts.
-        H: >-
-          Number of Host processes.
-        T: >-
-          Duration of the analyzed execution interval.
-        T_MPI: >-
-          Time in MPI calls, added over the Hosts.
+        U: >-
+          Useful computation time of the Host, added over the Hosts.
+        W: >-
+          Time of the Host in GPU calls, added over the Hosts.
     interpretation:
       reading: >-
         Creating and updating graphs takes Host time; launching them counts as launch.
@@ -5284,25 +5312,23 @@ metrics:
       - basicanalysis_gpu_assessment
 
   offload_other:
-    name: "Other GPU Calls (Outside MPI)"
+    name: "Other GPU Calls"
     short_name: "Other calls"
     family: host
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >-
-      Share of the Host time outside MPI spent in other GPU library calls (events, streams, attributes).
+      Share of U + W, the Host time in useful computation or in GPU calls, spent in other GPU library calls (events, streams, attributes).
     formula:
-      text: "Other call time / (H x T - T_MPI)"
-      latex: '\frac{T_{other}}{H \cdot T - T_{MPI}}'
+      text: "Other call time / (U + W)"
+      latex: '\frac{T_{other}}{U + W}'
       variables:
         T_{other}: >-
           Time in the other GPU calls, added over the Hosts.
-        H: >-
-          Number of Host processes.
-        T: >-
-          Duration of the analyzed execution interval.
-        T_MPI: >-
-          Time in MPI calls, added over the Hosts.
+        U: >-
+          Useful computation time of the Host, added over the Hosts.
+        W: >-
+          Time of the Host in GPU calls, added over the Hosts.
     interpretation:
       reading: >-
         Usually many very short calls.
@@ -5317,13 +5343,13 @@ metrics:
       - basicanalysis_gpu_assessment
 
   offload_not_useful:
-    name: "Outside All Calls, Not Useful Computation"
+    name: "Other Host Time, Neither Useful nor GPU Calls"
     short_name: "Not useful, outside calls"
     family: host
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >-
-      Share of the Host time outside MPI that is outside all the MPI and GPU calls and is not useful computation in the trace.
+      Share of the Host time outside MPI that is neither useful computation nor in GPU calls. It is 100% minus Host Other Time Efficiency.
     formula:
       text: "Time outside all the calls without useful computation / (H x T - T_MPI)"
       latex: '\frac{T_{rest}}{H \cdot T - T_{MPI}}'
@@ -5338,11 +5364,11 @@ metrics:
           Time in MPI calls, added over the Hosts.
     interpretation:
       reading: >-
-        Time in I/O, before a process is created or without a Running state in the trace. The factor counts it as loss, but it is not caused by the GPU calls.
+        Time in I/O, before a process is created or without a Running state in the trace. It is not caused by the GPU calls, so it is not a loss of Offloading Efficiency but of Host Other Time Efficiency.
       low: >-
-        The loss of the factor comes from the GPU calls.
+        Almost all the Host time outside MPI is useful computation or GPU calls.
       high: >-
-        A part of the loss of the factor does not come from the GPU calls.
+        The Host loses time outside MPI and the GPU calls: I/O or time without a Running state.
     next_steps:
       - Look at the states of the Host threads in the trace.
     children: []

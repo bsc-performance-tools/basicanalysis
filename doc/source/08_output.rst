@@ -162,9 +162,10 @@ Utilization of the counter samples with computation kernels, with
 communication kernels and with both. GPU traces also give
 ``device_work_metrics.csv`` (Scaling Work: kernel time and the work of the
 counters in seconds, and the work scalabilities in %),
-``device_offload_breakdown.csv`` (the Host time outside MPI, the base of the
-Offloading Efficiency, in %: the useful computation and each cause of the
-loss), ``host_cuda_calls.csv`` (Host time split in %), with the
+``device_offload_breakdown.csv`` (U + W, the Host time in useful computation
+or in GPU calls, the base of the Offloading Efficiency, in %: the useful
+computation and each cause of the loss; and the other Host time, in % of the
+Host time outside MPI), ``host_cuda_calls.csv`` (Host time split in %), with the
 time of each group of CUDA calls in ``rawdata.csv``, and
 ``host_cuda_call_breakdown.csv`` (CUDA call breakdown: per call and trace,
 the % of the Host time, the number of calls and the mean duration in µs),

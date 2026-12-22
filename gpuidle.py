@@ -252,5 +252,6 @@ def gpu_time_split(busy_by_device, thread_devices, host_calls, host_threads,
             'idle': host_split(hosts, gaps) if known else None,
             'busy': host_split(hosts, busy) if known else None,
             'hosts': len(hosts),
+            'host_threads': list(hosts),
         })
     return result

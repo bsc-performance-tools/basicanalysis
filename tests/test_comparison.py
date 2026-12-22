@@ -157,7 +157,8 @@ class _ComparisonFixture(unittest.TestCase):
         self.host_factors = _factors(
             ("host_parallel_eff", "mpi_parallel_eff", "mpi_load_balance",
              "mpi_comm_eff", "serial_eff", "transfer_eff",
-             "dev_offload_eff", "host_global_eff", "host_comp_scale",
+             "host_other_eff", "dev_offload_eff", "host_global_eff",
+             "host_comp_scale",
              "host_ipc_scale", "host_inst_scale", "host_freq_scale"),
             {CUDA: 100.0, MPI: 'Non-Avail', OMP: 'Non-Avail'},
         )
@@ -237,6 +238,7 @@ class Nsys2prvRowsTests(_ComparisonFixture):
         self.trace_mode[NSYS] = "nsys2prv+CUDA"
         self.host_factors['host_parallel_eff'][NSYS] = 70.0
         self.host_factors['dev_offload_eff'][NSYS] = 70.0
+        self.host_factors['host_other_eff'][NSYS] = 100.0
         for key in ('host_global_eff', 'host_comp_scale', 'host_ipc_scale',
                     'host_inst_scale', 'host_freq_scale'):
             self.host_factors[key][NSYS] = 70.0
@@ -261,7 +263,8 @@ class Nsys2prvRowsTests(_ComparisonFixture):
             self.hybrid_factors, self.host_factors)]
         self.assertEqual(labels, [
             'Host Global efficiency', 'Host Parallel efficiency',
-            '-- Offloading efficiency', 'Host Computation scalability',
+            '-- Host Other Time efficiency', '-- Offloading efficiency',
+            'Host Computation scalability',
             '-- IPC scalability', '-- Instruction scalability',
             '-- Frequency scalability'])
 

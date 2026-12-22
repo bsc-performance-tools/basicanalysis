@@ -638,6 +638,7 @@ Device metrics:
 
 * **Host_PE**: Host Parallel Efficiency
 * **MPI_PE**: MPI Parallel Efficiency
+* **Host_OtherE**: Host Other Time Efficiency
 * **Device_Offload**: Offloading Efficiency
 * **Host_GE**: Host Global Efficiency
 * **Host_CompScale**: Host Computation Scalability
@@ -676,22 +677,30 @@ with the accelerator can introduce offload overhead associated with launching
 work, transferring data, or waiting for the device.
 
 In the current MPI+GPU implementation, the Host-side parallel runtime is MPI.
-Therefore, Host Parallel Efficiency is decomposed into an MPI contribution
-and an accelerator-offload contribution:
+Therefore, Host Parallel Efficiency is decomposed into an MPI contribution,
+the Host time that is neither useful nor in GPU calls, and an
+accelerator-offload contribution:
 
 .. math::
 
-   Host\_PE = MPI\_PE \times Device\_Offload
+   Host\_PE = MPI\_PE \times Host\_OtherE \times Device\_Offload
 
 **MPI Parallel Efficiency** characterizes the contribution associated with the
 MPI parallelization. When evaluating this contribution, time spent outside MPI,
 including Host activity associated with managing the accelerator, is considered
 computation from the MPI perspective.
 
-**Offloading Efficiency** characterizes the remaining Host-side loss
-associated with using the accelerator. This includes activity such as
-launching accelerator work, transferring data, and waiting for accelerator
-operations to complete.
+**Host Other Time Efficiency** characterizes the Host time outside MPI that is
+neither useful computation nor in GPU calls: I/O, or time without a Running
+state in the trace. It is not part of the POP model: POP counts this time in
+the Parallel Efficiency branch, while BasicAnalysis keeps all the time outside
+MPI as computation for MPI Parallel Efficiency (see :ref:`cha:metrics` for
+the details).
+
+**Offloading Efficiency** characterizes the Host-side loss associated with
+using the accelerator, as in POP: the share of useful computation in the Host
+time that is useful computation or in GPU calls (launching accelerator work,
+transferring data, and waiting for accelerator operations to complete).
 
 Host Computation Scalability
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1084,10 +1093,10 @@ defined for every MPI-based programming model:
      - —
      - OpenMP contribution
      - —
-   * - Offloading Efficiency
+   * - Host Other Time Efficiency and Offloading Efficiency
      - —
      - —
-     - Host metric
+     - Host metrics
    * - Device Parallel Efficiency, Load Balance, Communication, and
        Orchestration Efficiency
      - —
@@ -1100,8 +1109,8 @@ contribution and the contribution of the second level, when present:
 * MPI: Parallel Efficiency equals MPI Parallel Efficiency.
 * MPI+OpenMP: Parallel Efficiency = MPI Parallel Efficiency × OpenMP Parallel
   Efficiency.
-* MPI+GPU: Host Parallel Efficiency = MPI Parallel Efficiency × Offloading
-  Efficiency.
+* MPI+GPU: Host Parallel Efficiency = MPI Parallel Efficiency × Host Other
+  Time Efficiency × Offloading Efficiency.
 
 The top-level metric is therefore comparable across programming models. When
 at least one MPI+GPU execution is compared, it is labeled **Host Parallel
@@ -1151,9 +1160,10 @@ compared:
   the GPU, with a warning.
 * **Host metrics**: the Host useful time of an *nsys2prv* trace with MPI events
   is the elapsed time outside MPI and CUDA calls. There are no state records,
-  so it also includes the time that Extrae does not record as useful. In an
-  *nsys2prv* trace without MPI events, the time in MPI, if any, counts as
-  useful, and Host Parallel Efficiency equals Offloading Efficiency.
+  so it also includes the time that Extrae does not record as useful, and Host
+  Other Time Efficiency is 100%. In an *nsys2prv* trace without MPI events,
+  the time in MPI, if any, counts as useful, and Host Parallel Efficiency
+  equals Offloading Efficiency.
 
 Reference execution and Speedup
 -------------------------------

@@ -1881,6 +1881,11 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
     if minor_count:
         print("==> Not analyzed: " + not_analyzed_minor_text(minor_count, minor_s))
     mpi_proc_count = None
+    # Useful time, MPI time and CUDA calls inside MPI of each Host unit, for
+    # W of Offloading Efficiency and the Host time model.
+    unit_useful = {}
+    unit_mpi = {}
+    unit_overlap = {}
     if host_threads and trace_raw_data['runtime'] != 'NaN' and host_calls:
         runtime = float(trace_raw_data['runtime'])
         useful_host = [
@@ -1919,6 +1924,10 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
                           mpi['overlap_host'][unit] / 1e6, note))
         trace_raw_data['useful_host'] = sum(useful_host)
         trace_raw_data['useful_host_max'] = max(useful_host)
+        unit_useful = dict(zip(host_threads, useful_host))
+        if outside_mpi:
+            unit_mpi = dict(mpi['mpi_host'])
+            unit_overlap = dict(mpi['overlap_host'])
 
         if cmdl_args.debug:
             for thread_obj in host_threads:
@@ -1932,9 +1941,29 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         if complementary else {})
     if host_threads and calls_by_name:
         trace_raw_data['host_calls_units'] = len(host_threads)
-        for group, time_us in host_call_group_times(
-                calls_by_name, host_threads).items():
+        groups = host_call_group_times(calls_by_name, host_threads)
+        for group, time_us in groups.items():
             trace_raw_data['host_calls_' + group] = time_us
+        # W: the CUDA calls outside MPI (the ones inside MPI calls are MPI
+        # time, counted once).
+        trace_raw_data['host_gpu_calls'] = max(
+            0.0, sum(groups.values()) - sum(unit_overlap.values()))
+        # Host time model: U, W by group (without the part inside MPI) and
+        # MPI of each Host unit.
+        if unit_useful:
+            units = []
+            for unit in host_threads:
+                calls = host_call_group_times(calls_by_name, [unit])
+                total = sum(calls.values())
+                keep = (max(0.0, total - unit_overlap.get(unit, 0.0)) / total
+                        if total else 1.0)
+                units.append({
+                    'unit': str(unit).replace('THREAD ', '', 1),
+                    'useful_us': unit_useful.get(unit, 0.0),
+                    'calls_us': {group: value * keep
+                                 for group, value in calls.items()},
+                    'mpi_us': unit_mpi.get(unit, 0.0)})
+            trace_raw_data['host_units'] = units
         # CUDA call breakdown: time and number of calls of each call name,
         # added over the Host units (the counts come from the second cfg).
         call_counts = parse_cuda_calls_by_name(

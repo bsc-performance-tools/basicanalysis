@@ -1058,6 +1058,10 @@ def _build_talp_metric_info():
             "label": "          -- MPI Transfer efficiency",
             "short_label": "   -- MPI Trans",
         },
+        "host_other_eff": {
+            "label": "   == Host Other Time efficiency",
+            "short_label": "   == Host Other",
+        },
         "dev_offload_eff": {
             "label": "   == Offloading efficiency",
             "short_label": "   == Offload",
@@ -1358,12 +1362,20 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "factor": "dev_offload_eff",
         "question": "Which GPU calls take the time of the Host?",
         "blocks": [
+            ("host_model", "Host time model: Offloading"),
             ("host_offload", "Host time: useful computation and GPU calls"),
             ("host_calls", "Whole Host time (MPI included)"),
             ("host_calls_plot",
              "GPU call profile (share, calls and duration)"),
         ],
         "reading": [
+            ("host_model", "How large is the GPU-call part?",
+             "the green parts: the time of each Host unit in GPU calls W. "
+             "Offloading Efficiency is U / (U + W); MPI and the other Host "
+             "time (faded red) are not part of it."),
+            ("host_model", "Is it the same in every process?",
+             "a process with more green than the others drives its GPU "
+             "differently: more launches, copies or waits."),
             ("host_offload", "Does the Host wait for the Device?",
              "synchronization while the Device works is expected when the "
              "Host has nothing else to do; while the Device is idle, it is "
@@ -1593,7 +1605,7 @@ COMPLEMENTARY_CARDS = OrderedDict([
         ])],
     }),
     ("host_offload", {
-        "table_label": "Host time outside MPI (%)",
+        "table_label": "Useful computation + GPU calls, U + W (%)",
         "groups": [(None, [
             ("offload_useful",
              "Useful Host computation = Offloading Efficiency"),
@@ -1605,9 +1617,10 @@ COMPLEMENTARY_CARDS = OrderedDict([
             ("offload_memory", "Memory"),
             ("offload_graph", "Graph management"),
             ("offload_other", "Other GPU calls"),
-        ]), ("Outside all the calls", [
-            ("offload_not_useful", "Not useful computation (I/O, time "
-                                   "without Running state)"),
+        ]), ("Not in the factor: Host Other Time Efficiency", [
+            ("offload_not_useful", "Other Host time, neither useful nor GPU "
+                                   "calls (I/O, time without Running state; "
+                                   "% of the Host time outside MPI)"),
         ])],
     }),
     ("host_calls", {
@@ -1856,6 +1869,7 @@ TALP_TREE = [
                     _tree_node("transfer_eff"),
                 ]),
             ]),
+            _tree_node("host_other_eff"),
             _tree_node("dev_offload_eff"),
         ]),
         _tree_node("host_comp_scale", [
@@ -1884,6 +1898,7 @@ HOST_TREE = [
                     _tree_node("transfer_eff"),
                 ]),
             ]),
+            _tree_node("host_other_eff"),
             _tree_node("dev_offload_eff"),
         ]),
         _tree_node("host_comp_scale", [
@@ -3863,13 +3878,208 @@ HOST_OFFLOAD_BAR = [
     ("offload_memory", "Memory", "#f2a600", "#1a1a1a"),
     ("offload_graph", "Graph", "#ee7fac", "#1a1a1a"),
     ("offload_other", "Other GPU calls", "#008a17", "#ffffff"),
-    ("offload_not_useful", "Outside calls, not useful", "#6b7785", "#ffffff"),
 ]
 
 
+# Host time model (POP Tools Metrics, Figures 3 and 14): the first figure of
+# Offloading Efficiency. One bar per Host unit over the execution time E:
+# useful U (blue), the GPU calls W (green, one texture per type of call),
+# MPI and the other Host time (red, Not useful in POP). Offloading
+# Efficiency = U / (U + W) in full colour; MPI (MPI Parallel Efficiency)
+# and the other time (Host Other Time Efficiency) faded.
+HOST_MODEL_PARTS = [
+    # (key, name, colour, texture, part of Offloading Efficiency)
+    ("useful", "Useful (U)", "#5b9bd5", "", True),
+    ("launch", "GPU calls: launching", "#4caf50", "\\", True),
+    ("sync_busy", "GPU calls: sync., Device working", "#4caf50", "x", True),
+    ("sync_idle", "GPU calls: sync., Device idle", "#4caf50", "+", True),
+    ("sync", "GPU calls: synchronization", "#4caf50", "/", True),
+    ("memory", "GPU calls: memory", "#4caf50", "-", True),
+    ("graph", "GPU calls: graph", "#4caf50", "|", True),
+    ("other", "GPU calls: other", "#4caf50", ".", True),
+    ("mpi", "MPI", "#e8505b", "", False),
+    ("rest", "Other Host time (I/O, no Running state)", "#e8505b", ".",
+     False),
+]
+HOST_MODEL_MAX_UNITS = 16
+
+
+def _host_unit_label(unit):
+    """Label of a Host unit: T<task> for the main thread of a process
+    (1.3.1 -> T3), T<task>.<thread> for the others."""
+    parts = str(unit).split(".")
+    if len(parts) == 3 and all(part.isdigit() for part in parts):
+        return "T" + parts[1] + ("" if parts[2] == "1" else "." + parts[2])
+    return str(unit)
+
+
+def _host_model_part(unit, key):
+    """Seconds of a part of the Host time model in a unit."""
+    if key == "useful":
+        return unit["useful_s"]
+    if key == "mpi":
+        return unit["mpi_s"]
+    if key == "rest":
+        return unit["other_s"]
+    return (unit.get("calls_s") or {}).get(key, 0.0)
+
+
+def _host_model_offload(unit):
+    """U / (U + W) of a unit in %, None without its GPU calls."""
+    if unit.get("calls_s") is None:
+        return None
+    busy = unit["useful_s"] + sum(unit["calls_s"].values())
+    return 100.0 * unit["useful_s"] / busy if busy else None
+
+
+def _host_model_shown_units(units):
+    """Positions of the units drawn, top to bottom, and their labels."""
+    names = [_host_unit_label(unit["unit"]) for unit in units]
+    if len(units) <= HOST_MODEL_MAX_UNITS:
+        return list(range(len(units))), names
+    measured = [index for index in range(len(units))
+                if _host_model_offload(units[index]) is not None]
+    order = sorted(measured, key=lambda index: _host_model_offload(
+        units[index])) or list(range(len(units)))
+    picks = [("lowest U / (U + W)", order[0]),
+             ("median", order[(len(order) - 1) // 2]),
+             ("highest U / (U + W)", order[-1]),
+             ("most other time", max(range(len(units)),
+                                     key=lambda index: units[index]
+                                     ["other_s"]))]
+    shown, labels = [], []
+    for title, index in picks:
+        if index in shown:
+            labels[shown.index(index)] += ", " + title
+            continue
+        shown.append(index)
+        labels.append(names[index] + " (" + title)
+    return shown, [label + ")" for label in labels]
+
+
+def _build_host_time_model_html(models, trace_list, trace_labels):
+    """Host time model of each execution (one view per execution, the last
+    one shown): one bar per Host unit with U, the GPU calls W by type, MPI
+    and the other Host time. models: gpuassessment.create_host_time_model.
+    Returns "" without them."""
+
+    shown = [(trace, label) for trace, label in zip(trace_list, trace_labels)
+             if (models.get(trace) or {}).get("units")]
+    if not shown:
+        return ""
+    fig = go.Figure()
+    views = []
+    largest = 1
+    # Parts with time in some unit (more than 0.05% of E: not rounding).
+    used = [key for key, _n, _c, _t, _o in HOST_MODEL_PARTS
+            if any(_host_model_part(unit, key)
+                   > 0.0005 * models[trace]["runtime_s"]
+                   for trace, _label in shown
+                   for unit in models[trace]["units"])]
+    for view, (trace, label) in enumerate(shown):
+        model = models[trace]
+        units = model["units"]
+        runtime = model["runtime_s"]
+        picks, names = _host_model_shown_units(units)
+        largest = max(largest, len(picks))
+        visible = view == len(shown) - 1
+        first = len(fig.data)
+        for key, name, colour, shape, offload in HOST_MODEL_PARTS:
+            if key not in used:
+                continue
+            xs = [_host_model_part(units[index], key) for index in picks]
+            ratios = [_host_model_offload(units[index]) for index in picks]
+            fig.add_trace(go.Bar(
+                y=names, x=xs, orientation="h", name=name,
+                showlegend=visible, visible=visible,
+                marker=dict(color=colour,
+                            opacity=1.0 if offload else DEVICE_MODEL_FADED,
+                            line=dict(color="#ffffff", width=1),
+                            pattern=dict(shape=shape, fgcolor="#ffffff",
+                                         size=8, solidity=0.35)),
+                customdata=[[100.0 * x / runtime,
+                             ratio if ratio is not None else -1.0]
+                            for x, ratio in zip(xs, ratios)],
+                hovertemplate=(
+                    "<b>%{y}</b><br>" + html.escape(name) + ": %{x:.4f} s "
+                    "(%{customdata[0]:.2f}% of E)<br><i>U / (U + W) of this "
+                    "unit: %{customdata[1]:.2f}%</i><extra></extra>")))
+        annotations = [
+            dict(xref="x", axref="x", x=runtime, ax=0, yref="paper",
+                 ayref="pixel", y=-40, ay=0, showarrow=True, arrowhead=2,
+                 arrowside="end+start", arrowwidth=1.5, text="",
+                 arrowcolor="#1a1a1a"),
+            dict(x=runtime / 2, xref="x", y=-40, yref="paper",
+                 yanchor="top", showarrow=False, font=dict(size=12),
+                 text="E = {0:.4g} s".format(runtime)),
+        ]
+        views.append((first, len(fig.data), annotations))
+    legend_lines = (len(used) + 3) // 4
+    top = 40 + 32 * legend_lines + (40 if len(shown) > 1 else 0)
+    bottom = 80
+    height = top + bottom + 60 + 30 * largest
+    plot_height = float(height - top - bottom)
+    for _first, _last, annotations in views:
+        for annotation in annotations:
+            annotation["y"] = annotation["y"] / plot_height
+    buttons = [dict(label=shown[view][1], method="update",
+                    args=[{"visible": [first <= index < last
+                                       for index in range(len(fig.data))],
+                           "showlegend": [first <= index < last
+                                          for index in range(len(fig.data))]},
+                          {"annotations": annotations}])
+               for view, (first, last, annotations) in enumerate(views)]
+    fig.update_layout(
+        height=height, autosize=True, barmode="stack", bargap=0.3,
+        margin=dict(l=20, r=20, t=top, b=bottom),
+        annotations=views[-1][2], paper_bgcolor="white",
+        plot_bgcolor="white",
+        legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0.0,
+                    xanchor="left", traceorder="normal"),
+        updatemenus=[dict(type="buttons", direction="right",
+                          active=len(shown) - 1, buttons=buttons,
+                          x=0.0, xanchor="left",
+                          y=1.0 + (12.0 + 32 * legend_lines) / plot_height,
+                          yanchor="bottom", showactive=True)]
+        if len(shown) > 1 else [],
+    )
+    fig.update_xaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
+                     rangemode="tozero", ticksuffix=" s")
+    fig.update_yaxes(autorange="reversed", automargin=True,
+                     tickfont=dict(family="monospace", size=12))
+    note = (
+        "Each bar is the execution time E of a Host unit (the thread of a "
+        "process that makes its GPU calls): its useful computation U (blue) "
+        "and its time in GPU "
+        "calls W (green, one texture per type of call). "
+        "<strong>Offloading Efficiency</strong> = &Sigma;U / &Sigma;(U + W), "
+        "the parts in full colour. The faded red parts are not part of it: "
+        "MPI is the loss of MPI Parallel Efficiency, and the other Host time "
+        "(I/O, no Running state) the loss of Host Other Time Efficiency. "
+        "Synchronization is split by the state of the Device of the unit "
+        "(working or idle) when the unit drives one GPU. Hover a bar to see "
+        "U / (U + W) of the unit. Each bar adds up the time of each part; it "
+        "is not a timeline.")
+    if any(unit.get("calls_s") is None for trace, _l in shown
+           for unit in models[trace]["units"]):
+        note += (" The GPU calls are measured on the main thread of each "
+                 "process; the other Host threads have only useful time.")
+    if any(len(models[trace]["units"]) > HOST_MODEL_MAX_UNITS
+           for trace, _l in shown):
+        note += (" With more than {} Host units, only the units with the "
+                 "lowest, the median and the highest U / (U + W) and the "
+                 "one with the most other time are drawn.".format(
+                     HOST_MODEL_MAX_UNITS))
+    return ("<p class='trace-header-note'>" + note + "</p>"
+            "<div class='cm-gpu-plot' role='img' aria-label='Host time "
+            "model: the time of each Host unit split into useful "
+            "computation, GPU calls, MPI and other time'>"
+            + _io_plot_html(fig) + "</div>")
+
+
 def _build_host_offload_bar_html(factors, trace_list, trace_labels):
-    """Stacked horizontal bar of the Host time outside MPI, one per
-    execution (100%): the useful computation, which is Offloading
+    """Stacked horizontal bar of U + W (useful computation and GPU calls),
+    one per execution (100%): the useful computation, which is Offloading
     Efficiency, and the causes of the loss. Returns "" without the split."""
 
     rows = []
@@ -3897,8 +4107,9 @@ def _build_host_offload_bar_html(factors, trace_list, trace_labels):
             textfont=dict(color=text_colour, size=13),
             customdata=[html.escape(label) for label in labels],
             hovertemplate=("<b>" + html.escape(name) + "</b><br>"
-                           "%{customdata}<br>%{x:.2f}% of the Host time "
-                           "outside MPI<extra></extra>")))
+                           "%{customdata}<br>%{x:.2f}% of the Host time in "
+                           "useful computation or GPU calls (U + W)"
+                           "<extra></extra>")))
     height = 150 + 44 * len(labels)
     fig.update_layout(
         height=height, autosize=True, barmode="stack", bargap=0.35,
@@ -6289,12 +6500,16 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         spec["table_label"])
     if cards["host_offload"]:
         cards["host_offload"] = (
-            _slide_figure("host_calls", _build_host_offload_bar_html(
-                offload, trace_list, trace_labels))
+            _build_host_offload_bar_html(offload, trace_list, trace_labels)
             + cards["host_offload"])
         cards["host_calls_plot"] = _build_host_calls_plot_html(
             metrics_result.get("host_call_breakdown") or [], trace_list,
             trace_labels)
+    # Host time model: the first figure of Offloading Efficiency.
+    cards["host_model"] = _slide_figure(
+        "host_calls", _build_host_time_model_html(
+            metrics_result.get("host_time_model") or {}, trace_list,
+            trace_labels))
 
     spec = COMPLEMENTARY_CARDS["host_calls"]
     cards["host_calls"] = _build_indicator_card_html(
@@ -10916,6 +11131,7 @@ def _build_printable_scaling_section(
         host_parallel_keys = [
             "host_parallel_eff",
             "mpi_parallel_eff",
+            "host_other_eff",
             "dev_offload_eff",
         ]
 
@@ -17994,6 +18210,7 @@ def build_basicanalysis_interactive_report_html(metrics_result,
             "mpi_comm_eff",
             "serial_eff",
             "transfer_eff",
+            "host_other_eff",
             "dev_offload_eff",
             "host_comp_scale",
             "host_ipc_scale",
@@ -18636,6 +18853,7 @@ def build_basicanalysis_interactive_report_html(metrics_result,
                 host_parallel_keys = [
                     "host_parallel_eff",
                     "mpi_parallel_eff",
+                    "host_other_eff",
                     "dev_offload_eff",
                 ]
 
@@ -19863,6 +20081,7 @@ def _build_basicanalysis_printable_report_html(
             "mpi_comm_eff",
             "serial_eff",
             "transfer_eff",
+            "host_other_eff",
             "dev_offload_eff",
             "host_comp_scale",
             "host_ipc_scale",

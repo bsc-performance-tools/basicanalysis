@@ -137,14 +137,18 @@ def resolve_codes(pcf_path):
     return codes
 
 
-def prepare_cfgs(trace_name, codes, with_mpi):
+def prepare_cfgs(trace_name, codes, with_mpi, names=None):
     """Write the cfgs of the trace (event codes of its .pcf) as
     <trace_name>.extrae_<cfg>.cfg. Returns {cfg name: (cfg path, stats
-    path)} of the cfgs to run."""
+    path)} of the cfgs to run; with names, only those (without the
+    Complementary Metrics, the GPU calls of the Host for Offloading
+    Efficiency)."""
     runs = OrderedDict()
     mapping = {REFERENCE_CODES[name]: code
                for name, code in codes.items() if code is not None}
     for name, needs in CFGS.items():
+        if names is not None and name not in names:
+            continue
         if name in MPI_CFGS and not with_mpi:
             continue
         if any(codes.get(event) is None for event in needs):
@@ -286,8 +290,15 @@ def host_split(stats, with_mpi):
     counts = parse_cuda_calls_by_name(stats.get('gpu_calls_count'), labels,
                                       scale=1.0)
     raw = {'host_calls_units': len(hosts)}
-    for group, time_us in host_call_group_times(calls, hosts).items():
+    groups = host_call_group_times(calls, hosts)
+    for group, time_us in groups.items():
         raw['host_calls_' + group] = time_us
+    # W of Offloading Efficiency: Host time in GPU calls (us), the groups
+    # of the Host time split.
+    raw['host_gpu_calls'] = sum(groups.values())
+    # The same for each Host unit (Host time model of the report).
+    raw['host_units_calls'] = OrderedDict(
+        (host, host_call_group_times(calls, [host])) for host in hosts)
     by_name = host_calls_by_name(calls, counts, hosts)
     if with_mpi:
         mpi_calls = parse_cuda_calls_by_name(stats.get('mpi_calls_time'),
@@ -296,6 +307,8 @@ def host_split(stats, with_mpi):
                                               labels, scale=1.0)
         raw['host_calls_mpi'] = sum(
             sum(mpi_calls.get(host, {}).values()) for host in hosts)
+        raw['host_units_mpi'] = OrderedDict(
+            (host, sum(mpi_calls.get(host, {}).values())) for host in hosts)
         if mpi_counts:
             raw['host_calls_mpi_count'] = sum(
                 sum(mpi_counts.get(host, {}).values()) for host in hosts)

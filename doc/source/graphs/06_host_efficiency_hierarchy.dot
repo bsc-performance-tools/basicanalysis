@@ -37,6 +37,11 @@
            fillcolor="#FFF3E0"
        ];
 
+       host_other [
+           label="Host Other Time Efficiency",
+           fillcolor="#FFF3E0"
+       ];
+
        device_offload [
            label="Offloading Efficiency",
            fillcolor="#FFF3E0"
@@ -51,6 +56,7 @@
        host_global -> host_comp;
 
        host_parallel -> mpi_parallel;
+       host_parallel -> host_other;
        host_parallel -> device_offload;
    }
    

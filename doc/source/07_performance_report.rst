@@ -683,11 +683,31 @@ section is open at the start.
 Offloading Efficiency
 ~~~~~~~~~~~~~~~~~~~~~
 
+**Host time model: Offloading** is the first figure of the section, as the
+Device time model in the Device factors. It follows the CPU execution model of
+the POP document (Figures 3 and 14): one bar per Host unit over the execution
+time E, with its useful computation U (blue) and its time in GPU calls W
+(green, one texture per type of call: launching, synchronization, memory,
+graph and other calls). Offloading Efficiency is :math:`\sum U / \sum (U +
+W)`, the parts in full colour. MPI and the other Host time (I/O, time without a Running state)
+are faded red: they are not part of this factor, but of MPI Parallel
+Efficiency and Host Other Time Efficiency. When a Host unit drives one GPU, its
+synchronization is split into the time while its Device works and while it is
+idle. The tooltip gives U / (U + W) of each unit. With more than 16 Host
+units, only the units with the lowest, the median and the highest
+U / (U + W) and the one with the most other time are drawn. In Extrae traces
+the GPU calls are measured on the main thread of each process; the other Host
+threads have only useful time.
+
+Example: in the Laplace trace (Extrae, one GPU, no MPI) most of the Host time
+is in memory calls, and Offloading Efficiency is 25.4%; in SIESTA (Extrae, 4
+GPUs) the Host computes most of the time and the GPU calls are mostly kernel
+launches and synchronization while the Device is idle (72.4%).
+
 **Host time: useful computation and GPU calls**
-(:numref:`fig-report-complementary-sm-host`) splits the Host time outside MPI,
-the base of the factor, into parts that add up to 100% (when the application
-does not use MPI, it is the whole Host time). The useful Host computation is the Offloading Efficiency, and the other
-parts are its loss:
+(:numref:`fig-report-complementary-sm-host`) splits U + W, the base of the
+factor, into parts that add up to 100%. The useful Host computation is the
+Offloading Efficiency, and the other parts are its loss:
 
 * **Synchronization while the Device works**: the Host waits for the kernels.
   It is expected when the Host has nothing else to do.
@@ -696,7 +716,9 @@ parts are its loss:
 * **Kernel launch**, **memory** and **other GPU calls**: the cost of managing
   the Device. It matters when the kernels are short.
 
-The values are in ``device_offload_breakdown.csv``.
+The table also gives the other Host time, in % of the Host time outside MPI:
+100% minus Host Other Time Efficiency, not part of this factor. The values are
+in ``device_offload_breakdown.csv``.
 
 **Whole Host time (MPI included)** splits the whole Host time, with the MPI
 calls when the trace has them. All the calls, MPI included, with their share

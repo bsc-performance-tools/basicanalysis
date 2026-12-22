@@ -432,6 +432,21 @@
 
 ### Changes
 
+- **Offloading Efficiency follows the POP definition**: ΣU / Σ(U + W), with U
+  the useful Host time and W the Host time in GPU calls (before: U / the Host
+  time outside MPI). New Host factor **Host Other Time Efficiency** =
+  Σ(U + W) / the Host time outside MPI (the whole Host time without MPI): its
+  loss is the Host time that is neither useful nor in GPU calls (I/O, time
+  without a Running state). Host Parallel Efficiency = MPI Parallel
+  Efficiency × Host Other Time Efficiency × Offloading Efficiency, with the
+  same values as before. MPI Parallel Efficiency keeps the time outside MPI as
+  its useful time (POP counts the other Host time in the Parallel Efficiency
+  branch): explained in the User Guide. In *nsys2prv* traces with MPI, the
+  CUDA calls inside MPI calls are MPI time, not W. The new row is in
+  `talp_metrics.csv`, the tables and the comparisons. In
+  `device_offload_breakdown.csv` the parts are % of U + W, and the other Host
+  time (renamed *Other Host Time, Neither Useful nor GPU Calls*) is % of the
+  time outside MPI; the call labels lose "(Outside MPI)".
 - Reviewed definitions of the Complementary Metrics (Metric Details and User
   Guide). SM Coverage and SM Issue Efficiency state that SMs Active is
   averaged over all the SMs and SM Issue over all the SM sub-partitions, in
@@ -612,6 +627,13 @@
   It replaces the plot of *Time of the GPUs and Host activity* (mean bars of
   the Device and the Host); its table stays, as *Idle time of the GPUs*, with
   all its rows.
+- Complementary Metrics, Offloading Efficiency: new first figure *Host time
+  model: Offloading*, as the CPU execution model of the POP document: one bar
+  per Host unit over the execution time, with U (blue), W (green, one texture
+  per type of call; synchronization split by the state of the Device when the
+  unit drives one GPU), and MPI and the other Host time faded red. Up to 16
+  units; with more, the lowest, median and highest U / (U + W) and the one
+  with most other time. Extrae: W and MPI of the main thread of each process.
 - Complementary Metrics reorganised (meeting with the POP team, 2026-12-21):
   *Efficiency Metrics* keep the direct evidence of each factor, and the
   details go to the new *Other Views*: Kernel profile (total time), Kernel

@@ -339,12 +339,19 @@ class HostCallsTest(unittest.TestCase):
         return _raw({'t': values})
 
     def test_offload_split(self):
-        host = {'dev_offload_eff': {'t': 30.0}}
+        # Base 1600 us outside MPI; U 480 us, W 1040 us (launch 160, sync
+        # 800, memory 80): Offloading = 480 / 1520, Host Other Time =
+        # 1520 / 1600; the other Host time 80 us = 5% of the base.
+        host = {'dev_offload_eff': {'t': 100.0 * 480 / 1520},
+                'host_other_eff': {'t': 95.0}}
         create = gpuassessment.create_host_offload_factors
         factors = create(self.offload_raw(), ['t'], host)
-        self.assertAlmostEqual(factors['offload_useful']['t'], 30.0)
-        self.assertAlmostEqual(factors['offload_launch']['t'], 10.0)
-        self.assertAlmostEqual(factors['offload_sync']['t'], 50.0)
+        self.assertAlmostEqual(factors['offload_useful']['t'],
+                               100.0 * 480 / 1520)
+        self.assertAlmostEqual(factors['offload_launch']['t'],
+                               100.0 * 160 / 1520)
+        self.assertAlmostEqual(factors['offload_sync']['t'],
+                               100.0 * 800 / 1520)
         self.assertAlmostEqual(factors['offload_not_useful']['t'], 5.0)
         # Synchronization by the state of the Device, weighted by the Hosts.
         raw = self.offload_raw()
@@ -352,17 +359,76 @@ class HostCallsTest(unittest.TestCase):
             {'busy': {'sync': 300.0}, 'idle': {'sync': 100.0}, 'hosts': 1},
             {'busy': {'sync': 300.0}, 'idle': {'sync': 100.0}, 'hosts': 1}]}
         factors = create(raw, ['t'], host)
-        self.assertAlmostEqual(factors['offload_sync_busy']['t'], 37.5)
-        self.assertAlmostEqual(factors['offload_sync_idle']['t'], 12.5)
+        self.assertAlmostEqual(factors['offload_sync_busy']['t'],
+                               0.75 * 100.0 * 800 / 1520)
         self.assertEqual(factors['offload_sync']['t'], 'Non-Avail')
+        # U + W parts add up to 100%; the other Host time is apart.
         self.assertAlmostEqual(sum(
-            values['t'] for values in factors.values()
-            if values['t'] != 'Non-Avail'), 100.0)
-        # Without the factor, or when the parts do not fit: no split.
-        for host in ({}, {'dev_offload_eff': {'t': 'Non-Avail'}},
-                     {'dev_offload_eff': {'t': 60.0}}):
+            values['t'] for key, values in factors.items()
+            if values['t'] != 'Non-Avail' and key != 'offload_not_useful'),
+            100.0)
+        # Without the factors: no split.
+        for host in ({}, {'dev_offload_eff': {'t': 'Non-Avail'},
+                          'host_other_eff': {'t': 95.0}},
+                     {'dev_offload_eff': {'t': 30.0}}):
             factors = create(self.offload_raw(), ['t'], host)
             self.assertFalse(has_metrics(factors, ['t']))
+
+    def test_offloading_follows_pop(self):
+        # U 480, W 1040, 1600 us outside MPI: Offloading = U / (U + W),
+        # Host Other Time = (U + W) / 1600; the product is U / 1600.
+        from hybridmetrics import offloading_factors
+        offload, other = offloading_factors(480.0, 1040.0, 1600.0)
+        self.assertAlmostEqual(offload, 100.0 * 480 / 1520)
+        self.assertAlmostEqual(other, 95.0)
+        self.assertAlmostEqual(offload * other / 100.0, 30.0)
+
+    def test_host_units_of_the_raw_data(self):
+        from rawdata import host_units_time
+        units = host_units_time(
+            {'THREAD 1.10.1': 5.0, 'THREAD 1.2.1': 7.0, 'THREAD 1.2.2': 0.0,
+             'THREAD 1.2.3': 3.0},
+            {'THREAD 1.2.1': {'launch': 1.0}, 'THREAD 1.10.1': {}},
+            {'THREAD 1.2.1': 2.0}, with_mpi=True)
+        # Natural order; threads without useful time or calls left out.
+        self.assertEqual([unit['unit'] for unit in units],
+                         ['1.2.1', '1.2.3', '1.10.1'])
+        self.assertEqual(units[0]['mpi_us'], 2.0)
+        self.assertIsNone(units[1]['calls_us'])
+        self.assertEqual(units[2]['mpi_us'], 0.0)
+
+    def test_host_time_model(self):
+        import interactiveplots as ip
+        raw = self.offload_raw()
+        raw['host_units'] = {'t': [
+            {'unit': '1.1.1', 'useful_us': 300.0, 'mpi_us': 200.0,
+             'calls_us': {'launch': 80.0, 'sync': 400.0, 'memory': 20.0}},
+            {'unit': '1.2.1', 'useful_us': 180.0, 'mpi_us': 200.0,
+             'calls_us': {'launch': 80.0, 'sync': 400.0, 'memory': 60.0}},
+            {'unit': '1.1.2', 'useful_us': 50.0, 'mpi_us': 0.0,
+             'calls_us': None}]}
+        # Process 1 drives one GPU: its synchronization is split 3:1.
+        raw['gpu_time'] = {'t': [
+            {'host_threads': ['1.1.1'], 'busy': {'sync': 300.0},
+             'idle': {'sync': 100.0}}]}
+        model = gpuassessment.create_host_time_model(raw, ['t'])['t']
+        first, second, third = model['units']
+        self.assertAlmostEqual(first['calls_s']['sync_busy'], 300.0e-6)
+        self.assertAlmostEqual(first['calls_s']['sync_idle'], 100.0e-6)
+        self.assertNotIn('sync', first['calls_s'])
+        self.assertAlmostEqual(second['calls_s']['sync'], 400.0e-6)
+        # E = 1000 us: U + W + MPI + other.
+        self.assertAlmostEqual(first['other_s'], 0.0)
+        self.assertAlmostEqual(second['other_s'], 80.0e-6)
+        self.assertIsNone(third['calls_s'])
+        html = ip._build_host_time_model_html({'t': model}, ['t'], ['T'])
+        for text in ('Useful (U)', 'GPU calls: sync., Device working',
+                     'GPU calls: synchronization', 'MPI', 'T1', 'T2',
+                     'T1.2', 'only useful time'):
+            self.assertIn(text, html)
+        self.assertNotIn('GPU calls: graph', html)
+        self.assertEqual(ip._build_host_time_model_html({}, ['t'], ['T']),
+                         '')
 
     def test_offload_section(self):
         import interactiveplots as ip
@@ -384,7 +450,8 @@ class HostCallsTest(unittest.TestCase):
         html = ip._build_device_hwc_section({
             'host_calls_factors': create_host_calls_factors(raw, ['t']),
             'host_offload_factors': gpuassessment.create_host_offload_factors(
-                raw, ['t'], {'dev_offload_eff': {'t': 30.0}}),
+                raw, ['t'], {'dev_offload_eff': {'t': 30.0},
+                             'host_other_eff': {'t': 95.0}}),
             'host_call_breakdown': rows}, ['t'], ['T'], trace_header_note='')
         self.assertIn('<summary>Host time: useful computation and GPU calls<',
                       html)

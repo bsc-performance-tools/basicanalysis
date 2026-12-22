@@ -70,6 +70,12 @@ _HOST_FACTOR_METRICS = (
         4,
     ),
     (
+        "host_other_eff",
+        "Host Other Time efficiency",
+        "host",
+        2,
+    ),
+    (
         "dev_offload_eff",
         "Offloading efficiency",
         "offload",
@@ -460,6 +466,9 @@ class ResourceAnalysisBuilder:
                                         ),
                                     ),
                                 ),
+                            ),
+                            MetricAnalysisTreeNode(
+                                metric_id="host_other_eff",
                             ),
                             MetricAnalysisTreeNode(
                                 metric_id="dev_offload_eff",

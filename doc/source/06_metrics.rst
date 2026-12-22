@@ -1702,7 +1702,7 @@ The Host Parallel Efficiency hierarchy is:
 .. math::
 
    Host\_Par\_Eff =
-   MPI\_Par\_Eff \cdot DeviceOffload\_Eff
+   MPI\_Par\_Eff \cdot HostOther\_Eff \cdot DeviceOffload\_Eff
 
 with:
 
@@ -1718,37 +1718,68 @@ and, when the required MPI-ideal simulation is available:
    MPI\_Comm\_Eff =
    MPI\_Ser\_Eff \cdot MPI\_Transfer\_Eff
 
+The Host time of each Host unit is split into four parts (POP Tools Metrics,
+Section 3.1.1, extended):
+
+* :math:`U`: useful computation (Running state in Extrae traces, time outside
+  the CUDA and MPI calls in *nsys2prv* traces);
+* :math:`W`: time in GPU calls (launching kernels, copying data, managing the
+  devices or waiting for them). This is the *Waiting* state of the POP model;
+* time in MPI calls;
+* the other Host time: neither useful, nor in GPU calls nor in MPI (I/O, or
+  time without a Running state, for example before a thread is created).
+
+.. note::
+
+   **Difference with the POP definition.** The POP model computes the
+   Parallel Efficiency branch (Load Balance, Communication Efficiency) with
+   :math:`U + W` as the useful time, so the other Host time is part of that
+   branch. BasicAnalysis keeps all the time outside MPI as the useful time of
+   MPI Parallel Efficiency, as for pure MPI and hybrid traces and as Dimemas
+   simulates it (Serialization and Transfer Efficiency). To keep the product,
+   it adds **Host Other Time Efficiency**, whose loss is the other Host time.
+   Offloading Efficiency follows the POP formula.
+
 
 Offloading Efficiency
 ^^^^^^^^^^^^^^^^^^^^^
 
-**Offloading Efficiency** characterizes the fraction of the time outside
-MPI that corresponds to useful Host computation.
-
-Let :math:`UsefulHost` denote the accumulated useful Host-computation time and
-:math:`OutsideMPI` the accumulated OutsideMPI duration across the MPI ranks.
-
-BasicAnalysis computes:
+**Offloading Efficiency** characterizes the Host time lost to driving the
+GPU: the share of useful computation in the Host time that is useful
+computation or in GPU calls.
 
 .. math::
 
    DeviceOffload\_Eff =
-   \frac{
-      UsefulHost
-   }{
-      OutsideMPI
-   }
+   \frac{\sum_h U_h}{\sum_h (U_h + W_h)}
 
-A low Offloading Efficiency indicates that a significant fraction of the
-Host execution outside MPI does not correspond to useful Host computation.
+A low Offloading Efficiency indicates that the Host spends much of its time
+launching kernels, copying data, managing memory or waiting for the Device.
+Waiting while the Device works is expected when the Host has nothing else to
+do; waiting while the Device is idle is lost time for both (see Device
+Orchestration Efficiency).
 
-This time can include accelerator-runtime activity such as kernel launches,
-synchronization, memory-management operations, or other Host-side activity
-associated with supplying and coordinating work on the accelerator.
+Offloading Efficiency does not include MPI or the other Host time, and it does
+not measure the efficiency of GPU kernel execution itself. Device-side
+behavior is characterized separately by the Device metrics of the
+Heterogeneous Model.
 
-Offloading Efficiency does not measure the efficiency of GPU kernel
-execution itself. Device-side behavior is characterized separately by the
-Device metrics of the Heterogeneous Model.
+
+Host Other Time Efficiency
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+**Host Other Time Efficiency** is the share of the Host time outside MPI that
+is useful computation or in GPU calls:
+
+.. math::
+
+   HostOther\_Eff =
+   \frac{\sum_h (U_h + W_h)}{OutsideMPI}
+
+Its loss is the other Host time: I/O, or time without a Running state in the
+trace. Without MPI, :math:`OutsideMPI` is the whole Host time :math:`HT`. In
+*nsys2prv* traces the useful time is the time outside the calls, so this
+factor is 100%.
 
 
 Host Parallel Efficiency
@@ -1762,30 +1793,26 @@ BasicAnalysis decomposes it as:
 .. math::
 
    Host\_Par\_Eff =
-   MPI\_Par\_Eff \cdot DeviceOffload\_Eff
+   MPI\_Par\_Eff \cdot HostOther\_Eff \cdot DeviceOffload\_Eff
 
-For a homogeneous Host configuration, this relationship can be expressed as:
-
-.. math::
-
-   MPI\_Par\_Eff =
-   \frac{OutsideMPI}{HT}
-
-and:
+For a homogeneous Host configuration:
 
 .. math::
 
-   DeviceOffload\_Eff =
-   \frac{UsefulHost}{OutsideMPI}
+   MPI\_Par\_Eff = \frac{OutsideMPI}{HT}, \qquad
+   HostOther\_Eff = \frac{\sum_h (U_h + W_h)}{OutsideMPI}, \qquad
+   DeviceOffload\_Eff = \frac{\sum_h U_h}{\sum_h (U_h + W_h)}
 
 therefore:
 
 .. math::
 
    Host\_Par\_Eff =
-   \frac{UsefulHost}{HT}
+   \frac{\sum_h U_h}{HT}
 
-where :math:`H` is the number of Host execution units.
+where :math:`H` is the number of Host execution units and :math:`T` the
+elapsed time. Without MPI, :math:`Host\_Par\_Eff = HostOther\_Eff \cdot
+DeviceOffload\_Eff`.
 
 
 Host Computation Scalability
@@ -1989,6 +2016,7 @@ Therefore:
 
    Host\_Global\_Eff =
    MPI\_Par\_Eff
+   \cdot HostOther\_Eff
    \cdot DeviceOffload\_Eff
    \cdot Host\_CompScale
 
@@ -2520,7 +2548,7 @@ where :math:`T` is the elapsed time and :math:`W_h` the time of thread
 :math:`h` inside CUDA calls, including the time waiting for the accelerator
 in synchronization calls.
 
-With :math:`H` Host units, BasicAnalysis computes:
+With :math:`H` Host units, BasicAnalysis computes, as for Extrae traces:
 
 .. math::
 
@@ -2528,13 +2556,15 @@ With :math:`H` Host units, BasicAnalysis computes:
    \frac{
       \sum_h UsefulHost_h
    }{
-      H \cdot T
+      \sum_h (UsefulHost_h + W_h)
    }
 
-Without MPI events there is no MPI level, so Host Parallel Efficiency equals
-Offloading Efficiency. For traces with MPI events, :math:`W_h` also
-includes the time in MPI calls, and the MPI level is computed (see `nsys2prv
-traces with MPI events`_). Host Computation Scalability and Host Global Efficiency are
+Without MPI events, :math:`UsefulHost_h + W_h = T`: Host Other Time Efficiency
+is 100% and Host Parallel Efficiency equals Offloading Efficiency. For traces
+with MPI events, the time in MPI calls is also taken out of the useful time,
+the CUDA calls inside MPI calls are MPI time (they are not part of
+:math:`W_h`), and the MPI level is computed (see `nsys2prv traces with MPI
+events`_). Host Computation Scalability and Host Global Efficiency are
 computed from :math:`UsefulHost` as for Extrae traces. IPC, Instruction, and
 Frequency Scalability are not available, because *nsys2prv* traces contain no
 Host hardware counters.
@@ -3458,14 +3488,15 @@ kernels (for example, 87.5% outside CUDA calls and 11.3% in launch calls for a
 vLLM inference with batch size 1), whereas a large synchronization share means
 that the host waits for the devices.
 
-**Parts of the Host time outside MPI.** Offloading Efficiency has the Host
-time outside MPI as its base, so the report splits that time, not the whole
-Host time: the useful computation (the factor), the synchronization calls
-while the Device works, the synchronization calls while the Device is idle,
-the kernel launches, the memory calls, the graph management and the other GPU
-calls. In Extrae traces, there can also be time outside all the calls that is
-not useful computation (I/O, or time without *Running* state). The parts add
-up to 100% and are written to ``device_offload_breakdown.csv``.
+**Parts of U + W.** Offloading Efficiency has :math:`U + W`, the Host time in
+useful computation or in GPU calls, as its base, so the report splits that
+time: the useful computation (the factor), the synchronization calls while
+the Device works, the synchronization calls while the Device is idle, the
+kernel launches, the memory calls, the graph management and the other GPU
+calls. These parts add up to 100%. One more row gives the other Host time
+(I/O, or time without *Running* state) in % of the Host time outside MPI: it
+is 100% minus Host Other Time Efficiency and is not part of Offloading
+Efficiency. All are written to ``device_offload_breakdown.csv``.
 
 **CUDA call breakdown**. For each CUDA call name, the
 time of the Host units in it (in % of :math:`H \cdot T`, as the groups),

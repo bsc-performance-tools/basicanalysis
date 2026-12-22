@@ -48,7 +48,7 @@ import bisect
 import math
 import os
 import re
-from collections import OrderedDict
+from collections import OrderedDict, defaultdict
 
 
 NS_PER_US = 1000.0
@@ -83,7 +83,9 @@ host_calls_raw_data_doc = OrderedDict(
     + [('host_calls_' + group,
         'Time of the Host units in {} CUDA calls (total, us)'.format(group))
        for group in CUDA_CALL_GROUPS]
-    + [('host_calls_mpi', 'Time of the Host units in MPI calls (total, us)'),
+    + [('host_gpu_calls', 'Time of the Host units in GPU calls, W of '
+        'Offloading Efficiency (total, us)'),
+       ('host_calls_mpi', 'Time of the Host units in MPI calls (total, us)'),
        ('host_calls_mpi_count', 'Number of MPI calls of the Host units'),
        # Extrae MPI + GPU traces (extraegpu.mpi_gpu_state): time of the
        # processes, added over them.
@@ -135,12 +137,12 @@ mod_host_offload_doc = OrderedDict([
     ('offload_useful', 'Useful Host Computation (= Offloading Efficiency)'),
     ('offload_sync_busy', 'Synchronization Calls, Device Working'),
     ('offload_sync_idle', 'Synchronization Calls, Device Idle'),
-    ('offload_sync', 'Synchronization Calls (Outside MPI)'),
-    ('offload_launch', 'Kernel Launch Calls (Outside MPI)'),
-    ('offload_memory', 'Memory Calls (Outside MPI)'),
-    ('offload_graph', 'Graph Management Calls (Outside MPI)'),
-    ('offload_other', 'Other GPU Calls (Outside MPI)'),
-    ('offload_not_useful', 'Outside All Calls, Not Useful Computation'),
+    ('offload_sync', 'Synchronization Calls'),
+    ('offload_launch', 'Kernel Launch Calls'),
+    ('offload_memory', 'Memory Calls'),
+    ('offload_graph', 'Graph Management Calls'),
+    ('offload_other', 'Other GPU Calls'),
+    ('offload_not_useful', 'Other Host Time, Neither Useful nor GPU Calls'),
 ])
 
 # GPU usage (Complementary Metrics). Extrae GPU traces: from the Running and
@@ -781,39 +783,42 @@ def create_host_calls_factors(raw_data, trace_list):
 
 
 def create_host_offload_factors(raw_data, trace_list, host_factors):
-    """Parts of the Host time outside MPI, the base of Offloading
-    Efficiency: {metric key: {trace: %}}. The useful part is the factor
-    itself (host_factors); the GPU calls come from the Host time split and
-    the rest is time outside all the calls without useful computation (I/O,
-    time without a Running state in the trace). Non-Avail without the factor
-    or the split, or when they do not fit in the Host time."""
+    """Parts of U + W, the base of Offloading Efficiency (POP): {metric key:
+    {trace: %}}. The useful part U is the factor itself (host_factors); the
+    GPU calls W come from the Host time split. offload_not_useful is apart,
+    in % of the Host time outside MPI: the Host time neither useful nor in
+    GPU calls (I/O, time without a Running state), the loss of Host Other
+    Time Efficiency. Non-Avail without the factors or the split, or when
+    they do not fit in the Host time."""
     factors = OrderedDict(
         (key, {trace: 'Non-Avail' for trace in trace_list})
         for key in mod_host_offload_doc
     )
     for trace in trace_list:
-        useful = _number(
+        offload = _number(
             ((host_factors or {}).get('dev_offload_eff') or {}).get(trace))
+        other = _number(
+            ((host_factors or {}).get('host_other_eff') or {}).get(trace))
         units = _number(_raw(raw_data, 'host_calls_units', trace))
         runtime = _number(_raw(raw_data, 'runtime', trace))
         groups = {group: _number(_raw(raw_data, 'host_calls_' + group, trace))
                   for group in CUDA_CALL_GROUPS}
-        if useful is None or not units or not runtime \
+        if offload is None or other is None or not units or not runtime \
                 or any(value is None for value in groups.values()):
             continue
-        base = units * runtime - (
-            _number(_raw(raw_data, 'host_calls_mpi', trace)) or 0.0)
-        if base <= 0:
+        calls = sum(groups.values())
+        if calls <= 0 or offload >= 100.0:
             continue
-        shares = {group: 100.0 * time_us / base
+        if other > 100.0 + OFFLOAD_MAX_EXCESS:
+            continue
+        # U + W from W and the factor: W = (100 - OE) % of U + W.
+        busy = calls / (1.0 - offload / 100.0)
+        shares = {group: 100.0 * time_us / busy
                   for group, time_us in groups.items()}
-        rest = 100.0 - useful - sum(shares.values())
-        if rest < -OFFLOAD_MAX_EXCESS:
-            continue
         for group, share in shares.items():
             factors['offload_' + group][trace] = share
-        factors['offload_useful'][trace] = useful
-        factors['offload_not_useful'][trace] = max(0.0, rest)
+        factors['offload_useful'][trace] = offload
+        factors['offload_not_useful'][trace] = max(0.0, 100.0 - other)
         # Synchronization while the Device works and while it is idle.
         gpus = _raw(raw_data, 'gpu_time', trace)
         gpus = [gpu for gpu in gpus if gpu.get('busy') and gpu.get('idle')] \
@@ -826,6 +831,57 @@ def create_host_offload_factors(raw_data, trace_list, host_factors):
             factors['offload_sync_idle'][trace] = share * idle
             factors['offload_sync'][trace] = 'Non-Avail'
     return factors
+
+
+def create_host_time_model(raw_data, trace_list):
+    """Host time model of each execution (POP Tools Metrics, Figure 3), for
+    the Offloading Efficiency section: {trace: {'runtime_s', 'with_mpi',
+    'units': [{'unit', 'useful_s', 'calls_s': {part: s} or None, 'mpi_s',
+    'other_s'}]}}. Parts of the GPU calls: the groups of CUDA_CALL_GROUPS,
+    with the synchronization split into 'sync_busy' and 'sync_idle' (the
+    Device of the unit works or is idle) when the unit drives one GPU and
+    that GPU has one Host unit. other_s: Host time neither useful, nor in
+    GPU calls nor in MPI (the loss of Host Other Time Efficiency)."""
+    result = OrderedDict()
+    for trace in trace_list:
+        units = (raw_data.get('host_units') or {}).get(trace) or []
+        runtime = _number(_raw(raw_data, 'runtime', trace))
+        if not units or not runtime:
+            continue
+        with_mpi = _number(_raw(raw_data, 'host_calls_mpi', trace)) is not None
+        # GPUs of each Host unit (gpu_time: 'host_threads' of each GPU).
+        gpus_of = defaultdict(list)
+        gpus = _raw(raw_data, 'gpu_time', trace)
+        for gpu in gpus if isinstance(gpus, list) else []:
+            for host in gpu.get('host_threads') or []:
+                gpus_of[str(host).replace('THREAD ', '', 1)].append(gpu)
+        rows = []
+        for unit in units:
+            calls = unit.get('calls_us')
+            parts = None
+            if calls is not None:
+                parts = OrderedDict(
+                    (group, calls.get(group, 0.0) / 1.0e6)
+                    for group in CUDA_CALL_GROUPS)
+                own = gpus_of.get(unit['unit']) or []
+                if (len(own) == 1 and len(own[0].get('host_threads') or []) == 1
+                        and own[0].get('busy') and own[0].get('idle')):
+                    busy = own[0]['busy'].get('sync', 0.0)
+                    idle = own[0]['idle'].get('sync', 0.0)
+                    if busy + idle > 0 and parts['sync'] > 0:
+                        sync = parts.pop('sync')
+                        parts['sync_busy'] = sync * busy / (busy + idle)
+                        parts['sync_idle'] = sync * idle / (busy + idle)
+            useful = unit['useful_us'] / 1.0e6
+            mpi = (unit.get('mpi_us') or 0.0) / 1.0e6
+            used = useful + mpi + (sum(parts.values()) if parts else 0.0)
+            rows.append({
+                'unit': unit['unit'], 'useful_s': useful, 'calls_s': parts,
+                'mpi_s': mpi,
+                'other_s': max(0.0, runtime / 1.0e6 - used)})
+        result[trace] = {'runtime_s': runtime / 1.0e6, 'with_mpi': with_mpi,
+                         'units': rows}
+    return result
 
 
 def create_host_call_breakdown(raw_data, trace_list):

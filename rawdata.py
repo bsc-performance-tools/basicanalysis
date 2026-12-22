@@ -286,6 +286,51 @@ def parse_total_average_max(path):
     return total, avg, maximum
 
 
+def parse_host_useful_by_row(path):
+    """Useful time (us) of each Host thread row (THREAD a.t.h) of
+    useful_host.stats.csv: OrderedDict {row label: us}."""
+    values = OrderedDict()
+    if not path or not os.path.exists(path):
+        return values
+    with open(path) as stats_file:
+        for raw_line in stats_file:
+            parts = raw_line.rstrip('\n').split('\t')
+            label = parts[0].strip()
+            if not label.startswith('THREAD '):
+                continue
+            for field in parts[1:]:
+                try:
+                    values[label] = float(field.strip())
+                    break
+                except ValueError:
+                    continue
+    return values
+
+
+def host_units_time(useful_by_row, calls_by_unit, mpi_by_unit, with_mpi):
+    """Time of each Host unit for the Host time model (us): [{'unit',
+    'useful_us', 'calls_us': {group: us} or None, 'mpi_us'}], the Host
+    threads with useful time or GPU calls, in trace order. The GPU calls
+    and MPI are measured on the main thread of each process (a.t.1); the
+    other threads have only useful time (calls_us None)."""
+    labels = list(useful_by_row)
+    labels += [label for label in calls_by_unit if label not in useful_by_row]
+    units = []
+    for label in sorted(labels, key=lambda text: [
+            int(part) for part in re.findall(r'\d+', text)]):
+        useful = useful_by_row.get(label, 0.0)
+        calls = calls_by_unit.get(label)
+        if not useful and calls is None:
+            continue
+        units.append({
+            'unit': label.replace('THREAD ', '', 1),
+            'useful_us': useful,
+            'calls_us': dict(calls) if calls is not None else None,
+            'mpi_us': (mpi_by_unit.get(label, 0.0) if with_mpi else 0.0),
+        })
+    return units
+
+
 def parse_host_useful_stats(path):
     """
     Parse useful_host.stats.csv using only real host execution rows.
@@ -3532,9 +3577,11 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
         # of the Host, kernels and their launch configuration (cfgs with the
         # event codes of the .pcf of the trace).
         extrae_gpu_codes = extraegpu.resolve_codes(trace_name_control + '.pcf')
-        if complementary:
-            extrae_gpu_runs = extraegpu.prepare_cfgs(
-                trace_name, extrae_gpu_codes, with_mpi=is_mpi_gpu)
+        # Without the Complementary Metrics, only the GPU calls of the Host:
+        # W of Offloading Efficiency.
+        extrae_gpu_runs = extraegpu.prepare_cfgs(
+            trace_name, extrae_gpu_codes, with_mpi=is_mpi_gpu,
+            names=None if complementary else ('gpu_calls_time',))
         for extrae_cfg, extrae_stats in extrae_gpu_runs.values():
             cmd_base.extend([extrae_cfg, extrae_stats])
         # --comm-kernels: kernels taken as Device communication. Their
@@ -4068,6 +4115,13 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
                 extrae_gpu_stats, comm_names=comm_names)
         else:
             trace_raw_data['complementary_skipped'] = True
+            # Only W of Offloading Efficiency (Host time in GPU calls).
+            host_calls = extraegpu.host_split(
+                {name: stats_path for name, (_cfg, stats_path)
+                 in extrae_gpu_runs.items()}, with_mpi=False)
+            if 'host_gpu_calls' in host_calls:
+                trace_raw_data['host_gpu_calls'] = \
+                    host_calls['host_gpu_calls']
 
         if gpu_useful_stats and os.path.exists(gpu_useful_stats):
             time_gpu_agg = time.time()
@@ -4157,6 +4211,15 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             if useful_host_total is not None and useful_host_max is not None:
                 trace_raw_data['useful_host'] = float(useful_host_total)
                 trace_raw_data['useful_host_max'] = float(useful_host_max)
+                # Host time model (Offloading Efficiency): U, W and MPI of
+                # each Host unit (Complementary Metrics).
+                if trace_raw_data.get('host_units_calls'):
+                    trace_raw_data['host_units'] = host_units_time(
+                        parse_host_useful_by_row(
+                            trace_name + '.useful_host.stats.csv'),
+                        trace_raw_data['host_units_calls'],
+                        trace_raw_data.get('host_units_mpi') or {},
+                        is_mpi_gpu)
             else:
                 trace_raw_data['useful_host'] = 0.0
                 trace_raw_data['useful_host_max'] = 0.0
@@ -4588,6 +4651,10 @@ def merge_trace_results(results, trace_list):
         # report and gpu_distribution.csv; not written to rawdata.csv.
         raw_data.setdefault('gpu_time', {})[trace] = \
             trace_raw_data.get('gpu_time', [])
+        # Time of each Host unit (U, W, MPI), for the Host time model of the
+        # report; not written to rawdata.csv.
+        raw_data.setdefault('host_units', {})[trace] = \
+            trace_raw_data.get('host_units', [])
         # Analyzed with --no-complementary; not written to rawdata.csv.
         raw_data.setdefault('complementary_skipped', {})[trace] = \
             trace_raw_data.get('complementary_skipped', False)

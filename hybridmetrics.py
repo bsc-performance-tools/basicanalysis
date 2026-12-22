@@ -150,6 +150,7 @@ mod_host_factors_doc = OrderedDict([
                                ('mpi_comm_eff', '       -- MPI Communication efficiency'),
                                ('serial_eff', '          -- Serialization efficiency'),
                                ('transfer_eff', '          -- Transfer efficiency'),
+                               ('host_other_eff', '   == Host Other Time efficiency'),
                                ('dev_offload_eff', '   == Offloading efficiency'),
                                ('host_comp_scale', '-- Host Computation scalability'),
                                ('host_ipc_scale', '   == IPC scalability'),
@@ -496,6 +497,17 @@ def traditional_device_factors(device_factors, raw_data, trace_list, trace):
 def _any_non_avail(*values):
     """True when one of the values is Non-Avail (not measured)."""
     return any(value == 'Non-Avail' for value in values)
+
+
+def offloading_factors(useful, gpu_calls, base):
+    """(Offloading Efficiency, Host Other Time Efficiency) in %: U / (U + W)
+    (POP) and (U + W) / base, with U the useful Host time, W the Host time in
+    GPU calls and base the Host time outside MPI (the whole Host time
+    without MPI). Their product is U / base, the part of Host Parallel
+    Efficiency outside MPI Parallel Efficiency."""
+    busy = useful + gpu_calls
+    return (100.0 * useful / busy if busy else 'NaN',
+            100.0 * busy / base)
 
 
 def _device_activity_recorded(raw_data, trace):
@@ -1765,44 +1777,58 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
 
     # --------------> END MPI communication sub-metrics HOST
         
-        ### Offloading
+        ### Offloading (POP): sum U / sum (U + W), W the Host time in GPU
+        ### calls. Host Other Time: sum (U + W) / Host time outside MPI (the
+        ### whole Host time without MPI), the loss of the Host time that is
+        ### neither useful nor in GPU calls (I/O, no Running state). Host
+        ### Parallel Efficiency = MPI Parallel Efficiency x Host Other Time x
+        ### Offloading (without MPI: Host Other Time x Offloading).
+        useful = base = gpu_calls = None
+        try:
+            if raw_data['useful_host'][trace] not in ('Non-Avail', 'NaN', 'N/A'):
+                useful = float(raw_data['useful_host'][trace])
+            if is_host_gpu:
+                base = (float(raw_data['runtime'][trace])
+                        * int(raw_data['count_host_threads'][trace]))
+            elif is_mpi_gpu and outmpi_measures:
+                base = float(raw_data['outsidempi_tot'][trace])
+            calls = raw_data.get('host_gpu_calls', {}).get(trace)
+            if calls not in (None, 'Non-Avail', 'NaN', 'N/A'):
+                gpu_calls = float(calls)
+        except (KeyError, TypeError, ValueError):
+            useful = None
         try:  # except NaN
-            if is_host_gpu and raw_data['useful_host'][trace] == 'Non-Avail':
-                # nsys2prv traces: no state records to measure host useful.
-                host_factors['dev_offload_eff'][trace] = 'Non-Avail'
-            elif is_host_gpu:
-                # Without MPI, the host time available for useful
-                # computation is the whole execution of the host threads.
-                host_factors['dev_offload_eff'][trace] = 100 * (
-                    float(raw_data['useful_host'][trace])
-                    / (float(raw_data['runtime'][trace])
-                       * int(raw_data['count_host_threads'][trace]))
-                )
-            elif not outmpi_measures:
-                host_factors['dev_offload_eff'][trace] = 'Non-Avail'
-            elif is_mpi_gpu:
-                host_factors['dev_offload_eff'][trace] = 100 * (float(raw_data['useful_host'][trace])\
-                /float(raw_data['outsidempi_tot'][trace]) )
+            if not (is_host_gpu or is_mpi_gpu):
+                for key in ('dev_offload_eff', 'host_other_eff'):
+                    host_factors[key][trace] = 'N/A'
+            elif useful is None or gpu_calls is None or not base:
+                # nsys2prv traces (no state records for the useful time) or
+                # no GPU calls of the Host in the trace.
+                for key in ('dev_offload_eff', 'host_other_eff'):
+                    host_factors[key][trace] = 'Non-Avail'
             else:
-                host_factors['dev_offload_eff'][trace] = 'N/A'
+                (host_factors['dev_offload_eff'][trace],
+                 host_factors['host_other_eff'][trace]) = \
+                    offloading_factors(useful, gpu_calls, base)
         except:
             host_factors['dev_offload_eff'][trace] = 'NaN'
-        
-        ### Host Parallel Efficiency
+            host_factors['host_other_eff'][trace] = 'NaN'
+
+        ### Host Parallel Efficiency: sum U / Host time (outside MPI x MPI
+        ### Parallel Efficiency), the product of its children.
         try:  # except NaN
-            if is_host_gpu:
+            if useful is None or not base:
+                host_factors['host_parallel_eff'][trace] = (
+                    'N/A' if not (is_host_gpu or is_mpi_gpu) else 'Non-Avail')
+            elif is_host_gpu:
                 # Serial host: no host parallel-runtime level.
-                host_factors['host_parallel_eff'][trace] = \
-                    host_factors['dev_offload_eff'][trace]
-            elif not outmpi_measures:
-                host_factors['host_parallel_eff'][trace] = 'Non-Avail'
-            elif is_mpi_gpu:
-                host_factors['host_parallel_eff'][trace] = (host_factors['mpi_parallel_eff'][trace]/100) \
-                * (host_factors['dev_offload_eff'][trace]/100) * 100
+                host_factors['host_parallel_eff'][trace] = 100.0 * useful / base
             else:
-                host_factors['host_parallel_eff'][trace] = 'N/A'
+                host_factors['host_parallel_eff'][trace] = (
+                    host_factors['mpi_parallel_eff'][trace] / 100.0) \
+                    * (100.0 * useful / base)
         except:
-            host_factors['host_parallel_eff'][trace] = 'NaN'    
+            host_factors['host_parallel_eff'][trace] = 'NaN'
 
     # ------->  Devices metrics
         try:  # except NaN
@@ -1812,6 +1838,7 @@ def compute_model_factors(raw_data, trace_list, trace_processes, trace_mode, lis
                 device_factors['dev_comm_eff'][trace] = 'Non-Avail'
                 device_factors['dev_orches_eff'][trace] = 'Non-Avail'
                 host_factors['dev_offload_eff'][trace] = 'Non-Avail'
+                host_factors['host_other_eff'][trace] = 'Non-Avail'
             elif ((is_mpi_gpu or is_host_gpu)
                   and not _device_activity_recorded(raw_data, trace)):
                 # No kernel time recorded: device activity not traced.
