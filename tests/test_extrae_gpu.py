@@ -558,6 +558,7 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertIn('80.0%', plot)
         for tab in ('Elapsed time', 'Kernel time', 'GPU Active'):
             self.assertIn('>{}</button>'.format(tab), plot)
+        self.assertIn("cm-microarch", plot)
         self.assertLess(plot.index('>GPU Active</button>'),
                         plot.index('<p>TABLE</p>'))
 
@@ -810,6 +811,9 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertIn('kernel instances, mean', plot)
         self.assertIn('"fillcolor":"#ed7d31"', plot)
         self.assertIn('max. \\u2212 mean = ', plot)
+        # Few GPUs: a narrower plot area, so that the bars are not too wide.
+        self.assertIn('"domain":[0.0,0.25]', plot)
+        self.assertEqual(interactiveplots.CM_PROFILE_MAX_WIDTH, 1000)
         self.assertIn('gpu_distribution.csv', plot)
         self.assertIn('"showticklabels":true', plot)
         # More than 16 GPUs in one execution: the names are still shown, in

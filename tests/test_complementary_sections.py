@@ -586,8 +586,8 @@ class DeviceModelTests(unittest.TestCase):
         rows[0]["not_created_s"] = 1.0
         html = ip._build_device_model_html({"a": rows}, ["a"], ["A"],
                                            "orchestration")
-        self.assertIn("Orchestration: not created", html)
-        self.assertIn("Orchestration: idle", html)
+        self.assertIn("Orchestration loss: not created", html)
+        self.assertIn("Orchestration loss: idle", html)
         self.assertIn("GPU not created", html)
         html = ip._build_device_model_html({"a": rows}, ["a"], ["A"],
                                            "comm")
@@ -595,7 +595,7 @@ class DeviceModelTests(unittest.TestCase):
         # Without the Not created time: one Orchestration part.
         html = ip._build_device_model_html({"a": self._rows()}, ["a"], ["A"],
                                            "orchestration")
-        self.assertNotIn("Orchestration: idle", html)
+        self.assertNotIn("Orchestration loss: idle", html)
 
     def test_host_activity_during_the_idle_time(self):
         # Idle time of each GPU split by its Host thread (% of the runtime):
@@ -612,13 +612,18 @@ class DeviceModelTests(unittest.TestCase):
         self.assertNotIn("Host: MPI", html)
         self.assertIn("#4caf50", html)
         # The same bars as the Device time model: the Orchestration part
-        # (5.405 s in every GPU) split 75% / 25%.
+        # (5.405 s in every GPU) split 75% / 25%, in % of E.
         import json, re
         data = [json.loads("[" + x + "]") for x in re.findall(
             r'"name":"Host: other work".*?"x":\[([^\]]*)\]', html)][0]
         for value in data:
-            self.assertAlmostEqual(value, 0.75 * 5.40550, 3)
-        self.assertIn("max (K + D) = 0.9031 s", html)
+            self.assertAlmostEqual(
+                value, 100.0 * 0.75 * 5.40550 / rows[0]["runtime_s"], 2)
+        self.assertIn("(0.9031 s)", html)
+        self.assertIn("E = 100%", html)
+        # The key: the Orchestration loss and the factor, max (K + D) / E.
+        self.assertIn("Orchestration loss = ", html)
+        self.assertIn("Device Orchestration Efficiency = ", html)
         # Without the Host activity: no figure.
         self.assertEqual(ip._build_orchestration_host_html(
             {"a": self._rows()}, ["a"], ["A"]), "")

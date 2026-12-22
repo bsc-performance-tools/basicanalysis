@@ -3883,15 +3883,17 @@ HOST_CALLS_BAR_LABEL_MIN = 8.0
 # Efficiency = U / (U + W) in full colour; MPI (MPI Parallel Efficiency)
 # and the other time (Host Other Time Efficiency) in light colours.
 HOST_MODEL_PARTS = [
-    # (key, name, colour, texture, part of Offloading Efficiency)
+    # (key, name, colour, texture, part of Offloading Efficiency). The GPU
+    # calls W are the time lost by Offloading Efficiency: named "Offloading
+    # loss", so that a longer part reads as a lower efficiency.
     ("useful", "Useful (U)", "#5b9bd5", "", True),
-    ("launch", "GPU calls: launching", "#4caf50", "\\", True),
-    ("sync_busy", "GPU calls: sync., Device working", "#4caf50", "x", True),
-    ("sync_idle", "GPU calls: sync., Device idle", "#4caf50", "+", True),
-    ("sync", "GPU calls: synchronization", "#4caf50", "/", True),
-    ("memory", "GPU calls: memory", "#4caf50", "-", True),
-    ("graph", "GPU calls: graph", "#4caf50", "|", True),
-    ("other", "GPU calls: other", "#4caf50", ".", True),
+    ("launch", "Offloading loss: launching", "#4caf50", "\\", True),
+    ("sync_busy", "Offloading loss: sync., Device working", "#4caf50", "x", True),
+    ("sync_idle", "Offloading loss: sync., Device idle", "#4caf50", "+", True),
+    ("sync", "Offloading loss: synchronization", "#4caf50", "/", True),
+    ("memory", "Offloading loss: memory calls", "#4caf50", "-", True),
+    ("graph", "Offloading loss: graph calls", "#4caf50", "|", True),
+    ("other", "Offloading loss: other GPU calls", "#4caf50", ".", True),
     ("mpi", "MPI", "#e8505b", "", False),
     ("rest", "Other Host time (I/O, no Running state)", "#e8505b", ".",
      False),
@@ -3987,73 +3989,92 @@ def _build_device_scaling_model_html(models, trace_list, trace_labels):
     else:
         kernel = measured
         expected = [models[trace]["expected_s"] for trace, _l in shown]
-    custom = [[k, e, d, int(g), m, w] for k, e, d, g, m, w
-              in zip(kernel, expected, dcs, devices, measured, work)]
+    # In % of the expected kernel time (100%, the black mark): the bar is
+    # 100 / DCS x 100%, its part above 100% the loss.
+    share = [100.0 * k / e if e else 0.0 for k, e in zip(kernel, expected)]
+    custom = [[k, e, d, int(g), m, w, x] for k, e, d, g, m, w, x
+              in zip(kernel, expected, dcs, devices, measured, work, share)]
     if per_work:
         hover = ("<b>%{y}</b><br>Kernel time of the GPUs K: "
                  "%{customdata[4]:.4g} s (%{customdata[3]} GPUs), work "
                  "%{customdata[5]:.4g} &times; the reference<br>Per unit of "
-                 "work: %{customdata[0]:.4g} s; reference: "
-                 "%{customdata[1]:.4g} s<br>Device Computation Scalability: "
+                 "work: %{customdata[0]:.4g} s = %{customdata[6]:.1f}% of the "
+                 "reference (%{customdata[1]:.4g} s)<br>Device Computation Scalability: "
                  "%{customdata[2]:.2f}%<extra></extra>")
     else:
         hover = ("<b>%{y}</b><br>Kernel time of the GPUs K: "
-                 "%{customdata[0]:.4g} s (%{customdata[3]} GPUs)<br>Expected "
-                 "from the reference: %{customdata[1]:.4g} s<br>Device "
+                 "%{customdata[0]:.4g} s (%{customdata[3]} GPUs) = "
+                 "%{customdata[6]:.1f}% of the expected<br>Expected from the "
+                 "reference: %{customdata[1]:.4g} s<br>Device "
                  "Computation Scalability: %{customdata[2]:.2f}%"
                  "<extra></extra>")
     fig = go.Figure()
     fig.add_trace(go.Bar(
-        y=names, x=[min(k, e) for k, e in zip(kernel, expected)],
+        y=names, x=[min(x, 100.0) for x in share],
         orientation="h", name="Useful: expected kernel time",
         marker=dict(color=_model_colour(DEVICE_SCALING_USEFUL_COLOUR, False),
                     line=dict(color="#ffffff", width=1)),
         customdata=custom, hovertemplate=hover))
     fig.add_trace(go.Bar(
-        y=names, x=[max(0.0, k - e) for k, e in zip(kernel, expected)],
-        orientation="h", name="Computation Scalability: extra kernel time",
+        y=names, x=[max(0.0, x - 100.0) for x in share],
+        orientation="h", name="Computation Scalability loss: extra kernel "
+        "time",
         marker=dict(color=DEVICE_SCALING_LOSS_COLOUR,
                     line=dict(color="#ffffff", width=1)),
         customdata=custom, hovertemplate=hover))
     # Where the bar would end with the kernel time expected from the
     # reference: visible when the execution is faster (DCS above 100%).
     fig.add_trace(go.Scatter(
-        y=names, x=expected, mode="markers",
+        y=names, x=[100.0] * len(shown), mode="markers",
         name="Expected kernel time (reference)",
         marker=dict(symbol="line-ns-open", size=34, color="#1a1a1a",
                     line=dict(width=2.5, color="#1a1a1a")),
         customdata=custom, hovertemplate=hover))
-    longest = max(max(kernel), max(expected))
-    for name, k, e, value, w in zip(names, kernel, expected, dcs, work):
-        text = ("K / work = {0:.4g} s".format(k) if per_work
-                else "K = {0:.4g} s".format(k))
+    longest = max(max(share), 100.0)
+    for name, k, x, value in zip(names, kernel, share, dcs):
+        text = ("K / work = {0:.1f}% ({1:.4g} s)".format(x, k) if per_work
+                else "K = {0:.1f}% ({1:.4g} s)".format(x, k))
         fig.add_annotation(
-            x=max(k, e), y=name, xanchor="left", xshift=8, showarrow=False,
+            x=max(x, 100.0), y=name, xanchor="left", xshift=8,
+            showarrow=False,
             font=dict(size=12),
             text=text + ", <b>DCS {0:.1f}%</b>".format(value))
-    height = 150 + 46 * len(shown)
+    # Key above the legend: the loss and the factor (one value per
+    # execution: in the labels of the bars).
+    fig.add_annotation(
+        x=0.0, xref="paper", y=1.0, yref="paper", yshift=40,
+        xanchor="left", yanchor="bottom", showarrow=False,
+        font=dict(size=13), align="left", text=(
+            "<span style='color:" + DEVICE_SCALING_LOSS_COLOUR
+            + "'>\u25a0</span> Computation Scalability loss = the part above "
+            "100% \u2192 <b>Device Computation Scalability</b> (= expected / "
+            "K = 100% / length of the bar, after each bar)"))
+    height = 185 + 46 * len(shown)
     fig.update_layout(
         height=height, autosize=True, barmode="stack", bargap=0.35,
-        margin=dict(l=20, r=20, t=70, b=50), showlegend=True,
+        margin=dict(l=20, r=20, t=105, b=50), showlegend=True,
         legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0.0,
                     xanchor="left", traceorder="normal"),
         paper_bgcolor="white", plot_bgcolor="white")
     fig.update_xaxes(title_text=(
-        "Kernel time of all the GPUs per unit of work (s; work of the "
-        "reference = 1)" if per_work else "Kernel time of all the GPUs (s)"),
+        "Kernel time of all the GPUs per unit of work, % of the kernel time "
+        "of the reference (100%)" if per_work else "Kernel time of all the "
+        "GPUs, % of the expected kernel time (100%)"),
                      range=[0, 1.35 * longest], showgrid=True,
-                     gridcolor="#e3e8ee", zeroline=False, ticksuffix=" s")
+                     gridcolor="#e3e8ee", zeroline=False, ticksuffix="%")
     fig.update_yaxes(autorange="reversed", automargin=True)
     note = (
         "Each bar is the kernel time K of an execution, added over all its "
-        "GPUs (the useful time of the Device). The light blue part is the "
-        "kernel time expected from the reference (the first execution): its "
-        "kernel time in strong scaling, scaled by the work in weak and "
-        "workload scaling; the black mark is where the bar would end with "
-        "it. <strong>Computation Scalability</strong> (purple): the extra "
-        "kernel time. Device Computation Scalability = expected / K; when "
-        "the execution is faster, the bar ends before the mark and the "
-        "factor is above 100%. Which kernels make the difference is in the "
+        "GPUs (the useful time of the Device), in % of the kernel time "
+        "expected from the reference (the first execution): its kernel time "
+        "in strong scaling, scaled by the work in weak and workload scaling. "
+        "The light blue part is the expected time, up to 100%, and the black "
+        "mark is 100%. <strong>Computation Scalability loss</strong> (purple): "
+        "the extra kernel time. <strong>The coloured part is lost time: the "
+        "longer the purple part, the lower Device Computation "
+        "Scalability</strong> = expected / K. When the execution is "
+        "faster, the bar ends before the mark and the factor is above 100%. "
+        "Hover a bar to see the times in seconds. Which kernels make the difference is in the "
         "next blocks and in Kernel profile (total time), in Other Views.")
     if per_work:
         note += (" The executions do different work (weak or workload "
@@ -4101,38 +4122,59 @@ def _build_host_time_model_html(models, trace_list, trace_labels):
             xs = [_host_model_part(units[index], key) for index in picks]
             ratios = [_host_model_offload(units[index]) for index in picks]
             fig.add_trace(go.Bar(
-                y=names, x=xs, orientation="h",
+                y=names, x=[100.0 * x / runtime for x in xs],
+                orientation="h",
                 name=name,
                 showlegend=visible, visible=visible,
                 marker=dict(color=_model_colour(colour, offload),
                             line=dict(color="#ffffff", width=1),
                             pattern=dict(shape=shape, fgcolor="#ffffff",
                                          size=8, solidity=0.35)),
-                customdata=[[100.0 * x / runtime,
+                customdata=[[x,
                              ratio if ratio is not None else -1.0]
                             for x, ratio in zip(xs, ratios)],
                 hovertemplate=(
-                    "<b>%{y}</b><br>" + html.escape(name) + ": %{x:.4f} s "
-                    "(%{customdata[0]:.2f}% of E)<br><i>U / (U + W) of this "
+                    "<b>%{y}</b><br>" + html.escape(name) + ": %{x:.2f}% "
+                    "of E (%{customdata[0]:.4f} s)<br><i>U / (U + W) of this "
                     "unit: %{customdata[1]:.2f}%</i><extra></extra>")))
+        # Key: the Offloading loss and the factor, over all the Host units
+        # (the units without GPU calls have only useful time).
+        useful = sum(unit["useful_s"] for unit in units)
+        calls = sum(sum((unit.get("calls_s") or {}).values())
+                    for unit in units)
+        key = _model_key_html(
+            "#4caf50", "Offloading loss = GPU calls W = {0:.2f}% of U + W"
+            .format(100.0 * calls / (useful + calls)
+                    if useful + calls else 0.0),
+            "Offloading Efficiency",
+            100.0 * useful / (useful + calls) if useful + calls else None,
+            "\u03a3U / \u03a3(U + W)")
         annotations = [
-            dict(xref="x", axref="x", x=runtime, ax=0, yref="paper",
+            dict(x=0.0, xref="paper", y=0.0, yref="paper", xanchor="left",
+                 yanchor="bottom", showarrow=False, font=dict(size=13),
+                 align="left", text=key, name="model-key"),
+            dict(xref="x", axref="x", x=100.0, ax=0, yref="paper",
                  ayref="pixel", y=-40, ay=0, showarrow=True, arrowhead=2,
                  arrowside="end+start", arrowwidth=1.5, text="",
                  arrowcolor="#1a1a1a"),
-            dict(x=runtime / 2, xref="x", y=-40, yref="paper",
+            dict(x=50.0, xref="x", y=-40, yref="paper",
                  yanchor="top", showarrow=False, font=dict(size=12),
-                 text="E = {0:.4g} s".format(runtime)),
+                 text="E = 100% ({0:.4g} s)".format(runtime)),
         ]
         views.append((first, len(fig.data), annotations))
     legend_lines = (len(used) + 3) // 4
-    top = 40 + 32 * legend_lines + (40 if len(shown) > 1 else 0)
+    buttons_space = 40 if len(shown) > 1 else 0
+    top = 40 + 32 * legend_lines + buttons_space + 34
     bottom = 80
     height = top + bottom + 60 + 30 * largest
     plot_height = float(height - top - bottom)
     for _first, _last, annotations in views:
         for annotation in annotations:
-            annotation["y"] = annotation["y"] / plot_height
+            if annotation.get("name") == "model-key":
+                annotation["y"] = 1.0 + (12.0 + 32 * legend_lines
+                                         + buttons_space) / plot_height
+            else:
+                annotation["y"] = annotation["y"] / plot_height
     buttons = [dict(label=shown[view][1], method="update",
                     args=[{"visible": [first <= index < last
                                        for index in range(len(fig.data))],
@@ -4155,21 +4197,24 @@ def _build_host_time_model_html(models, trace_list, trace_labels):
         if len(shown) > 1 else [],
     )
     fig.update_xaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
-                     rangemode="tozero", ticksuffix=" s")
+                     rangemode="tozero", ticksuffix="%")
     fig.update_yaxes(autorange="reversed", automargin=True,
                      tickfont=dict(family="monospace", size=12))
     note = (
-        "Each bar is the execution time E of a Host unit (the thread of a "
-        "process that makes its GPU calls): its useful computation U (blue) "
+        "Each bar is the execution time E of a Host unit (100%; the thread of "
+        "a process that makes its GPU calls), in % of E: its useful "
+        "computation U (blue) "
         "and its time in GPU "
-        "calls W (green, one texture per type of call). "
-        "<strong>Offloading Efficiency</strong> = &Sigma;U / &Sigma;(U + W), "
-        "the parts in full colour. The parts in light red are not part of it: "
+        "calls W (green, one texture per type of call): the Offloading loss. "
+        "<strong>The coloured parts are lost time: the longer the green "
+        "part, the lower Offloading Efficiency</strong> = &Sigma;U / "
+        "&Sigma;(U + W), the parts in full colour (the key above the plot "
+        "gives it). The parts in light red are not part of it: "
         "MPI is the loss of MPI Parallel Efficiency, and the other Host time "
         "(I/O, no Running state) the loss of Host Other Time Efficiency. "
         "Synchronization is split by the state of the Device of the unit "
         "(working or idle) when the unit drives one GPU. Hover a bar to see "
-        "U / (U + W) of the unit. Each bar adds up the time of each part; it "
+        "its time in seconds and U / (U + W) of the unit. Each bar adds up the time of each part; it "
         "is not a timeline.")
     if any(unit.get("calls_s") is None for trace, _l in shown
            for unit in models[trace]["units"]):
@@ -4193,6 +4238,12 @@ def _build_host_time_model_html(models, trace_list, trace_labels):
 HOST_CALLS_PLOT_ROWS = 10
 HOST_CALLS_PLOT_MIN = 0.1
 
+
+# Maximum width (px) of the profiles of the kernels and of the GPU calls
+# and of the plots of Microarchitectural Resource Utilization (horizontal
+# bars, classes cm-kernel-bars and cm-microarch): on big screens they do not
+# follow the width of the browser (feedback from the POP team).
+CM_PROFILE_MAX_WIDTH = 1000
 
 # Views of the GPU call profile (Offloading Efficiency), one tab each, with
 # the same calls in the same order: (view, tab label, axis title).
@@ -4721,7 +4772,8 @@ def _microarch_figure(base, base_text, kernel_pct, device_hwc, work,
         title_text="% " + base_text)
     fig.update_yaxes(autorange="reversed", automargin=True,
                      categoryorder="array", categoryarray=names)
-    return ("<div class='cm-host-bar' role='img' aria-label='GPU counters "
+    return ("<div class='cm-host-bar cm-microarch' role='img' "
+            "aria-label='GPU counters "
             "of computation and device memory, % " + html.escape(base_text)
             + "'>" + _io_plot_html(fig) + "</div>"), missing
 
@@ -5222,6 +5274,28 @@ def _gpu_plot_height(rows, shown, base=330):
                + (40 if len(shown) > 1 else 0))
 
 
+# Width of the plot area per GPU, as a fraction of the width of the plot,
+# for the plots with one bar per GPU: with few GPUs the plot area is
+# narrower, so that the bars are not too wide (about 70 px per GPU in a
+# report 1,150 px wide); never narrower than GPU_PLOT_MIN_DOMAIN.
+GPU_PLOT_DOMAIN_PER_GPU = 0.06
+GPU_PLOT_MIN_DOMAIN = 0.25
+
+
+def _gpu_domain_settings(rows, shown, axis="xaxis"):
+    """Domain of the x axis of each view of a plot with one bar per GPU:
+    narrower with few GPUs; the whole width for the sorted curves (many
+    GPUs). One dict per view, {"xaxis.domain": [0, fraction]}, to add to
+    the settings of the buttons."""
+    settings = []
+    for trace, _label in shown:
+        gpus = len(rows[trace])
+        fraction = 1.0 if _many_gpus(rows[trace]) else min(
+            1.0, max(GPU_PLOT_MIN_DOMAIN, GPU_PLOT_DOMAIN_PER_GPU * gpus))
+        settings.append({axis + ".domain": [0.0, fraction]})
+    return settings
+
+
 def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
     """Bars of the useful computation (kernel-active) time of each GPU, with
     a dashed line at the mean and, in orange (GPU_IMBALANCE_COLOUR), the
@@ -5304,19 +5378,22 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
                  text="mean {0:.4g} s".format(mean_active), showarrow=False,
                  # Outside the bars, at the end of the dashed line.
                  xanchor="left", yanchor="top", font=dict(size=12)),
-            # Key of the band, above the plot on the right.
-            dict(x=1.0, xref="x domain", y=1.0, yref="y domain",
+            # Key of the band, above the plot on the left (the plot area is
+            # narrow with few GPUs).
+            dict(x=0.0, xref="x domain", y=1.0, yref="y domain",
                  text=("<span style='color:" + GPU_IMBALANCE_COLOUR
                        + "'>\u25a0</span> max. \u2212 mean = {0:.4g} s"
                        .format(maximum - mean_active)
                        + (" \u00a0 Device Load Balance = mean / max. = "
                           "{0:.1f}%".format(balance)
                           if balance is not None else "")),
-                 showarrow=False, xanchor="right", yanchor="bottom",
+                 showarrow=False, xanchor="left", yanchor="bottom",
                  yshift=18, font=dict(size=13))])
-    axis_settings = _gpu_axis_settings(
-        rows, shown, "GPUs, from the most to the least useful computation "
-        "time", ["xaxis"])
+    axis_settings = [dict(axes, **domain) for axes, domain in zip(
+        _gpu_axis_settings(
+            rows, shown, "GPUs, from the most to the least useful "
+            "computation time", ["xaxis"]),
+        _gpu_domain_settings(rows, shown))]
     for view, (trace, label) in enumerate(shown):
         visible = [index == view for index in range(len(shown))]
         buttons.append(dict(
@@ -5650,9 +5727,11 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
                 e="{0:.2f}%".format(100.0 * compute[top_compute]
                                     / both[top_both])
                 if both[top_both] > 0 else "\u2013"))
-    axis_settings = _gpu_axis_settings(
-        rows, shown, "GPUs, from the most to the least computation + "
-        "communication", ["xaxis"])
+    axis_settings = [dict(axes, **domain) for axes, domain in zip(
+        _gpu_axis_settings(
+            rows, shown, "GPUs, from the most to the least computation + "
+            "communication", ["xaxis"]),
+        _gpu_domain_settings(rows, shown))]
     for view, (trace, label) in enumerate(shown):
         visible = [index // 2 == view for index in range(2 * len(shown))]
         buttons.append(dict(
@@ -5661,7 +5740,8 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
                   dict(axis_settings[view],
                        annotations=annotations_per_view[view])]))
     fig.update_layout(
-        height=380, autosize=True, barmode="stack", bargap=0.25,
+        height=_gpu_plot_height(rows, shown, base=290), autosize=True,
+        barmode="stack", bargap=0.25,
         margin=dict(l=20, r=20, t=90 if len(shown) > 1 else 50, b=20),
         annotations=annotations_per_view[-1],
         paper_bgcolor="white", plot_bgcolor="white",
@@ -5720,9 +5800,11 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
 DEVICE_MODEL_FACTORS = [
     # (focus key, name, colour)
     (None, "Useful", "#5b9bd5"),
-    ("load_balance", "Load Balance", "#ed7d31"),
-    ("comm", "Communication Eff.", "#ff4fc4"),
-    ("orchestration", "Orchestration", "#4caf50"),
+    # The parts of the factors are lost time: named "... loss", so that a
+    # longer part reads as a lower efficiency (meeting, 2026-12-22).
+    ("load_balance", "Load Balance loss", "#ed7d31"),
+    ("comm", "Communication loss", "#ff4fc4"),
+    ("orchestration", "Orchestration loss", "#4caf50"),
 ]
 # The parts of the factor of the section in their colour; the other parts
 # in a solid light colour ("light": the colour mixed with white) or grey
@@ -5818,6 +5900,47 @@ def _device_model_zoom_menu(zooms, y, arrows=6):
                              for index in range(arrows)})])])
 
 
+# Key above the time models: the loss of the factor of the section and the
+# factor, with its formula (a longer part is a lower efficiency; the factor
+# is a ratio of maxima, not always 100% minus the part).
+def _model_key_html(colour, loss, factor, value, formula):
+    """Text of the key of a time model: "■ loss → factor = value (=
+    formula)", in plain text for a Plotly annotation."""
+    return ("<span style='color:" + colour + "'>\u25a0</span> " + loss
+            + " \u2192 <b>" + factor + " = "
+            + ("{0:.1f}%".format(value) if value is not None else "\u2013")
+            + "</b> (= " + formula + ")")
+
+
+def _device_model_key(focus, values):
+    """Key of the Device time model of one execution for the factor of the
+    section, from the times of _device_model_values."""
+    runtime, max_k, max_kd = (values["runtime"], values["max_k"],
+                              values["max_kd"])
+    colour = dict((key, colour) for key, _n, colour
+                  in DEVICE_MODEL_FACTORS)[focus]
+    if focus == "load_balance":
+        k = [row[0] for row in values["gpus"]]
+        mean_k = sum(k) / len(k)
+        return _model_key_html(
+            colour, "Load Balance loss = {0:.2f}% of E (max K \u2212 mean "
+            "K)".format(100.0 * (max_k - mean_k) / runtime),
+            "Device Load Balance",
+            100.0 * mean_k / max_k if max_k else None, "mean K / max K")
+    if focus == "comm":
+        return _model_key_html(
+            colour, "Communication loss = {0:.2f}% of E".format(
+                100.0 * (max_kd - max_k) / runtime),
+            "Device Communication Efficiency",
+            100.0 * max_k / max_kd if max_kd else None,
+            "max K / max (K + D)")
+    return _model_key_html(
+        colour, "Orchestration loss = {0:.2f}% of E".format(
+            100.0 * (runtime - max_kd) / runtime),
+        "Device Orchestration Efficiency", 100.0 * max_kd / runtime,
+        "max (K + D) / E, the arrow max (K + D)")
+
+
 def _build_device_model_html(rows, trace_list, trace_labels, focus,
                              host=False):
     """Device time model of each execution (one view per execution, the last
@@ -5854,14 +5977,15 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
         def pct(seconds):
             return 100.0 * seconds / runtime
 
-        # Factors: useful, Load Balance, Communication, Orchestration. The
-        # measured time of the GPU (K, D, I) is in the hover of every part:
-        # customdata = [% of E, unused, K, D, I].
+        # Factors: useful, Load Balance, Communication, Orchestration, in %
+        # of E (the axis). The seconds of the part and the measured time of
+        # the GPU (K, D, I) are in the hover of every part: customdata =
+        # [seconds, unused, K, D, I].
         measured = ("<br><i>Measured: K %{customdata[2]:.4f} s, "
                     "D %{customdata[3]:.4f} s, I %{customdata[4]:.4f} s</i>")
 
         def custom(xs):
-            return [[pct(x), 0.0] + list(values["gpus"][index][:3])
+            return [[x, 0.0] + list(values["gpus"][index][:3])
                     for x, index in zip(xs, picks)]
         # Orchestration part = idle time of the least idle GPU: the time with
         # that GPU not created and the rest (idle).
@@ -5882,9 +6006,9 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
             created = min(orch, least["not_created_s"])
             if orch > 0.0 and created > 0.0:
                 orch_parts = [
-                    ("Orchestration: idle", "",
+                    ("Orchestration loss: idle", "",
                      [(orch - created) / orch] * len(picks)),
-                    ("Orchestration: not created", ".",
+                    ("Orchestration loss: not created", ".",
                      [created / orch] * len(picks))]
         for key, name, colour in DEVICE_MODEL_FACTORS:
             # Position in values["gpus"]: K, D, I, Load Balance,
@@ -5899,7 +6023,8 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
                         continue
                     part_xs = [x * share for x, share in zip(xs, shares)]
                     fig.add_trace(go.Bar(
-                        y=names, x=part_xs, orientation="h",
+                        y=names, x=[pct(x) for x in part_xs],
+                        orientation="h",
                         name=part_name,
                         showlegend=legend, visible=visible,
                         marker=dict(color=_model_colour(colour, in_focus),
@@ -5907,62 +6032,76 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
                                     pattern=dict(shape=shape,
                                                  fgcolor="#ffffff", size=7,
                                                  solidity=0.4)),
-                        customdata=[[pct(x), 100.0 * share]
+                        customdata=[[x, 100.0 * share]
                                     + list(values["gpus"][index][:3])
                                     for x, share, index in zip(
                                         part_xs, shares, picks)],
                         hovertemplate=(
-                            "<b>%{y}</b><br>" + part_name + ": %{x:.4f} s "
-                            "(%{customdata[0]:.2f}% of E, %{customdata[1]:.1f}% "
+                            "<b>%{y}</b><br>" + part_name + ": %{x:.2f}% of "
+                            "E (%{customdata[0]:.4f} s, %{customdata[1]:.1f}% "
                             "of the Orchestration part)" + measured
                             + "<extra></extra>")))
                 continue
             fig.add_trace(go.Bar(
-                y=names, x=xs, orientation="h",
+                y=names, x=[pct(x) for x in xs], orientation="h",
                 name=name,
                 showlegend=legend, visible=visible,
                 marker=dict(color=_model_colour(colour, in_focus),
                             line=dict(color="#ffffff", width=1)),
                 customdata=custom(xs),
-                hovertemplate=("<b>%{y}</b><br>" + name + ": %{x:.4f} s "
-                               "(%{customdata[0]:.2f}% of E)" + measured
+                hovertemplate=("<b>%{y}</b><br>" + name + ": %{x:.2f}% of E "
+                               "(%{customdata[0]:.4f} s)" + measured
                                + "<extra></extra>")))
         # Arrows of max K, max(K + D) and E under the axis: y in pixels
         # below it, set in paper units once the height is known.
         arrow = dict(xref="x", axref="x", showarrow=True, arrowhead=2,
                      arrowside="end+start", arrowwidth=1.5, text="")
         annotations = [
-            dict(arrow, x=runtime, ax=0, yref="paper", ayref="pixel",
+            dict(arrow, x=100.0, ax=0, yref="paper", ayref="pixel",
                  y=-104, ay=0, arrowcolor="#1a1a1a"),
-            dict(x=runtime / 2, xref="x", y=-104, yref="paper",
+            dict(x=50.0, xref="x", y=-104, yref="paper",
                  yanchor="top", showarrow=False, font=dict(size=12),
-                 text="E = {0:.4g} s".format(runtime)),
-            dict(arrow, x=values["max_k"], ax=0, yref="paper",
+                 text="E = 100% ({0:.4g} s)".format(runtime)),
+            dict(arrow, x=pct(values["max_k"]), ax=0, yref="paper",
                  ayref="pixel", y=-40, ay=0, arrowcolor="#2e75b6"),
-            dict(x=values["max_k"] / 2, xref="x", y=-40, yref="paper",
+            dict(x=pct(values["max_k"]) / 2, xref="x", y=-40, yref="paper",
                  yanchor="top", showarrow=False, font=dict(size=12),
-                 text="max K = {0:.4g} s".format(values["max_k"])),
-            dict(arrow, x=values["max_kd"], ax=0, yref="paper",
-                 ayref="pixel", y=-72, ay=0, arrowcolor="#c55a11"),
-            dict(x=values["max_kd"] / 2, xref="x", y=-72, yref="paper",
+                 text="max K = {0:.1f}% ({1:.4g} s)".format(
+                     pct(values["max_k"]), values["max_k"])),
+            dict(arrow, x=pct(values["max_kd"]), ax=0, yref="paper",
+                 ayref="pixel", y=-72, ay=0, arrowcolor="#c2188f"),
+            dict(x=pct(values["max_kd"]) / 2, xref="x", y=-72, yref="paper",
                  yanchor="top", showarrow=False, font=dict(size=12),
-                 text="max (K + D) = {0:.4g} s".format(values["max_kd"])),
+                 text="max (K + D) = {0:.1f}% ({1:.4g} s)".format(
+                     pct(values["max_kd"]), values["max_kd"])),
         ]
+        # The key above the plot (after the arrows: the zoom hides only the
+        # arrows); its y is set once the height is known.
+        annotations.append(dict(
+            x=0.0, xref="paper", y=0.0, yref="paper", xanchor="left",
+            yanchor="bottom", showarrow=False, font=dict(size=13),
+            align="left", text=_device_model_key(focus, values),
+            name="model-key"))
         views.append((first, len(fig.data), annotations, names))
-        zooms.append((values["max_kd"], runtime))
+        zooms.append((pct(values["max_kd"]), 100.0))
     titles = []
     # The legend above the plot: four entries per line.
     entries = max(sum(1 for index in range(first, last)
                       if fig.data[index].showlegend is not False)
                   for first, last, _a, _n in views[-1:])
     legend_lines = (entries + 3) // 4
-    top = 30 + 32 * legend_lines + (40 if len(shown) > 1 or host else 0)
+    buttons_space = 40 if len(shown) > 1 or host else 0
+    top = 30 + 32 * legend_lines + buttons_space + 34
     bottom = 140
     height = top + bottom + 60 + 30 * largest
     plot_height = float(height - top - bottom)
     for _first, _last, annotations, _names in views:
         for annotation in annotations:
-            if annotation.get("yref") == "paper":
+            if annotation.get("name") == "model-key":
+                # Above the legend and the buttons.
+                annotation["y"] = 1.0 + (12.0 + 32 * legend_lines
+                                         + buttons_space) / plot_height
+            elif annotation.get("yref") == "paper":
                 annotation["y"] = annotation["y"] / plot_height
     buttons = []
     for view, (first, last, annotations, _names) in enumerate(views):
@@ -5991,30 +6130,35 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
     )
     fig.update_xaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
                      rangemode="tozero")
-    fig.update_xaxes(ticksuffix=" s")
+    # No axis title: the arrows of E, max K and max (K + D) are under the
+    # axis; E = 100%.
+    fig.update_xaxes(ticksuffix="%")
     fig.update_yaxes(autorange="reversed", automargin=True,
                      tickfont=dict(family="monospace", size=12))
     parts = {
-        "load_balance": "<strong>Load Balance</strong> (orange): "
+        "load_balance": "<strong>Load Balance loss</strong> (orange): "
                         "max&nbsp;K &minus; K<sub>g</sub>. Device Load "
                         "Balance = mean&nbsp;K / max&nbsp;K",
-        "comm": "<strong>Communication Eff.</strong> (magenta): "
+        "comm": "<strong>Communication loss</strong> (magenta): "
                 "max&nbsp;(K&nbsp;+&nbsp;D) &minus; max&nbsp;K, the same in "
                 "every GPU. Device Communication Efficiency = max&nbsp;K / "
                 "max&nbsp;(K&nbsp;+&nbsp;D)",
-        "orchestration": "<strong>Orchestration</strong> (green): "
+        "orchestration": "<strong>Orchestration loss</strong> (green): "
                          "E &minus; max&nbsp;(K&nbsp;+&nbsp;D): GPU idle "
                          "time, the idle time of the GPU with the least idle "
                          "time, the same in every GPU. Device Orchestration "
                          "Efficiency = max&nbsp;(K&nbsp;+&nbsp;D) / E",
     }
     note = (
-        "Each bar is the execution time E of a GPU split by factor: its "
-        "useful computation K (at least one compute kernel, blue) and the "
-        "loss of each factor. " + parts[focus] + "; the other parts are in "
-        "light colours. Hover a bar to see its values and the measured time of the "
-        "GPU: K, data movement D (communication not overlapping with "
-        "computation) and idle time I.")
+        "Each bar is the execution time E of a GPU (100%) split by factor: "
+        "its useful computation K (at least one compute kernel, blue) and "
+        "the time lost by each factor, in % of E. <strong>The coloured parts "
+        "are lost time: the longer the part, the lower the efficiency of its "
+        "factor</strong> (the key above the plot gives the factor). "
+        + parts[focus] + "; the other parts are in light colours. Hover a bar "
+        "to see its time in seconds and the measured time of the GPU: K, "
+        "data movement D (communication not overlapping with computation) "
+        "and idle time I.")
     if any(len(rows[trace]) > DEVICE_MODEL_MAX_GPUS for trace, _l in shown):
         note += (" With more than {} GPUs, only the busiest GPU, the least "
                  "idle one, the median and the least busy are drawn; all "
@@ -6023,7 +6167,7 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
     if host:
         note = (
             "The same bars as in the Device time model above. The "
-            "Orchestration part of each GPU (green, E &minus; "
+            "Orchestration loss of each GPU (green, E &minus; "
             "max&nbsp;(K&nbsp;+&nbsp;D), the same length in every GPU) is "
             "split by what the Host thread of its process does while the "
             "GPU is idle, one texture per activity; the other parts are in "
@@ -7310,6 +7454,14 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         .device-hwc-analysis .cm-tab-panel[hidden] {{
             display: none;
         }}
+        /* Profiles of the kernels and of the GPU calls and the plots of
+           Microarchitectural Resource Utilization (horizontal bars): not
+           wider than CM_PROFILE_MAX_WIDTH on big screens, so that the bars
+           stay readable next to the names. */
+        .device-hwc-analysis .cm-kernel-bars,
+        .device-hwc-analysis .cm-microarch {{
+            max-width: {profile_max_width}px;
+        }}
         @media print {{
             .device-hwc-analysis .cm-tab-list {{
                 display: none;
@@ -7405,6 +7557,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
     """.format(
         info_json=info_json,
         tabs_script=CM_TABS_SCRIPT,
+        profile_max_width=CM_PROFILE_MAX_WIDTH,
         guidance_html=_build_complementary_guidance_html(),
         trace_header_note=trace_header_note,
         trace_column_description=html.escape(

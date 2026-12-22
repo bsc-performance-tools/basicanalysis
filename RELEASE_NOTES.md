@@ -628,6 +628,26 @@
   It replaces the plot of *Time of the GPUs and Host activity* (mean bars of
   the Device and the Host); its table stays, as *Idle time of the GPUs*, with
   all its rows.
+- Complementary Metrics, first figure of each section (Device time model,
+  Host time model, kernel time model): the axis is in % (of the execution
+  time E, or of the expected kernel time for Device Computation
+  Scalability) instead of seconds, so executions with different times can
+  be compared; the seconds are in the tooltip and in the labels of the
+  arrows. The coloured parts are named as losses in the legend (Load Balance
+  loss, Communication loss, Orchestration loss, Offloading loss,
+  Computation Scalability loss), and a key above each plot gives the loss
+  of the factor of the section and the factor with its formula (feedback
+  from the POP team). The arrow max (K + D) is magenta,
+  the colour of Communication Eff.
+- Complementary Metrics: the GPU call profile, the kernel profile and the
+  plots of Microarchitectural Resource Utilization are at most 1,000 px
+  wide instead of the width of the browser, so they are no
+  longer too wide on big screens (feedback from the POP team).
+- Complementary Metrics, plots with one bar per GPU (*Useful computation
+  time of each GPU*, *Computation and communication of each GPU*): with few
+  GPUs the plot area is narrower (about 70 px per GPU, at least a quarter
+  of the width), so the bars are no longer too wide; the height follows
+  the GPU names (feedback from the POP team).
 - Complementary Metrics, Device Communication Efficiency: in *Computation
   and communication of each GPU*, the communication is magenta, as
   Communication Eff. in the Device time model (it was orange, the colour of

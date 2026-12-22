@@ -521,14 +521,25 @@ Device Orchestration Efficiency is the **Device time model**, the graphical
 definition of the Device factors (see :ref:`gpu-assessment-indicators`). It
 has one bar per GPU with its execution time :math:`E` split by factor: the
 useful computation :math:`K_g` (at least one compute kernel running, in blue),
-**Load Balance** :math:`\max K - K_g` (orange), **Communication Eff.**
-:math:`\max (K + D) - \max K` (magenta) and **Orchestration**
+**Load Balance loss** :math:`\max K - K_g` (orange), **Communication loss**
+:math:`\max (K + D) - \max K` (magenta) and **Orchestration loss**
 :math:`E - \max (K + D)` (green), with :math:`D` the communication not
-overlapping with computation. Arrows under the bars mark :math:`\max K`,
-:math:`\max (K + D)` and :math:`E`. The measured time of each GPU, the
-useful computation :math:`K_g`, the data movement :math:`D_g` and the idle
-time :math:`I_g`, is in the tooltip of the bar; a second plot with these
-times would take too much space with many GPUs.
+overlapping with computation. The axis is in % of :math:`E` (100%), so
+executions with different execution times can be compared. Arrows under the
+bars mark :math:`\max K`, :math:`\max (K + D)` and :math:`E`, in % and in
+seconds. The tooltip of each part gives its time in seconds and the measured
+time of the GPU, the useful computation :math:`K_g`, the data movement
+:math:`D_g` and the idle time :math:`I_g`; a second plot with these times
+would take too much space with many GPUs.
+
+**The coloured parts are lost time: the longer the part, the lower the
+efficiency of its factor.** The parts are named "loss" in the legend, and a
+key above the plot gives the loss of the factor of the section and the factor
+with its formula. In SIESTA with 16 GPUs: "Communication loss = 3.14% of E →
+Device Communication Efficiency = 72.7% (= max K / max (K + D))". The factors
+are ratios of maxima, so they are not 100% minus their own part, except
+Orchestration (100% minus the Orchestration loss, the arrow
+:math:`\max (K + D)`). The keys give the values of the Heterogeneous Model.
 
 The part of the factor of the section is in full colour, and the others in
 light colours (solid colours, the same as in the legend). Device Load Balance is :math:`\overline{K} / \max K`, Device
@@ -551,7 +562,9 @@ mean and the busiest GPU in a darker colour. The band in orange, from the mean
 to the maximum, is the useful computation that the other GPUs lack to reach
 the busiest one; its size and Device Load Balance (the mean divided by the
 maximum) are above the plot. With several executions, buttons select the
-execution. The height of the plot follows the length of the GPU names. Hover
+execution. The height of the plot follows the length of the GPU names, and
+with few GPUs the plot is narrower, so that the bars are not too wide (also in
+*Computation and communication of each GPU*). Hover
 a GPU to see its values and its kernel instances; all the GPUs are in
 ``gpu_distribution.csv``. A kernel instance is one execution of a kernel on
 the GPU. More instances in the busiest GPU point to
@@ -690,10 +703,15 @@ Offloading Efficiency
 **Host time model: Offloading** is the first figure of the section, as the
 Device time model in the Device factors. It follows the CPU execution model of
 the POP document (Figures 3 and 14): one bar per Host unit over the execution
-time E, with its useful computation U (blue) and its time in GPU calls W
+time E, in % of E (the time in seconds in the tooltip), with its useful
+computation U (blue) and its time in GPU calls W
 (green, one texture per type of call: launching, synchronization, memory,
 graph and other calls). Offloading Efficiency is :math:`\sum U / \sum (U +
-W)`, the parts in full colour. MPI and the other Host time (I/O, time without a
+W)`, the parts in full colour. The GPU calls are named **Offloading loss** in
+the legend: the longer the green part, the lower Offloading Efficiency. A key
+above the plot gives the loss and the factor over all the Host units, for
+example in SIESTA with 16 GPUs "Offloading loss = GPU calls W = 33.38% of U + W
+→ Offloading Efficiency = 66.6%". MPI and the other Host time (I/O, time without a
 Running state) are light red: they are not part of this factor, but of MPI Parallel
 Efficiency and Host Other Time Efficiency. When a Host unit drives one GPU, its
 synchronization is split into the time while its Device works and while it is
@@ -743,7 +761,9 @@ tabs with the same calls in the same order, as the kernel profile: the
 MPI; the tooltip gives it in seconds per Host process, which is calls ×
 duration of one call), the number of **calls** per Host process and the mean
 **duration of one call** (log scale). Without the number
-of calls, only the accumulated time is shown. A call takes a large share because it is
+of calls, only the accumulated time is shown. The GPU call profile and the
+kernel profile (and the plots of Microarchitectural Resource Utilization) are
+at most 1,000 px wide, so that on big screens the bars stay next to the names. A call takes a large share because it is
 made many times, as the launches of short kernels, or because each one is
 long, as waiting for the Device. It is Host time, not the duration of the
 operation on the Device.
@@ -755,19 +775,23 @@ Device Computation Scalability
 **Kernel time model: Computation Scalability** is the first figure of the
 section with two or more executions, in the style of the Device time model
 (the POP document has no figure for this factor). One bar per execution
-shows its kernel time :math:`K`, added over all its GPUs. The light blue part
-is the kernel time expected from the reference (the first execution): its
-kernel time in strong scaling, scaled by the work in weak and workload
-scaling. The purple part is the extra kernel time, the loss of the factor:
-Device Computation Scalability = expected / :math:`K`. A black mark shows the
-expected time; when the execution is faster, its bar ends before the mark and
+shows its kernel time :math:`K`, added over all its GPUs, in % of the kernel
+time expected from the reference (the first execution): its kernel time in
+strong scaling, scaled by the work in weak and workload scaling. The light
+blue part is the expected time, up to 100%. The purple part is the extra
+kernel time, named **Computation Scalability loss**: the longer the purple
+part, the lower Device Computation Scalability = expected / :math:`K` (the bar
+is 100% / DCS), as the key above the plot says. A
+black mark shows the expected time (100%); the seconds are in the label and
+in the tooltip; when the execution is faster, its bar ends before the mark and
 the factor is above 100%. When the executions do different work (weak or
 workload scaling), each bar is the kernel time divided by the work relative to
 the reference, so the mark is the kernel time of the reference in every
 execution; the measured :math:`K` and the work are in the tooltip. For
 example, for vLLM with batch sizes 1 and 256 (``--workload 1,256``), the
-kernel time per unit of work is 1.759 s and 0.048 s: Device Computation
-Scalability 3672%. The next blocks tell which kernels make the
+kernel time per unit of work is 1.759 s and 0.048 s (2.7% of the reference):
+Device Computation Scalability 3672%. In SIESTA with 4, 8 and 16 GPUs, the
+bars are 100%, 104.3% and 178.7% (DCS 100%, 95.9% and 56.0%). The next blocks tell which kernels make the
 difference and whether they do more work or use the GPU less.
 
 **Kernel profile (kernel time, instances and duration)**

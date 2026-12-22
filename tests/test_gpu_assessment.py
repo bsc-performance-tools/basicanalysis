@@ -398,7 +398,7 @@ class HostCallsTest(unittest.TestCase):
         html = ip._build_device_scaling_model_html(model, ['a', 'b'],
                                                    ['A', 'B'])
         for text in ('Useful: expected kernel time',
-                     'Computation Scalability: extra kernel time',
+                     'Computation Scalability loss: extra kernel time',
                      'Expected kernel time (reference)', 'DCS 80.0%'):
             self.assertIn(text, html)
         self.assertNotIn('per unit of work', html)
@@ -409,7 +409,9 @@ class HostCallsTest(unittest.TestCase):
         html = ip._build_device_scaling_model_html(work, ['a', 'b'],
                                                    ['A', 'B'])
         self.assertIn('per unit of work', html)
-        self.assertIn('work = 0.1953 s', html)
+        # In % of the reference (100%), the seconds next to it.
+        self.assertIn('(0.1953 s)', html)
+        self.assertIn('% of the kernel time of the reference (100%)', html)
         # One execution with the factor: no figure.
         self.assertEqual(gpuassessment.create_device_scaling_model(
             raw, ['a'], factors), {})
@@ -455,11 +457,19 @@ class HostCallsTest(unittest.TestCase):
         self.assertAlmostEqual(second['other_s'], 80.0e-6)
         self.assertIsNone(third['calls_s'])
         html = ip._build_host_time_model_html({'t': model}, ['t'], ['T'])
-        for text in ('Useful (U)', 'GPU calls: sync., Device working',
-                     'GPU calls: synchronization', 'MPI', 'T1', 'T2',
-                     'T1.2', 'only useful time'):
+        for text in ('Useful (U)', 'Offloading loss: sync., Device working',
+                     'Offloading loss: synchronization', 'MPI', 'T1', 'T2',
+                     'T1.2', 'only useful time',
+                     # The key: the loss and the factor over all the units.
+                     'Offloading loss = GPU calls W = ',
+                     'Offloading Efficiency = '):
             self.assertIn(text, html)
-        self.assertNotIn('GPU calls: graph', html)
+        useful = sum(unit['useful_s'] for unit in model['units'])
+        calls = sum(sum((unit['calls_s'] or {}).values())
+                    for unit in model['units'])
+        self.assertIn('Offloading Efficiency = {0:.1f}%'.format(
+            100.0 * useful / (useful + calls)), html)
+        self.assertNotIn('Offloading loss: graph calls', html)
         self.assertEqual(ip._build_host_time_model_html({}, ['t'], ['T']),
                          '')
 
