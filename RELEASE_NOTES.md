@@ -611,7 +611,8 @@
   Orchestration Efficiency, as in the definitions of the POP metrics. One bar
   per GPU with its execution time split by factor (useful K, Load Balance
   max K - K, Communication max(K + D) - max K, Orchestration E - max(K + D)),
-  with the part of the section in full colour and the others faded; the
+  with the part of the section in full colour and the others in solid light
+  colours (the same in the legend); the
   measured useful, data movement and idle time of the GPU are in the
   tooltip. Only Device times. In Device Orchestration Efficiency, the
   Orchestration part is split into the time with the GPU not created (Extrae:
@@ -631,7 +632,7 @@
   model: Offloading*, as the CPU execution model of the POP document: one bar
   per Host unit over the execution time, with U (blue), W (green, one texture
   per type of call; synchronization split by the state of the Device when the
-  unit drives one GPU), and MPI and the other Host time faded red. Up to 16
+  unit drives one GPU), and MPI and the other Host time in light red. Up to 16
   units; with more, the lowest, median and highest U / (U + W) and the one
   with most other time. Extrae: W and MPI of the main thread of each process.
 - Complementary Metrics reorganised (meeting with the POP team, 2026-12-21):

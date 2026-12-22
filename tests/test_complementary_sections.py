@@ -567,7 +567,13 @@ class DeviceModelTests(unittest.TestCase):
         # in the Host activity plot).
         html = ip._build_device_model_html(rows, ["a", "b"], ["A", "B"],
                                            "orchestration")
-        self.assertIn('"name":"Orchestration"', html.replace(" ", ""))
+        # The part of the factor in its colour, the others in solid light
+        # colours (no transparency: the legend has the colour of the bars).
+        self.assertIn('"color":"#4caf50"', html)
+        self.assertIn('"color":"%s"' % ip._model_colour("#5b9bd5", False),
+                      html)
+        self.assertNotIn('"#5b9bd5"', html)
+        self.assertNotIn('"opacity"', html)
         self.assertNotIn("Host: MPI", html)
         self.assertIn("next block, Host activity during the Orchestration time", html)
         self.assertEqual(ip._build_device_model_html({}, ["a"], ["A"],

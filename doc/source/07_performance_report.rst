@@ -530,8 +530,8 @@ useful computation :math:`K_g`, the data movement :math:`D_g` and the idle
 time :math:`I_g`, is in the tooltip of the bar; a second plot with these
 times would take too much space with many GPUs.
 
-The part of the factor of the section is in full colour, and the others are
-faded. Device Load Balance is :math:`\overline{K} / \max K`, Device
+The part of the factor of the section is in full colour, and the others in
+light colours (solid colours, the same as in the legend). Device Load Balance is :math:`\overline{K} / \max K`, Device
 Communication Efficiency :math:`\max K / \max (K + D)` and Device
 Orchestration Efficiency :math:`\max (K + D) / E`. The Communication and
 Orchestration parts are the same in every GPU, because they come from the
@@ -631,7 +631,7 @@ What the Host does during the idle time is in the next block.
 
 **Host activity during the Orchestration time** is the same figure as the
 Device time model above: the same GPUs, the same axis and the same parts, the
-other factors faded. Only the Orchestration part changes: in each GPU it is
+other factors in light colours. Only the Orchestration part changes: in each GPU it is
 split by what the Host thread of its process does while the GPU is idle, with
 one texture per activity: other work (no MPI or GPU call), MPI, launching,
 synchronization, memory calls, graph calls and other GPU calls. So each green
@@ -689,8 +689,8 @@ the POP document (Figures 3 and 14): one bar per Host unit over the execution
 time E, with its useful computation U (blue) and its time in GPU calls W
 (green, one texture per type of call: launching, synchronization, memory,
 graph and other calls). Offloading Efficiency is :math:`\sum U / \sum (U +
-W)`, the parts in full colour. MPI and the other Host time (I/O, time without a Running state)
-are faded red: they are not part of this factor, but of MPI Parallel
+W)`, the parts in full colour. MPI and the other Host time (I/O, time without a
+Running state) are light red: they are not part of this factor, but of MPI Parallel
 Efficiency and Host Other Time Efficiency. When a Host unit drives one GPU, its
 synchronization is split into the time while its Device works and while it is
 idle. The tooltip gives U / (U + W) of each unit. With more than 16 Host

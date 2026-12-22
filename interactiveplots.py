@@ -3886,7 +3886,7 @@ HOST_OFFLOAD_BAR = [
 # useful U (blue), the GPU calls W (green, one texture per type of call),
 # MPI and the other Host time (red, Not useful in POP). Offloading
 # Efficiency = U / (U + W) in full colour; MPI (MPI Parallel Efficiency)
-# and the other time (Host Other Time Efficiency) faded.
+# and the other time (Host Other Time Efficiency) in light colours.
 HOST_MODEL_PARTS = [
     # (key, name, colour, texture, part of Offloading Efficiency)
     ("useful", "Useful (U)", "#5b9bd5", "", True),
@@ -3990,10 +3990,10 @@ def _build_host_time_model_html(models, trace_list, trace_labels):
             xs = [_host_model_part(units[index], key) for index in picks]
             ratios = [_host_model_offload(units[index]) for index in picks]
             fig.add_trace(go.Bar(
-                y=names, x=xs, orientation="h", name=name,
+                y=names, x=xs, orientation="h",
+                name=name,
                 showlegend=visible, visible=visible,
-                marker=dict(color=colour,
-                            opacity=1.0 if offload else DEVICE_MODEL_FADED,
+                marker=dict(color=_model_colour(colour, offload),
                             line=dict(color="#ffffff", width=1),
                             pattern=dict(shape=shape, fgcolor="#ffffff",
                                          size=8, solidity=0.35)),
@@ -4053,7 +4053,7 @@ def _build_host_time_model_html(models, trace_list, trace_labels):
         "and its time in GPU "
         "calls W (green, one texture per type of call). "
         "<strong>Offloading Efficiency</strong> = &Sigma;U / &Sigma;(U + W), "
-        "the parts in full colour. The faded red parts are not part of it: "
+        "the parts in full colour. The parts in light red are not part of it: "
         "MPI is the loss of MPI Parallel Efficiency, and the other Host time "
         "(I/O, no Running state) the loss of Host Other Time Efficiency. "
         "Synchronization is split by the state of the Device of the unit "
@@ -5481,7 +5481,7 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
 # Communication (max(K + D) - max K) and Orchestration (E - max(K + D)); the
 # measured K, D and I are in the hover (the bars of the measured time take
 # too much space with many GPUs). The factor of the section in full colour,
-# the others faded. Colours of the POP document.
+# the others without it. Colours of the POP document.
 DEVICE_MODEL_FACTORS = [
     # (focus key, name, colour)
     (None, "Useful", "#5b9bd5"),
@@ -5489,7 +5489,28 @@ DEVICE_MODEL_FACTORS = [
     ("comm", "Communication Eff.", "#ff4fc4"),
     ("orchestration", "Orchestration", "#4caf50"),
 ]
-DEVICE_MODEL_FADED = 0.3
+# The parts of the factor of the section in their colour; the other parts
+# in a solid light colour ("light": the colour mixed with white) or grey
+# ("grey"). Solid colours, not transparency: the legend shows the same
+# colour as the bars.
+MODEL_CONTEXT_STYLE = "light"
+MODEL_CONTEXT_WHITE = 0.65
+
+
+def _model_colour(colour, focus):
+    """Colour of a part of a time model: its colour for the factor of the
+    section, a solid light or grey colour for the others."""
+    if focus:
+        return colour
+    red, green, blue = (int(colour[index:index + 2], 16)
+                        for index in (1, 3, 5))
+    if MODEL_CONTEXT_STYLE == "grey":
+        level = 0.299 * red + 0.587 * green + 0.114 * blue
+        red = green = blue = level
+    mixed = [round(value + (255 - value) * MODEL_CONTEXT_WHITE)
+             for value in (red, green, blue)]
+    return "#{0:02x}{1:02x}{2:02x}".format(*mixed)
+
 # With more GPUs, only some of them (the busiest, the least idle, the median
 # and the least busy); all are in gpu_distribution.csv.
 DEVICE_MODEL_MAX_GPUS = 16
@@ -5635,7 +5656,7 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
             # Communication, Orchestration.
             column = {None: 0, "load_balance": 3, "comm": 4,
                       "orchestration": 5}[key]
-            opacity = 1.0 if key == focus else DEVICE_MODEL_FADED
+            in_focus = key == focus
             xs = [values["gpus"][index][column] for index in picks]
             if key == "orchestration" and orch_parts:
                 for part_name, shape, shares in orch_parts:
@@ -5643,9 +5664,10 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
                         continue
                     part_xs = [x * share for x, share in zip(xs, shares)]
                     fig.add_trace(go.Bar(
-                        y=names, x=part_xs, orientation="h", name=part_name,
+                        y=names, x=part_xs, orientation="h",
+                        name=part_name,
                         showlegend=legend, visible=visible,
-                        marker=dict(color=colour, opacity=opacity,
+                        marker=dict(color=_model_colour(colour, in_focus),
                                     line=dict(color="#ffffff", width=1),
                                     pattern=dict(shape=shape,
                                                  fgcolor="#ffffff", size=7,
@@ -5661,9 +5683,10 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
                             + "<extra></extra>")))
                 continue
             fig.add_trace(go.Bar(
-                y=names, x=xs, orientation="h", name=name,
+                y=names, x=xs, orientation="h",
+                name=name,
                 showlegend=legend, visible=visible,
-                marker=dict(color=colour, opacity=opacity,
+                marker=dict(color=_model_colour(colour, in_focus),
                             line=dict(color="#ffffff", width=1)),
                 customdata=custom(xs),
                 hovertemplate=("<b>%{y}</b><br>" + name + ": %{x:.4f} s "
@@ -5753,8 +5776,8 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
     note = (
         "Each bar is the execution time E of a GPU split by factor: its "
         "useful computation K (at least one compute kernel, blue) and the "
-        "loss of each factor. " + parts[focus] + "; the other parts are "
-        "faded. Hover a bar to see its values and the measured time of the "
+        "loss of each factor. " + parts[focus] + "; the other parts are in "
+        "light colours. Hover a bar to see its values and the measured time of the "
         "GPU: K, data movement D (communication not overlapping with "
         "computation) and idle time I.")
     if any(len(rows[trace]) > DEVICE_MODEL_MAX_GPUS for trace, _l in shown):
@@ -5768,8 +5791,9 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
             "Orchestration part of each GPU (green, E &minus; "
             "max&nbsp;(K&nbsp;+&nbsp;D), the same length in every GPU) is "
             "split by what the Host thread of its process does while the "
-            "GPU is idle, one texture per activity; the other parts are "
-            "faded. For the least idle GPU the Orchestration part is its "
+            "GPU is idle, one texture per activity; the other parts are in "
+            "light colours. "
+            "For the least idle GPU the Orchestration part is its "
             "whole idle time, so the split is measured. The other GPUs are "
             "idle longer and the trace does not tell which idle intervals "
             "make the Orchestration part: their split has the shares of the "
