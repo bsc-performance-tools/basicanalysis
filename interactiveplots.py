@@ -3963,16 +3963,39 @@ def _build_device_scaling_model_html(models, trace_list, trace_labels):
     if len(shown) < 2:
         return ""
     names = [html.escape(label) for _trace, label in shown]
-    kernel = [models[trace]["kernel_s"] for trace, _l in shown]
-    expected = [models[trace]["expected_s"] for trace, _l in shown]
+    measured = [models[trace]["kernel_s"] for trace, _l in shown]
     dcs = [models[trace]["dcs"] for trace, _l in shown]
     devices = [models[trace].get("devices") or 0 for trace, _l in shown]
-    custom = [[k, e, d, int(g)] for k, e, d, g
-              in zip(kernel, expected, dcs, devices)]
-    hover = ("<b>%{y}</b><br>Kernel time of the GPUs K: %{customdata[0]:.4g} "
-             "s (%{customdata[3]} GPUs)<br>Expected from the reference: "
-             "%{customdata[1]:.4g} s<br>Device Computation Scalability: "
-             "%{customdata[2]:.2f}%<extra></extra>")
+    # Work of each execution relative to the reference (1 in strong
+    # scaling): expected / K of the reference. With other work, the bars
+    # are the kernel time per unit of work, so that they can be compared:
+    # the expected time is then the kernel time of the reference in every
+    # execution.
+    reference = models.get(trace_list[0])
+    work = [models[trace]["expected_s"] / reference["kernel_s"]
+            if reference else 1.0 for trace, _l in shown]
+    per_work = any(abs(value - 1.0) > 1e-6 for value in work)
+    if per_work:
+        kernel = [k / w for k, w in zip(measured, work)]
+        expected = [reference["kernel_s"]] * len(shown)
+    else:
+        kernel = measured
+        expected = [models[trace]["expected_s"] for trace, _l in shown]
+    custom = [[k, e, d, int(g), m, w] for k, e, d, g, m, w
+              in zip(kernel, expected, dcs, devices, measured, work)]
+    if per_work:
+        hover = ("<b>%{y}</b><br>Kernel time of the GPUs K: "
+                 "%{customdata[4]:.4g} s (%{customdata[3]} GPUs), work "
+                 "%{customdata[5]:.4g} &times; the reference<br>Per unit of "
+                 "work: %{customdata[0]:.4g} s; reference: "
+                 "%{customdata[1]:.4g} s<br>Device Computation Scalability: "
+                 "%{customdata[2]:.2f}%<extra></extra>")
+    else:
+        hover = ("<b>%{y}</b><br>Kernel time of the GPUs K: "
+                 "%{customdata[0]:.4g} s (%{customdata[3]} GPUs)<br>Expected "
+                 "from the reference: %{customdata[1]:.4g} s<br>Device "
+                 "Computation Scalability: %{customdata[2]:.2f}%"
+                 "<extra></extra>")
     fig = go.Figure()
     fig.add_trace(go.Bar(
         y=names, x=[min(k, e) for k, e in zip(kernel, expected)],
@@ -3995,11 +4018,13 @@ def _build_device_scaling_model_html(models, trace_list, trace_labels):
                     line=dict(width=2.5, color="#1a1a1a")),
         customdata=custom, hovertemplate=hover))
     longest = max(max(kernel), max(expected))
-    for name, k, e, value in zip(names, kernel, expected, dcs):
+    for name, k, e, value, w in zip(names, kernel, expected, dcs, work):
+        text = ("K / work = {0:.4g} s".format(k) if per_work
+                else "K = {0:.4g} s".format(k))
         fig.add_annotation(
             x=max(k, e), y=name, xanchor="left", xshift=8, showarrow=False,
             font=dict(size=12),
-            text="K = {0:.4g} s, <b>DCS {1:.1f}%</b>".format(k, value))
+            text=text + ", <b>DCS {0:.1f}%</b>".format(value))
     height = 150 + 46 * len(shown)
     fig.update_layout(
         height=height, autosize=True, barmode="stack", bargap=0.35,
@@ -4007,7 +4032,9 @@ def _build_device_scaling_model_html(models, trace_list, trace_labels):
         legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0.0,
                     xanchor="left", traceorder="normal"),
         paper_bgcolor="white", plot_bgcolor="white")
-    fig.update_xaxes(title_text="Kernel time of all the GPUs (s)",
+    fig.update_xaxes(title_text=(
+        "Kernel time of all the GPUs per unit of work (s; work of the "
+        "reference = 1)" if per_work else "Kernel time of all the GPUs (s)"),
                      range=[0, 1.35 * longest], showgrid=True,
                      gridcolor="#e3e8ee", zeroline=False, ticksuffix=" s")
     fig.update_yaxes(autorange="reversed", automargin=True)
@@ -4022,6 +4049,12 @@ def _build_device_scaling_model_html(models, trace_list, trace_labels):
         "the execution is faster, the bar ends before the mark and the "
         "factor is above 100%. Which kernels make the difference is in the "
         "next blocks and in Kernel profile (total time), in Other Views.")
+    if per_work:
+        note += (" The executions do different work (weak or workload "
+                 "scaling): each bar is the kernel time divided by the work "
+                 "relative to the reference, so the expected time is the "
+                 "kernel time of the reference in every execution. The "
+                 "measured K and the work are in the tooltip.")
     return ("<p class='trace-header-note'>" + note + "</p>"
             "<div class='cm-gpu-plot' role='img' aria-label='Kernel time "
             "model: the kernel time of each execution against the kernel "

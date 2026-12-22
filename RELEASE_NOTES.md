@@ -633,7 +633,9 @@
   one bar per execution with its kernel time added over all its GPUs, the
   part expected from the reference in light blue (scaled by the work in
   weak and workload scaling) and the extra kernel time in purple, with a
-  mark at the expected time and the factor at the end of each bar.
+  mark at the expected time and the factor at the end of each bar. With
+  different work (weak or workload scaling), the bars are the kernel time per
+  unit of work.
 - Complementary Metrics, Offloading Efficiency: new first figure *Host time
   model: Offloading*, as the CPU execution model of the POP document: one bar
   per Host unit over the execution time, with U (blue), W (green, one texture

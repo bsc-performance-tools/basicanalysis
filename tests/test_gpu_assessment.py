@@ -401,6 +401,15 @@ class HostCallsTest(unittest.TestCase):
                      'Computation Scalability: extra kernel time',
                      'Expected kernel time (reference)', 'DCS 80.0%'):
             self.assertIn(text, html)
+        self.assertNotIn('per unit of work', html)
+        # Workload scaling: b does 256 times the work of a; the bars are
+        # the kernel time per unit of work, the mark the reference.
+        work = {'a': dict(model['a']), 'b': dict(
+            model['b'], dcs=2048.0, expected_s=5.0 * 20.48)}
+        html = ip._build_device_scaling_model_html(work, ['a', 'b'],
+                                                   ['A', 'B'])
+        self.assertIn('per unit of work', html)
+        self.assertIn('work = 0.1953 s', html)
         # One execution with the factor: no figure.
         self.assertEqual(gpuassessment.create_device_scaling_model(
             raw, ['a'], factors), {})

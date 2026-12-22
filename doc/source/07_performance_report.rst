@@ -752,7 +752,13 @@ kernel time in strong scaling, scaled by the work in weak and workload
 scaling. The purple part is the extra kernel time, the loss of the factor:
 Device Computation Scalability = expected / :math:`K`. A black mark shows the
 expected time; when the execution is faster, its bar ends before the mark and
-the factor is above 100%. The next blocks tell which kernels make the
+the factor is above 100%. When the executions do different work (weak or
+workload scaling), each bar is the kernel time divided by the work relative to
+the reference, so the mark is the kernel time of the reference in every
+execution; the measured :math:`K` and the work are in the tooltip. For
+example, for vLLM with batch sizes 1 and 256 (``--workload 1,256``), the
+kernel time per unit of work is 1.759 s and 0.048 s: Device Computation
+Scalability 3672%. The next blocks tell which kernels make the
 difference and whether they do more work or use the GPU less.
 
 **Kernel profile (share, instances and duration)**
