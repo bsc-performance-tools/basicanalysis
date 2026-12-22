@@ -1252,43 +1252,15 @@ WORK_RATIO_ORDER = list(gpuassessment.mod_work_ratio_doc)
 # the answer is in another section. Every block with a title needs an item
 # (tests/test_complementary_sections.py), so update it with the blocks.
 COMPLEMENTARY_SECTIONS = OrderedDict([
-    ("characterization", {
-        "title": "Kernel Time Distribution",
-        "question": "Which kernels take the time, and how long does each "
-                    "launch run?",
-        "blocks": [
-            ("kernel_plot", "Kernel profile (share, launches and duration)"),
-            ("kernel_config", "Kernel profile (launch configuration)"),
-            # Only without the table of the kernels.
-            ("characterization", "Kernel time"),
-        ],
-        "reading": [
-            ("kernel_plot", "Which kernels are worth analysing?",
-             "those with the largest share. The Device factors are based on "
-             "the useful computation time, so start here."),
-            ("kernel_plot", "Why does a kernel take a large share?",
-             "it is launched many times, or each launch is long."),
-            ("kernel_plot", "Are there many short launches?",
-             "their launch cost can be comparable to their duration. Continue "
-             "with Offloading Efficiency and Device Orchestration "
-             "Efficiency."),
-            ("kernel_config", "Are all the launches of a kernel similar?",
-             "a wide Min\u2013Max range next to the mean shows launches of "
-             "very different length."),
-            ("kernel_config",
-             "Does the launch configuration give enough work to the GPU?",
-             "a grid with fewer blocks than the GPU has SMs leaves SMs idle.",
-             ("kernel_config", "Grid (blocks)")),
-        ],
-    }),
+    # Efficiency Metrics: one section per factor of the Heterogeneous Model,
+    # with the direct evidence of the factor.
     ("gpu_distribution", {
         "title": "Device Load Balance",
         "factor": "dev_load_balance",
         "question": "Do all the GPUs have the same useful computation time?",
         "blocks": [
-            ("gpu_plot", "Useful computation time and launches of each GPU"),
-            ("gpu_distribution", "Busiest GPU and mean of the GPUs"),
-            ("gpu_imbalance", "Kernel profile (busiest GPU minus the mean)"),
+            ("gpu_plot", "Useful computation time and kernel instances of "
+                         "each GPU"),
         ],
         "reading": [
             ("gpu_plot",
@@ -1296,47 +1268,30 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              "a few GPUs far from the mean point to those GPUs or their "
              "nodes; differences in all of them, to the distribution of the "
              "work."),
-            ("gpu_distribution", "Does the busiest GPU have more work?",
-             "more launches than the mean point to the distribution of the "
-             "work."),
-            ("gpu_distribution", "Are its kernels longer?",
-             "the same launches with a longer duration point to larger "
+            ("gpu_plot", "Does the busiest GPU have more work?",
+             "more kernel instances than the mean point to the distribution "
+             "of the work; the same instances with more time, to longer "
              "kernels or a slower GPU."),
-            ("gpu_imbalance", "Which kernels make the difference?",
-             "those with the largest values to the right take more time in "
-             "the busiest GPU than in the mean of the GPUs."),
+            ("gpu_plot", "Which kernels make the difference?",
+             "see Kernel profile (busiest GPU minus the mean) in Other "
+             "Views.", ("gpu_imbalance", "")),
         ],
     }),
     ("device_comm", {
         "title": "Device Communication Efficiency",
         "factor": "dev_comm_eff",
-        "question": "How much do the GPUs communicate without computing, and "
-                    "in which operations?",
+        "question": "How much do the GPUs communicate without computing?",
         "blocks": [
             ("gpu_time", "Computation and communication of each GPU"),
-            ("device_comm", "Communication operations"),
-            ("copy_sizes", "Copies by size"),
             ("comm_weight", "Amount of communication"),
         ],
         "reading": [
             ("gpu_time", "Which GPU limits the factor?",
              "the factor is the maximum computation divided by the maximum "
              "computation + communication; they can be in different GPUs."),
-            ("device_comm", "Which operations take the time?",
-             "those with the largest Outside value. Only the communication "
-             "outside the compute kernels lowers the factor; the Overlap "
-             "does not."),
-            ("device_comm", "Are the operations of one type similar?",
-             "a median far from the mean, or a maximum far from the median, "
-             "means operations of very different duration."),
-            ("device_comm", "Does the communication grow with the executions?",
-             "the ratios to the first execution show whether there are more "
-             "calls per GPU, or longer ones.",
-             ("device_comm", "<th>Execution</th>")),
-            ("copy_sizes", "Are there many small copies?",
-             "a size range with many copies, a large share of the time and "
-             "few bytes. The fixed cost of each copy dominates; group "
-             "them."),
+            ("gpu_time", "Which operations take the time?",
+             "see Device Communication Operations in Other Views.",
+             ("device_comm", "")),
             ("comm_weight", "Can little communication lower the "
                             "factor?",
              "yes. The factor compares it with the time the GPU works, not "
@@ -1350,8 +1305,6 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "question": "Are the GPUs idle, and what does the Host do meanwhile?",
         "blocks": [
             ("idle", "Time of the GPUs and Host activity"),
-            ("idle_each", "Idle time of each GPU"),
-            ("streams", "Streams of each process"),
             ("host_mpi", "Kernels running during Host MPI"),
         ],
         "reading": [
@@ -1367,13 +1320,11 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              ("host_calls", "Host Time in MPI")),
             ("idle", "Are the launches the limit?",
              "short kernels do not keep the GPU busy between launches. See "
-             "Kernel Time Distribution."),
-            ("idle_each", "Are some GPUs more idle than others?",
-             "the least idle GPU gives the factor; the others also have less "
-             "computation or communication. See Device Load Balance."),
-            ("streams", "Do the kernels of a process run at the same time?",
-             "with one stream, or streams that are not busy together, they "
-             "run one after the other."),
+             "the duration of the kernels in Device Computation "
+             "Scalability."),
+            ("idle", "Are some GPUs more idle than others?",
+             "compare the least and the most idle GPU in the table; each GPU "
+             "is in Idle time of each GPU, in Other Views."),
             ("host_mpi", "Do kernels run during the MPI calls?",
              "when most of the MPI time has no kernel running, the "
              "communication and the computation do not overlap."),
@@ -1384,10 +1335,10 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "factor": "dev_offload_eff",
         "question": "Which GPU calls take the time of the Host?",
         "blocks": [
-            ("host_offload", "Host time outside MPI"),
+            ("host_offload", "Host time: useful computation and GPU calls"),
+            ("host_calls", "Whole Host time (MPI included)"),
             ("host_calls_plot",
              "GPU call profile (share, calls and duration)"),
-            ("host_calls", "Whole Host time (MPI included)"),
         ],
         "reading": [
             ("host_offload", "Does the Host wait for the Device?",
@@ -1395,28 +1346,27 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              "Host has nothing else to do; while the Device is idle, it is "
              "lost time for both."),
             ("host_offload", "Does the Host spend its time launching kernels?",
-             "many launches of short kernels. See Kernel Time "
-             "Distribution."),
+             "many instances of short kernels. See the duration of the "
+             "kernels in Device Computation Scalability."),
             ("host_offload", "Is it memory management?",
              "repeated allocations or small copies can be reused or "
              "grouped."),
-            ("host_calls_plot", "Many calls or long calls?",
-             "compare the number of calls and the mean duration of the calls "
-             "with the largest share."),
             ("host_calls", "How much of the whole run is it?",
              "the factor does not count the MPI time. When MPI takes most of "
              "the Host time, the GPU calls are a small part of the run.",
              ("host_calls", "Host Time in MPI")),
+            ("host_calls_plot", "Many calls or long calls?",
+             "compare the number of calls and the mean duration of the calls "
+             "with the largest share."),
         ],
     }),
     ("computation", {
         "title": "Device Computation Scalability",
         "factor": "dev_comp_scale",
-        "question": "Why does the kernel time change: more work, or a "
-                    "different use of the GPU?",
+        "question": "Which kernels take the time, and why does it change: "
+                    "more work, or a different use of the GPU?",
         "blocks": [
-            ("kernel_added", "Kernel profile (total time)"),
-            ("kernel_scaling", "Kernel profile (change of the time)"),
+            ("kernel_plot", "Kernel profile (share, instances and duration)"),
             ("hwc_work", "Work of the kernels (GPU counters, in seconds)"),
             ("counters", "Computational resources and device memory "
                          "(relative to the kernel time)"),
@@ -1426,17 +1376,19 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("counters_missing", None),
         ],
         "reading": [
-            ("kernel_added", "Which kernels make the kernel time grow?",
-             "those in colour. They are not always the kernels that take the "
-             "most time."),
-            ("kernel_scaling", "How much of the change comes from each "
-                               "kernel?",
-             "its % of the change; a negative value goes in the opposite "
-             "direction."),
-            (None, "Why does the time of a kernel grow?",
-             "more launches whose duration does not decrease in the same "
-             "proportion, or longer launches. See its launches and duration "
-             "in Kernel Time Distribution.", ("kernel_added", "")),
+            ("kernel_plot", "Which kernels are worth analysing?",
+             "those with the largest share. The Device factors are based on "
+             "the useful computation time, so start here."),
+            ("kernel_plot", "Why does a kernel take a large share?",
+             "it runs many times (instances), or each instance is long."),
+            ("kernel_plot", "Are there many short instances?",
+             "their launch cost can be comparable to their duration. Continue "
+             "with Offloading Efficiency and Device Orchestration "
+             "Efficiency."),
+            ("kernel_plot", "Which kernels make the kernel time grow?",
+             "the last kernels of the plot, when they are not among the "
+             "largest; all of them are in Kernel profile (total time), in "
+             "Other Views.", ("kernel_added", "")),
             # GPU counters.
             ("hwc_work", "Do the kernels do more work?",
              "when the work of the counters grows like the kernel time, there "
@@ -1456,18 +1408,90 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              "not issue instructions, the second one."),
         ],
     }),
+    # Other Views: details of specific components and operations (kernels,
+    # communication operations, GPUs and streams), not the evidence of one
+    # factor.
+    ("other_kernels", {
+        "title": "Kernels",
+        "group": "other",
+        "question": "Which kernels make the difference between the GPUs and "
+                    "between the executions?",
+        "blocks": [
+            ("kernel_added", "Kernel profile (total time)"),
+            ("gpu_imbalance", "Kernel profile (busiest GPU minus the mean)"),
+        ],
+        "reading": [
+            ("kernel_added", "Which kernels make the kernel time grow?",
+             "those in colour. They are not always the kernels that take the "
+             "most time. Their instances and duration are in Device "
+             "Computation Scalability."),
+            ("gpu_imbalance", "Which kernels make the busiest GPU different?",
+             "those with the largest values to the right take more time in "
+             "the busiest GPU than in the mean of the GPUs."),
+        ],
+    }),
+    ("other_comm", {
+        "title": "Device Communication Operations",
+        "group": "other",
+        "question": "Which communication operations take the time of the "
+                    "GPUs?",
+        "blocks": [
+            ("device_comm", "Communication operations"),
+            ("copy_sizes", "Copies by size"),
+        ],
+        "reading": [
+            ("device_comm", "Which operations take the time?",
+             "those with the largest Not overlapping value. Only the "
+             "communication not overlapping with computation lowers Device "
+             "Communication Efficiency; the Overlap does not."),
+            ("device_comm", "Are the operations of one type similar?",
+             "a median far from the mean, or a maximum far from the median, "
+             "means operations of very different duration."),
+            ("device_comm", "Does the communication grow with the executions?",
+             "the ratios to the first execution show whether there are more "
+             "calls per GPU, or longer ones.",
+             ("device_comm", "<th>Execution</th>")),
+            ("copy_sizes", "Are there many small copies?",
+             "a size range with many copies, a large share of the time and "
+             "few bytes. The fixed cost of each copy dominates; group "
+             "them."),
+        ],
+    }),
+    ("other_gpus", {
+        "title": "GPUs and Streams",
+        "group": "other",
+        "question": "How idle is each GPU, and do the streams of a process "
+                    "run at the same time?",
+        "blocks": [
+            ("idle_each", "Idle time of each GPU"),
+            ("streams", "Streams of each process"),
+        ],
+        "reading": [
+            ("idle_each", "Are some GPUs more idle than others?",
+             "the least idle GPU gives Device Orchestration Efficiency; the "
+             "others also have less computation or communication. See Device "
+             "Load Balance."),
+            ("streams", "Do the kernels of a process run at the same time?",
+             "with one stream, or streams that are not busy together, they "
+             "run one after the other."),
+        ],
+    }),
+])
+
+# Headings of the two groups of sections.
+COMPLEMENTARY_GROUPS = OrderedDict([
+    ("efficiency", ("Efficiency Metrics",
+                    "The evidence of each factor of the Heterogeneous "
+                    "Model.")),
+    ("other", ("Other Views",
+               "Details of the kernels, the communication operations, the "
+               "GPUs and the streams.")),
 ])
 
 # Indicator tables of the sections: groups = [(group label or None, [(metric
 # key, row label)])].
 COMPLEMENTARY_CARDS = OrderedDict([
     # ---- Times ----
-    ("characterization", {
-        "table_label": "Kernel execution",
-        "groups": [(None, [
-            ("dev_kernel_time", "Kernel Time"),
-        ])],
-    }),
     ("streams", {
         "table_label": "Streams",
         "groups": [(None, [
@@ -1478,31 +1502,17 @@ COMPLEMENTARY_CARDS = OrderedDict([
              "Most Streams Running Kernels at Once"),
         ])],
     }),
-    # Extrae GPU traces: the work of each GPU (where the imbalance is).
-    ("gpu_distribution", {
-        "table_label": "Work of the GPUs",
-        "extrae_groups": [(None, [
-            # Only when processes share a GPU (_build_complementary_cards).
-            ("dev_processes_per_gpu", "Processes per GPU"),
-            ("dev_gpu_active_mean", "Useful Computation Time per GPU, Mean"),
-            ("dev_gpu_active_max", "Useful Computation Time per GPU, Maximum"),
-            ("dev_busiest_launches_diff",
-             "Busiest GPU: Kernel Launches vs the Mean"),
-            ("dev_busiest_duration_diff",
-             "Busiest GPU: Mean Kernel Duration vs All the GPUs"),
-        ])],
-    }),
     # The time of the communication. Its operations (memcpy, memset, NCCL) are
     # Device communication operations (memcpy, memset, NCCL kernels).
     ("device_comm", {
-        "table_label": "Device communication outside compute kernels",
+        "table_label": "Device communication not overlapping with computation",
         # Extrae and nsys2prv: D = busy time - compute kernel time, and
         # its three bases (FR-05.1 of the SIESTA requirements addendum).
         "groups": [("Time, mean of the GPUs", [
             ("dev_execution_time", "Execution time"),
             ("dev_compute_time_mean", "Compute kernels"),
-            ("dev_comm_time_mean", "Communication outside compute kernels"),
-        ]), ("Communication outside compute kernels, as % of", [
+            ("dev_comm_time_mean", "Communication not overlapping with computation"),
+        ]), ("Communication not overlapping with computation, as % of", [
             ("dev_transfer_gpu_pct", "Execution time"),
             ("dev_transfer_busy_pct",
              "GPU busy time (compute kernels + communication)"),
@@ -1525,7 +1535,7 @@ COMPLEMENTARY_CARDS = OrderedDict([
         "groups": [(None, [
             ("dev_compute_gpu_pct",
              "Compute kernels, mean of the GPUs (% of the execution time)"),
-            ("dev_transfer_gpu_pct", "Communication outside compute kernels, "
+            ("dev_transfer_gpu_pct", "Communication not overlapping with computation, "
              "mean of the GPUs (% of the execution time)"),
             ("dev_idle_time", "Idle time, mean of the GPUs"),
             ("dev_idle_pct",
@@ -3672,7 +3682,7 @@ def _build_device_hwc_scope_note_html(printable=False):
                 time</em> divides the integral by the compute kernel time;
                 the counters also count the communication kernels (NCCL,
                 <code>--comm-kernels</code>), so read it when the
-                Communication Time Outside Compute Kernels (Device
+                Communication Time Not Overlapping with Computation (Device
                 Communication Efficiency) is small.
                 <em>Relative to GPU Active</em> divides it by the GR Active
                 integral, so idle periods do not count.
@@ -3781,8 +3791,10 @@ def _build_complementary_guidance_html():
             factors of it. Start from the factor that loses the most in the
             Heterogeneous Model table, and open the section with its name:
             the arrow next to the factor in that table also opens it.
-            <strong>Kernel Time Distribution</strong> is common to all the
-            Device factors.
+            The sections are in two groups: <strong>Efficiency
+            Metrics</strong>, one section for each factor with its evidence,
+            and <strong>Other Views</strong>, with the details of the
+            kernels, the communication operations, the GPUs and the streams.
         </p>
         <p>
             Each section has its own note <strong>How to read this
@@ -4205,7 +4217,7 @@ def _kernel_growth_sentence(kernels, shown, traces, labels):
         text += " and <strong>{0:.0f}% of its increase</strong>".format(
             100.0 * added / increase)
     return ("<p>" + text + ". The kernels that take the most time are in "
-            "Kernel Time Distribution.</p>")
+            "Device Computation Scalability.</p>")
 
 
 def _build_kernel_added_bar_html(kernels, trace_list, trace_labels):
@@ -4281,16 +4293,17 @@ def _build_kernel_added_bar_html(kernels, trace_list, trace_labels):
         "<strong>Colours</strong>: the kernels whose time grows the most from "
         "{0}, at most {1}. <strong>Grey</strong>: all the other kernels "
         "together. In brackets, the change of the total from {0}. Their "
-        "launches and duration of one launch are in Kernel Time "
-        "Distribution.".format(
+        "instances and duration are in Device Computation "
+        "Scalability; the change of the time of each kernel is in "
+        "<code>kernel_scaling.csv</code>.".format(
             labels[0], KERNEL_ADDED_ROWS) if shown else
         "No kernel takes more time than in {0}.".format(labels[0]))
     return (_kernel_growth_sentence(kernels, shown, traces, labels) +
             "<p class='trace-header-note'>Kernel time: the measured duration "
-            "of the launches, added over all the GPUs. " + explain + "</p>"
+            "of the instances, added over all the GPUs. " + explain + "</p>"
             "<div class='cm-host-bar' role='img' aria-label='Kernel time of "
             "each execution: the kernels that add the most time and all the "
-            "others (values in the table below)'>"
+            "others (values in kernel_scaling.csv)'>"
             + _io_plot_html(fig) + "</div>")
 
 
@@ -4525,8 +4538,8 @@ def _build_kernel_config_plot_html(kernels, trace_list, trace_labels):
         rows=1, cols=3, shared_yaxes=True, horizontal_spacing=0.05,
         subplot_titles=(
             "<b>Share</b><br><sup>% of the kernel time</sup>",
-            "<b>Launches</b><br><sup>number of executions</sup>",
-            "<b>Duration of one launch</b><br><sup>µs, log scale; point: "
+            "<b>Instances</b><br><sup>number of executions</sup>",
+            "<b>Duration of one instance</b><br><sup>µs, log scale; point: "
             "mean, line: min. to max., dashed: {:g} µs</sup>".format(
                 KERNEL_SHORT_US)))
     executions = 0
@@ -4543,7 +4556,7 @@ def _build_kernel_config_plot_html(kernels, trace_list, trace_labels):
                   for row, entry in zip(shown, entries)]
         hover = ("<b>%{customdata[0]}</b><br>" + html.escape(label)
                  + "<br>%{customdata[1]:.2f}% of the kernel time"
-                 "<br>%{customdata[2]:,.0f} launches, mean "
+                 "<br>%{customdata[2]:,.0f} instances, mean "
                  "%{customdata[3]:,.1f} µs"
                  "<br>min–max %{customdata[4]} µs<extra></extra>")
         values = (
@@ -4610,16 +4623,17 @@ def _build_kernel_config_plot_html(kernels, trace_list, trace_labels):
     fig.update_yaxes(showticklabels=False, row=1, col=3)
     return (
                 "<p class='trace-header-note'>Kernel time: the measured duration of "
-        "all the launches of a kernel, added up. A kernel can take a large "
-        "share because it is launched many times (Launches) or because each "
-        "launch is long (Duration)." + (
+        "all the instances of a kernel, added up. A kernel can take a large "
+        "share because it runs many times (Instances) or because each "
+        "instance is long (Duration). Hover a name for the full kernel name; "
+        "all the kernels are in <code>kernel_launch_config.csv</code>." + (
             " The last {} kernel(s) are not among the largest, but their "
             "time grows the most from {} (Device Computation "
             "Scalability).".format(len(grown), html.escape(trace_labels[0]))
             if grown else "") + "</p>"
         "<div class='cm-kernel-bars' role='img' aria-label='Share of the "
-        "kernel time, launches and duration of the kernels with the "
-        "most kernel time (values in the table below)'>"
+        "kernel time, instances and duration of the kernels with the "
+        "most kernel time (values in kernel_launch_config.csv)'>"
         + _io_plot_html(fig) + "</div>")
 
 
@@ -4748,7 +4762,7 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True,
                         vertical_spacing=0.10,
                         subplot_titles=("Useful computation time (s)",
-                                        "Kernel launches"))
+                                        "Kernel instances"))
     traces_per_view = 2
     buttons = []
     shapes_per_view = []
@@ -4789,12 +4803,12 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
             ), row=1, col=1)
             fig.add_trace(go.Scatter(
                 x=position, y=[launches[index] for index in order],
-                mode="markers", visible=visible, name="Kernel launches",
+                mode="markers", visible=visible, name="Kernel instances",
                 marker=_busiest_marker(len(order), 0, others=4),
                 showlegend=False,
                 customdata=[[names[index], gpus[index]["mean_us"] or 0.0]
                             for index in order],
-                hovertemplate=("<b>%{customdata[0]}</b><br>%{y:,.0f} launches"
+                hovertemplate=("<b>%{customdata[0]}</b><br>%{y:,.0f} instances"
                                "<br>mean kernel %{customdata[1]:,.1f} \u00b5s"
                                "<extra></extra>"),
             ), row=2, col=1)
@@ -4810,9 +4824,9 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
             ), row=1, col=1)
             fig.add_trace(go.Bar(
                 x=names, y=launches, marker=dict(color=colours),
-                visible=visible, name="Kernel launches", showlegend=False,
+                visible=visible, name="Kernel instances", showlegend=False,
                 customdata=[[gpu["mean_us"] or 0.0] for gpu in gpus],
-                hovertemplate=("<b>%{x}</b><br>%{y:,.0f} launches"
+                hovertemplate=("<b>%{x}</b><br>%{y:,.0f} instances"
                                "<br>mean kernel %{customdata[0]:,.1f} \u00b5s"
                                "<extra></extra>"),
             ), row=2, col=1)
@@ -4882,7 +4896,8 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
              "<code>gpu_distribution.csv</code>.")
     return ("<p class='trace-header-note'>" + " ".join(note.split()) + "</p>"
             "<div class='cm-gpu-plot' role='img' aria-label='Kernel-active "
-            "time and launches of each GPU (values in gpu_distribution.csv)'>"
+            "time and kernel instances of each GPU (values in "
+            "gpu_distribution.csv)'>"
             + _io_plot_html(fig) + "</div>")
 
 
@@ -5256,7 +5271,7 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
             for name, values, colour, fill, text in (
                     ("Useful computation", compute, GPU_BAR_COLOUR,
                      "rgba(127,179,224,0.6)", "of computation"),
-                    ("Communication outside compute kernels",
+                    ("Communication not overlapping with computation",
                      [gpu["comm_s"] for gpu in gpus], GPU_TIME_COMM_COLOUR,
                      "rgba(244,114,48,0.6)", "of communication")):
                 fig.add_trace(go.Scatter(
@@ -5293,7 +5308,7 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
                                "<extra></extra>")))
             fig.add_trace(go.Bar(
                 x=names, y=[gpu["comm_s"] for gpu in gpus],
-                name="Communication outside compute kernels", visible=visible,
+                name="Communication not overlapping with computation", visible=visible,
                 marker=dict(color=GPU_TIME_COMM_COLOUR,
                             line=dict(color=["#1a1a1a" if index == top_both
                                              else "#ffffff"
@@ -5575,7 +5590,7 @@ def _device_comm_table_html(rows, trace_list, trace_labels, export_name):
     if several:
         head.append("<th>Execution</th>")
     head += ["<th>Calls per GPU</th>", "<th>Mean</th>", "<th>Median</th>",
-             "<th>Maximum</th>", "<th>Outside</th>", "<th>Overlap</th>"]
+             "<th>Maximum</th>", "<th>Not overlapping</th>", "<th>Overlap</th>"]
     if sized:
         head += ["<th>Size, total</th>", "<th>Median size</th>",
                  "<th>Maximum size</th>"]
@@ -5659,9 +5674,9 @@ def _build_device_comm_html(breakdown, trace_list, trace_labels,
     ratios = any(entry.get("calls_ratio") is not None
                  for row in breakdown for entry in row["traces"].values())
     note = (
-        "<strong>Outside</strong>: communication while the GPU runs no "
-        "compute kernel, in % of the GPU time; only this part lowers the "
-        "factor. <strong>Overlap</strong>: communication at the same time "
+        "<strong>Not overlapping</strong>: communication while the GPU runs "
+        "no compute kernel, in % of the GPU time; only this part lowers "
+        "Device Communication Efficiency. <strong>Overlap</strong>: communication at the same time "
         "as compute kernels. A median far from the mean, or a maximum far "
         "from the median, means operations of very different duration.{} "
         "{}".format(
@@ -5765,162 +5780,10 @@ def _build_copy_sizes_html(breakdown, trace_list, trace_labels):
             + _io_plot_html(fig) + "</div>")
 
 
-# Kernels listed in the Kernel Launch Configuration of the report (all of
-# them are in kernel_launch_config.csv).
-KERNEL_CONFIG_ROWS = 15
-
-
-def _kernel_size_text(low, high):
-    if low is None or high is None:
-        return "Non-Avail"
-    if low == high:
-        return "{0:,.0f}".format(low)
-    return "{0:,.0f}\u2013{1:,.0f}".format(low, high)
-
-
 def _kernel_duration_range_text(low, high):
     if low is None or high is None:
         return "Non-Avail"
     return "{0:,.1f}\u2013{1:,.1f}".format(low, high)
-
-
-def _build_kernel_config_html(kernels, trace_list, trace_labels):
-    """Kernel Launch Configuration (Extrae GPU traces): the kernels with the
-    largest share of the kernel time and, per execution, % of the kernel
-    time, launches, mean duration, grid (blocks per grid) and block (threads
-    per block), only when an execution has them (nsys2prv traces do not).
-    Returns "" without kernels."""
-
-    if not kernels:
-        return ""
-    rows = kernels[:KERNEL_CONFIG_ROWS]
-    sizes = any(entry.get(key) is not None
-                for row in kernels for entry in row["traces"].values()
-                for key in ("grid_min", "block_min"))
-    columns = 6 if sizes else 4
-    head1 = ["<th rowspan='2' class='metric-column-header'>Kernel</th>"]
-    head2 = []
-    for label in trace_labels:
-        head1.append("<th colspan='{}'>{}</th>".format(
-            columns, html.escape(label)))
-        head2.append("<th>% Kernel time</th><th>Launches</th>"
-                     "<th>Mean (\u00b5s)</th><th>Min\u2013Max (\u00b5s)</th>"
-                     + ("<th>Grid (blocks)</th><th>Block (threads)</th>"
-                        if sizes else ""))
-    body = []
-    for row in rows:
-        cells = ["<td style='text-align:left;white-space:nowrap' "
-                 "title='{}'><code>{}</code>"
-                 "</td>".format(html.escape(row["kernel"], quote=True),
-                                html.escape(_kernel_table_name(row)))]
-        for trace in trace_list:
-            entry = row["traces"].get(trace)
-            if entry is None:
-                cells.append("<td colspan='{}'>\u2013</td>".format(columns))
-                continue
-            launches = entry.get("launches")
-            mean = entry.get("mean_us")
-            cells.append("<td>{0:.2f}%</td>".format(entry["pct"]))
-            cells.append("<td>{}</td>".format(
-                "{0:,.0f}".format(launches) if launches is not None
-                else "Non-Avail"))
-            cells.append("<td>{}</td>".format(
-                "{0:,.1f}".format(mean) if mean is not None
-                else "Non-Avail"))
-            cells.append("<td style='white-space:nowrap'>{}</td>".format(
-                _kernel_duration_range_text(
-                    entry.get("min_us"), entry.get("max_us"))))
-            if not sizes:
-                continue
-            cells.append("<td>{}</td>".format(_kernel_size_text(
-                entry.get("grid_min"), entry.get("grid_max"))))
-            cells.append("<td>{}</td>".format(_kernel_size_text(
-                entry.get("block_min"), entry.get("block_max"))))
-        body.append("<tr>" + "".join(cells) + "</tr>")
-
-    more = len(kernels) - len(rows)
-    note = (
-        "Kernels with the largest share of the kernel time{}. Min\u2013Max: "
-        "shortest and longest execution; a wide range next to the mean "
-        "shows executions of very different length. {}Many short launches "
-        "point to launch overhead. Hover a name for the full kernel name. "
-        "All the kernels are in <code>kernel_launch_config.csv</code>."
-        ).format(
-        "; {} more kernels are not listed".format(more) if more > 0 else "",
-        "Grid: blocks per grid; Block: threads per block (a range when the "
-        "launches differ). A grid with fewer blocks than the GPU has SMs "
-        "leaves SMs idle. " if sizes else "")
-    return (
-        "<p class='trace-header-note'>{note}</p>"
-        "<div class='metric-table-card gpu-assessment-card' "
-        "data-export-name='complementary-kernel-config'>"
-        "<div class='efficiency-table-wrapper'>"
-        "<table class='metric-table device-hwc-indicators "
-        "gpu-assessment-indicators cm-call-table'>"
-        "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
-        "<tbody>{body}</tbody></table></div></div>").format(
-            note=note, head1="".join(head1), head2="".join(head2),
-            body="".join(body))
-
-
-def _build_kernel_scaling_html(rows, kernels, trace_list, trace_labels):
-    """Table of the kernels whose time changes the most (two or more
-    executions): for each execution after the reference, the % of the change
-    of the kernel time that comes from the kernel. The time, launches and
-    duration are in the plot above and in the CSV files. rows:
-    gpuassessment.create_kernel_scaling (order and %); kernels:
-    gpuassessment.create_kernel_launch_config (whether a kernel is launched
-    in an execution). Returns "" without rows."""
-
-    if not rows or len(trace_list) < 2:
-        return ""
-    shown = rows[:KERNEL_CONFIG_ROWS]
-    values = {row["kernel"]: row["traces"] for row in kernels}
-    head1 = ["<th rowspan='2' class='metric-column-header'>Kernel</th>",
-             "<th colspan='{}'>% of the change of the kernel time from "
-             "{}</th>".format(len(trace_list) - 1,
-                              html.escape(trace_labels[0]))]
-    head2 = ["<th>{}</th>".format(html.escape(label))
-             for label in trace_labels[1:]]
-    body = []
-    for row in shown:
-        cells = ["<td style='text-align:left;white-space:nowrap' "
-                 "title='{}'><code>{}</code></td>".format(
-                     html.escape(row["kernel"], quote=True),
-                     html.escape(_kernel_table_name(row)))]
-        for trace in trace_list[1:]:
-            if not (values.get(row["kernel"]) or {}).get(trace):
-                cells.append("<td>not launched</td>")
-                continue
-            share = (row["traces"].get(trace) or {}).get("added_share")
-            cells.append("<td>{}</td>".format(
-                "{0:+.1f}%".format(share) if share is not None
-                else "\u2013"))
-        body.append("<tr>" + "".join(cells) + "</tr>")
-
-    more = len(rows) - len(shown)
-    note = (
-        "% of the change: the part of the change of the kernel time from "
-        "{ref} that comes from the kernel (negative: it goes in the opposite "
-        "direction); the kernels that change the most come first{more}. "
-        "Hover a name for the full kernel name. All "
-        "the kernels, with their time, launches and mean duration, are in "
-        "<code>kernel_scaling.csv</code> and "
-        "<code>kernel_launch_config.csv</code>.").format(
-        ref=html.escape(trace_labels[0]),
-        more="; {} more kernels are not listed".format(more)
-        if more > 0 else "")
-    return (
-        "<p class='trace-header-note'>{note}</p>"
-        "<div class='metric-table-card gpu-assessment-card' "
-        "data-export-name='complementary-kernel-scaling'>"
-        "<div class='efficiency-table-wrapper'>"
-        "<table class='metric-table device-hwc-indicators "
-        "gpu-assessment-indicators cm-call-table'>"
-        "<thead><tr>{head1}</tr><tr>{head2}</tr></thead>"
-        "<tbody>{body}</tbody></table></div></div>").format(
-            note=note, head1="".join(head1), head2="".join(head2),
-            body="".join(body))
 
 
 def _has_kernel_profile(metrics_result):
@@ -6069,30 +5932,18 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                         "kernels") or [])):
             if row.get("display") in labels:
                 row["plot_label"] = labels[row["display"]]
-        # Extrae GPU traces: no GPU counters; for now the kernel launch
-        # configuration and the Host time split.
-        cards["kernel_config"] = _build_kernel_config_html(
-            metrics_result.get("kernel_launch_config") or [],
-            trace_list, trace_labels)
-        if cards["kernel_config"]:
-            cards["kernel_plot"] = _slide_figure(
-                "characterization", _build_kernel_config_plot_html(
-                    metrics_result.get("kernel_launch_config") or [],
-                    trace_list, trace_labels))
+        # Device Computation Scalability: the share, instances and duration
+        # of the kernels (all of them in kernel_launch_config.csv).
+        cards["kernel_plot"] = _slide_figure(
+            "computation", _build_kernel_config_plot_html(
+                metrics_result.get("kernel_launch_config") or [],
+                trace_list, trace_labels))
     multi = len(trace_list) > 1
     gpu_usage = metrics_result.get("gpu_usage_factors") or {}
 
-    # Kernel Time Distribution without the table of the kernels: only the
-    # total. The launches, the concurrency and the time by duration of all
-    # the kernels are in gpu_usage_metrics.csv.
-    spec = COMPLEMENTARY_CARDS["characterization"]
-    cards["characterization"] = "" if cards.get("kernel_config") else card(
-        "characterization", spec["groups"], spec["table_label"])
-
-    # Computation: the kernels whose time grows (two or more executions).
-    for name in ("kernel_added", "kernel_scaling"):
-        # [(group of a comparison or "", html)].
-        cards[name] = []
+    # Other Views: the kernels whose time grows (two or more executions).
+    # [(group of a comparison or "", html)].
+    cards["kernel_added"] = []
     if multi and profile:
         kernels = metrics_result.get("kernel_launch_config") or []
         # Device Computation Scalability: only what changes.
@@ -6106,11 +5957,8 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                             for trace in group]
             group_kernels = [row for row in kernels if any(
                 trace in row["traces"] for trace in group)]
-            cards["kernel_added"].append((name, _slide_figure(
-                "computation", _build_kernel_added_bar_html(
-                    group_kernels, group, group_labels))))
-            cards["kernel_scaling"].append((name, _build_kernel_scaling_html(
-                rows, group_kernels, group, group_labels)))
+            cards["kernel_added"].append((name, _build_kernel_added_bar_html(
+                group_kernels, group, group_labels)))
 
     # Device Communication Efficiency.
     cards["gpu_time"] = _build_gpu_time_html(
@@ -6118,8 +5966,7 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     cards["device_comm"] = _build_device_comm_html(
         metrics_result.get("device_comm_breakdown") or [],
         trace_list, trace_labels, printable=printable)
-    for name in ("gpu_time", "device_comm"):
-        cards[name] = _slide_figure("device_comm", cards[name])
+    cards["gpu_time"] = _slide_figure("device_comm", cards["gpu_time"])
     cards["copy_sizes"] = _build_copy_sizes_html(
         metrics_result.get("device_comm_breakdown") or [], trace_list,
         trace_labels)
@@ -6201,23 +6048,16 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         cards["counters_missing"] = COUNTERS_MISSING_NOTE
 
     if profile:
-        spec = COMPLEMENTARY_CARDS["gpu_distribution"]
-        shared = any((_clean_value(_read_metric(
-            gpu_usage, "dev_processes_per_gpu", trace)) or 0.0) > 1.0
-            for trace in trace_list)
-        distribution = card("gpu-distribution", [
-            (label, [row for row in rows
-                     if shared or row[0] != "dev_processes_per_gpu"])
-            for label, rows in spec["extrae_groups"]], spec["table_label"])
-        if distribution:
-            cards["gpu_plot"] = _slide_figure(
-                "gpu_distribution", _build_gpu_distribution_plot_html(
-                    metrics_result.get("gpu_distribution") or {},
-                    trace_list, trace_labels))
-            cards["gpu_imbalance"] = _build_gpu_imbalance_plot_html(
-                metrics_result.get("gpu_imbalance") or {}, trace_list,
-                trace_labels)
-        cards["gpu_distribution"] = distribution
+        # Device Load Balance: only the useful computation time of each
+        # GPU (the table of the busiest GPU and the mean is removed; its
+        # values are in gpu_usage_metrics.csv).
+        cards["gpu_plot"] = _slide_figure(
+            "gpu_distribution", _build_gpu_distribution_plot_html(
+                metrics_result.get("gpu_distribution") or {},
+                trace_list, trace_labels))
+        cards["gpu_imbalance"] = _build_gpu_imbalance_plot_html(
+            metrics_result.get("gpu_imbalance") or {}, trace_list,
+            trace_labels)
 
     spec = COMPLEMENTARY_CARDS["host_mpi"]
     mpi_states = metrics_result.get("mpi_gpu_states") or {}
@@ -6368,8 +6208,18 @@ def _complementary_sections_html(bodies, id_prefix="device-hwc"):
 
     printable = id_prefix.startswith("print-")
     parts = []
+    group = None
     for name in _complementary_section_numbers(bodies):
         spec = COMPLEMENTARY_SECTIONS[name]
+        # Heading of the group (Efficiency Metrics, Other Views) before its
+        # first section with content.
+        if spec.get("group", "efficiency") != group:
+            group = spec.get("group", "efficiency")
+            heading, text = COMPLEMENTARY_GROUPS[group]
+            parts.append(
+                "<h2 class='cm-group-heading' data-cm-group='{}'>{}</h2>"
+                "<p class='trace-header-note cm-group-note'>{}</p>".format(
+                    group, html.escape(heading), html.escape(text)))
         parts.append(
             (_CM_DETAILS.format("cm-section", " open " if printable else " ")
              + "<summary><h3 class='gpu-assessment-heading'>{title}</h3>"
@@ -6399,26 +6249,21 @@ _EVIDENCE_HOST_CALLS = (
 _EVIDENCE_LOAD_BALANCE = (
     "gpu_distribution",
     "the useful computation time of each GPU (mean / maximum is this "
-    "factor), and the kernels that make the busiest GPU different from the "
-    "mean: more launches or longer kernels?")
+    "factor) and its kernel instances: more instances or longer kernels?")
 _EVIDENCE_COMM = (
     "device_comm",
     "the computation and the non-overlapping communication of each GPU: this "
-    "factor is the maximum computation over the maximum of both added; then "
-    "which operations or transfers take the time.")
+    "factor is the maximum computation over the maximum of both added. The "
+    "operations that take the time are in Other Views.")
 _EVIDENCE_ORCHESTRATION = (
     "orchestration",
     "the idle time of the GPUs and what the Host does during it: other work "
     "(it does not feed the GPU), MPI, launching, synchronization or memory "
     "calls.")
 _EVIDENCE_SHORT_KERNELS = (
-    "characterization",
-    "short kernels (Min\u2013Max, mean duration) "
-    "with many launches: does the GPU get enough work per launch?")
-_EVIDENCE_KERNELS = (
-    "characterization",
-    "the kernels with the most time and their launch configuration in each "
-    "execution.")
+    "computation",
+    "short kernels (mean duration, min. to max.) with many instances: does "
+    "the GPU get enough work per launch?")
 COMPLEMENTARY_EVIDENCE = OrderedDict([
     ("host_parallel_eff", [_EVIDENCE_HOST_CALLS]),
     ("dev_offload_eff", [_EVIDENCE_HOST_CALLS]),
@@ -6433,11 +6278,10 @@ COMPLEMENTARY_EVIDENCE = OrderedDict([
     ("dev_orches_eff", [_EVIDENCE_ORCHESTRATION, _EVIDENCE_SHORT_KERNELS,
                         _EVIDENCE_HOST_CALLS]),
     ("dev_comp_scale", [
-        _EVIDENCE_KERNELS,
         ("computation",
-         "the kernels that add the time (their launches and duration are in "
-         "Kernel Time Distribution); then the use of the computational "
-         "resources and of the device memory."),
+         "the kernels with the most time, their instances and duration, and "
+         "the kernels whose time grows the most; then the use of the "
+         "computational resources and of the device memory."),
     ]),
 ])
 
@@ -6451,10 +6295,9 @@ COMPLEMENTARY_EVIDENCE_EXTRAE = OrderedDict([
     ("dev_orches_eff", [_EVIDENCE_ORCHESTRATION, _EVIDENCE_SHORT_KERNELS,
                         _EVIDENCE_HOST_CALLS]),
     ("dev_comp_scale", [
-        _EVIDENCE_KERNELS,
         ("computation",
-         "the kernels that add the time; their launches and duration are in "
-         "Kernel Time Distribution."),
+         "the kernels with the most time, their instances and duration, and "
+         "the kernels whose time grows the most."),
     ]),
 ])
 
@@ -6742,6 +6585,17 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         }}
         .device-hwc-analysis .cm-section {{
             border-bottom: 1px solid #ccd6e2;
+        }}
+        /* Headings of the two groups: Efficiency Metrics, Other Views. */
+        .device-hwc-analysis .cm-group-heading {{
+            margin: 22px 0 2px 0;
+            font-size: 1.15em;
+            color: #1f3b57;
+        }}
+        .device-hwc-analysis .cm-group-note {{
+            margin: 0 0 8px 0;
+            border-bottom: 1px solid #ccd6e2;
+            padding-bottom: 8px;
         }}
         .device-hwc-analysis .cm-section > summary {{
             display: grid;

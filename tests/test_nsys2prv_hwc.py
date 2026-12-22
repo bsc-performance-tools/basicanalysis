@@ -403,7 +403,7 @@ class HwcOutputTests(unittest.TestCase):
             'window.complementaryEvidence = ')[1].split(';</script>')[0])
         self.assertEqual(
             [item['section'] for item in evidence['dev_comp_scale']],
-            ['characterization', 'computation'])
+            ['computation'])
         # Offloading Efficiency (Host domain): the Host time split.
         self.assertEqual([item['section'] for item in evidence['dev_offload_eff']],
                          ['host_calls'])
@@ -419,7 +419,7 @@ class HwcOutputTests(unittest.TestCase):
             'window.complementaryEvidence = ')[1].split(';</script>')[0])
         self.assertEqual(
             [item['section'] for item in single_evidence['dev_comp_scale']],
-            ['characterization', 'computation'])
+            ['computation'])
 
         # They are not in the Heterogeneous Model view.
         execution_html = _build_execution_domains_section(
@@ -536,10 +536,10 @@ class HwcOutputTests(unittest.TestCase):
             metrics_result, ['b1'], {'b1': 'Detailed+MPI+CUDA'}))
         html = _build_device_hwc_section(
             metrics_result, ['b1'], ['T1'], trace_header_note='')
-        # Without counters: characterization (kernel time) and Host only
-        # (the titles are also listed in "How to read this view").
+        # Without counters: the Host only (Kernel Time Distribution is
+        # removed, meeting 2026-12-21).
         body = html[html.index('</details>'):]
-        self.assertIn("<h3 class='gpu-assessment-heading'>Kernel Time Distribution<", body)
+        self.assertNotIn("Kernel Time Distribution", body)
         self.assertIn("<h3 class='gpu-assessment-heading'>Offloading Efficiency<", body)
         self.assertNotIn('data-export-name="device-hwc"', html)
         self.assertNotIn('Counters while the GPU is active<', body)

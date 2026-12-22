@@ -386,7 +386,8 @@ class HostCallsTest(unittest.TestCase):
             'host_offload_factors': gpuassessment.create_host_offload_factors(
                 raw, ['t'], {'dev_offload_eff': {'t': 30.0}}),
             'host_call_breakdown': rows}, ['t'], ['T'], trace_header_note='')
-        self.assertIn('<summary>Host time outside MPI<', html)
+        self.assertIn('<summary>Host time: useful computation and GPU calls<',
+                      html)
         # The whole Host time with MPI, folded; no rows with 0.00%.
         self.assertIn('<summary>Whole Host time (MPI included)<', html)
         self.assertNotIn("'offload_graph'", html)

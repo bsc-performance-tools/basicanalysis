@@ -59,33 +59,36 @@
   the question to answer. Inside, *How to read this section* says in which
   plot or table to look for each question, and each plot or table opens with
   its title. An arrow next to each factor of the Heterogeneous Model table
-  opens its section. The printed report has everything open. The sections are:
-  - **Kernel Time Distribution**: the kernels with the most kernel time
-    (share, launches, duration of one launch), with the grid and block sizes
-    in Extrae traces (`kernel_launch_config.csv`).
-  - **Device Load Balance**: useful computation time and launches of each
-    GPU, and the kernels that make the busiest GPU different
-    (`gpu_distribution.csv`, `gpu_imbalance_kernels.csv`).
-  - **Device Communication Efficiency**: computation and communication
-    outside compute kernels of each GPU; the communication operations by name
-    (NCCL kernels, memory copies, memset, `--comm-kernels`) with their calls
-    and mean duration (`device_communication_breakdown.csv`); the transfers
-    between the Host and the GPUs (number, size and volume; *nsys2prv* traces
-    need the size of the copies, *Memcopy size*); and the communication time
-    relative to the GPU time, the GPU busy time and the compute kernel time.
+  opens its section. The printed report has everything open. The sections are
+  in two groups, **Efficiency Metrics** (one section per factor, with its
+  direct evidence) and **Other Views** (details of the kernels, the
+  communication operations, the GPUs and the streams):
+  - **Device Load Balance**: useful computation time and kernel instances of
+    each GPU (`gpu_distribution.csv`).
+  - **Device Communication Efficiency**: computation and communication not
+    overlapping with computation of each GPU, and the communication time
+    relative to the execution time, the GPU busy time and the compute kernel
+    time.
   - **Device Orchestration Efficiency**: the idle time of the GPUs, split by
-    what the Host does meanwhile, for the mean and for each GPU; the streams
-    of each process and, in Extrae traces, the kernels that run during Host
-    MPI.
+    what the Host does meanwhile, and, in Extrae traces, the kernels that run
+    during Host MPI.
   - **Offloading Efficiency**: the Host time outside MPI split into useful
     computation and the causes of the loss (`device_offload_breakdown.csv`),
-    the GPU calls with the most Host time, and the split of the whole Host
+    the split of the whole Host time, and the GPU calls with the most Host
     time.
-  - **Device Computation Scalability**: the kernels that make the kernel time
-    grow, with their launches and duration (`kernel_scaling.csv`). With GPU
-    hardware counters, the work of the kernels as seconds at full use, the
-    counters relative to the kernel time and relative to GPU Active, and the
-    SM Utilization Efficiency.
+  - **Device Computation Scalability**: the kernels with the most kernel time
+    (share, instances, duration of one instance; `kernel_launch_config.csv`,
+    with the grid and block sizes in Extrae traces), with the kernels whose
+    time grows the most (`kernel_scaling.csv`). With GPU hardware counters,
+    the work of the kernels as seconds at full use, the counters relative to
+    the kernel time and relative to GPU Active, and the SM Utilization
+    Efficiency.
+  - Other Views: **Kernels** (kernel time of each execution, and the kernels
+    that make the busiest GPU different, `gpu_imbalance_kernels.csv`),
+    **Device Communication Operations** (by name: NCCL kernels, memory
+    copies, memset, `--comm-kernels`, with their calls and duration,
+    `device_communication_breakdown.csv`, and the copies by size) and **GPUs
+    and Streams** (idle time of each GPU, streams of each process).
 
   The Device work and the Host time split move here from the Heterogeneous
   Model view. The other values are in `gpu_usage_metrics.csv`. The host
@@ -588,6 +591,22 @@
 
 ### Improvements
 
+- Complementary Metrics reorganised (meeting with the POP team, 2026-12-21):
+  *Efficiency Metrics* keep the direct evidence of each factor, and the
+  details go to the new *Other Views*: Kernel profile (total time), Kernel
+  profile (busiest GPU minus the mean), Communication operations, Copies by
+  size, Idle time of each GPU and Streams of each process. The section
+  *Kernel Time Distribution* is removed: its kernel profile is now the first
+  block of Device Computation Scalability. Removed blocks: Kernel profile
+  (launch configuration), Kernel profile (change of the time) and Busiest GPU
+  and mean of the GPUs (their values stay in `kernel_launch_config.csv`,
+  `kernel_scaling.csv` and `gpu_usage_metrics.csv`). Renamed in the report:
+  *Communication outside compute kernels* is *Communication not overlapping
+  with computation* (the same value), *Host time outside MPI* is *Host time:
+  useful computation and GPU calls*, and the kernel *launches* are kernel
+  *instances*. The CSV files keep their names and labels. The PowerPoint
+  export has no separate kernel slide: the kernel profile goes with Device
+  Computation Scalability when that factor is not green.
 - Faster analysis of GPU traces, with the same values. In Extrae traces, the
   transfers between the Host and the GPUs are read directly from the `.prv`,
   instead of with six Paraver tables that grow with the square of the number

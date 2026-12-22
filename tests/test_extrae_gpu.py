@@ -212,20 +212,20 @@ class ExtraeGpuTest(unittest.TestCase):
                          ['PdV_kernel #1', 'PdV_kernel #2'])
         self.assertAlmostEqual(rows[0]['traces']['t']['pct'], 75.0)
         self.assertAlmostEqual(rows[0]['traces']['t']['mean_us'], 100.0)
-        html_text = interactiveplots._build_kernel_config_html(
-            rows, ['t'], ['T'])
-        self.assertIn('115,200', html_text)
-        self.assertIn('31–64', html_text)
-        self.assertIn('50.0–1,250.5', html_text)
         self.assertEqual(rows[1]['traces']['t']['min_us'], None)
-        # The Extrae view: kernel launch configuration, no nsys2prv cards.
+        # The Extrae view: the kernel profile in Device Computation
+        # Scalability; the launch configuration table and Kernel Time
+        # Distribution are removed (meeting 2026-12-21; the values are in
+        # kernel_launch_config.csv).
         metrics = {'kernel_launch_config': rows}
         self.assertTrue(interactiveplots._has_complementary_metrics(
             metrics, ['t'], {'t': 'Detailed+MPI+CUDA'}))
         cards, _keys = interactiveplots._build_complementary_cards(
             metrics, ['t'], ['T'], 'device-hwc')
-        self.assertTrue(cards['kernel_config'])
-        self.assertFalse(cards['characterization'])
+        self.assertIn("data-slide-figure='computation'",
+                      cards['kernel_plot'])
+        self.assertNotIn('kernel_config', cards)
+        self.assertNotIn('characterization', cards)
         self.assertFalse(interactiveplots._has_complementary_metrics(
             {}, ['t'], {'t': 'Detailed+MPI+CUDA'}))
 
@@ -470,15 +470,15 @@ class ExtraeGpuTest(unittest.TestCase):
         # The Metric Details of the factors link to the sections of the
         # Extrae view that are shown, the section of the factor first.
         import json
-        bodies = {'characterization': 'x', 'kernel_config': 'x',
-                  'copy_sizes': 'x', 'host_calls': 'x', 'host_mpi': 'x'}
+        bodies = {'kernel_plot': 'x', 'gpu_time': 'x', 'copy_sizes': 'x',
+                  'host_calls': 'x', 'host_mpi': 'x'}
         html_text = interactiveplots._evidence_and_sections(
             bodies, 'device-hwc', extrae=True)
         evidence = json.loads(html_text.split(
             'window.complementaryEvidence = ')[1].split(';</script>')[0])
         self.assertEqual(
             [item['section'] for item in evidence['dev_orches_eff']],
-            ['orchestration', 'characterization', 'host_calls'])
+            ['orchestration', 'computation', 'host_calls'])
         self.assertIn('what the Host does during it',
                       evidence['dev_orches_eff'][0]['text'])
         self.assertEqual(
@@ -489,15 +489,15 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertNotIn('dev_load_balance', evidence)
         with_gpus = interactiveplots._complementary_evidence(
             interactiveplots._complementary_section_numbers(
-                dict(bodies, gpu_distribution='x')), extrae=True)
+                dict(bodies, gpu_plot='x')), extrae=True)
         self.assertEqual([item['section'] for item in
                           with_gpus['dev_load_balance']],
                          ['gpu_distribution'])
-        # One execution: no Computation section, only the launch
-        # configuration for the Device Computation Scalability.
+        # The Other Views are not the evidence of a factor.
+        self.assertNotIn('other_comm', json.dumps(evidence))
         self.assertEqual(
             [item['section'] for item in evidence['dev_comp_scale']],
-            ['characterization'])
+            ['computation'])
         # Without the idle time, the streams and Host MPI: no section.
         del bodies['host_mpi']
         evidence = interactiveplots._complementary_evidence(
@@ -511,7 +511,7 @@ class ExtraeGpuTest(unittest.TestCase):
                 dict(bodies, idle='x')))
         self.assertEqual(
             [item['section'] for item in evidence['dev_orches_eff']],
-            ['orchestration', 'characterization', 'host_calls'])
+            ['orchestration', 'computation', 'host_calls'])
 
 
     def test_mpi_gpu_states_bar(self):
@@ -660,25 +660,13 @@ class ExtraeGpuTest(unittest.TestCase):
                   'time_us': 50.0}}}]
         short = interactiveplots._kernel_plot_labels(kernels)[name]
         self.assertLess(len(short), len(name))
+        # The kernel profile plot shows the short name on the axis and the
+        # full name in the hover (and in kernel_launch_config.csv).
         kernels[0]['plot_label'] = short
-        table = interactiveplots._build_kernel_config_html(
+        plot = interactiveplots._build_kernel_config_plot_html(
             kernels, ['a'], ['A'])
-        self.assertIn('<code>{}</code>'.format(short), table)
-        self.assertIn("title='{}'".format(name), table)
-        self.assertNotIn('<code>{}</code>'.format(name), table)
-        # No grid or block in any execution (nsys2prv): no columns.
-        self.assertNotIn('Grid (blocks)', table)
-        self.assertIn("colspan='4'", table)
-        kernels[0]['traces']['a'].update(grid_min=8, grid_max=8)
-        table = interactiveplots._build_kernel_config_html(
-            kernels, ['a'], ['A'])
-        self.assertIn('Grid (blocks)', table)
-        self.assertIn("colspan='6'", table)
-        # Without a short name (no plot), the name of the trace.
-        del kernels[0]['plot_label']
-        self.assertIn('<code>{}</code>'.format(name),
-                      interactiveplots._build_kernel_config_html(
-                          kernels, ['a'], ['A']))
+        self.assertIn(json.dumps(short)[1:-1], plot)
+        self.assertIn('["{}",'.format(name), plot)
 
     def test_kernel_config_plot(self):
         kernels = [{'kernel': 'k1', 'display': 'k1', 'traces': {
@@ -690,7 +678,7 @@ class ExtraeGpuTest(unittest.TestCase):
         plot = interactiveplots._build_kernel_config_plot_html(
             kernels, ['a'], ['A'])
         self.assertIn('A kernel can take a large share', plot)
-        self.assertIn('launched many times (Launches)', plot)
+        self.assertIn('runs many times (Instances)', plot)
         self.assertIn('mean, line: min. to max.', plot)
         self.assertIn('arrayminus', plot)
         # Bars and points in the same groups (else the bars are not drawn).
@@ -700,9 +688,6 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(interactiveplots._duration_gap(0.0, 5.0), 0.0)
         self.assertEqual(interactiveplots._build_kernel_config_plot_html(
             [], ['a'], ['A']), '')
-        table = interactiveplots._build_kernel_config_html(
-            kernels, ['a'], ['A'])
-        self.assertIn('complementary-kernel-config', table)
 
 
     def test_per_gpu(self):
@@ -830,22 +815,8 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertAlmostEqual(k1['mean_ratio'], 0.5)
         self.assertAlmostEqual(k1['added_share'], 0.0)
         self.assertAlmostEqual(rows[0]['ref_pct'], 40.0)
-        # Report table, and nothing with a single execution.
-        html_table = interactiveplots._build_kernel_scaling_html(
-            rows, config, ['a', 'b'], ['A', 'B'])
-        self.assertIn('complementary-kernel-scaling', html_table)
-        # Only the % of the change, from the second execution on.
-        self.assertIn('% of the change of the kernel time from A', html_table)
-        self.assertNotIn('0.0001', html_table)
-        self.assertNotIn('Launches', html_table)
-        self.assertIn('+75.0%', html_table)
-        self.assertNotIn('\u00d7', html_table)
-        # A kernel of the reference missing in an execution.
-        html_table = interactiveplots._build_kernel_scaling_html(
-            rows, [dict(row, traces={'a': row['traces']['a']})
-                   if row['kernel'] == 'k1' else row for row in config],
-            ['a', 'b'], ['A', 'B'])
-        self.assertIn('not launched', html_table)
+        # Nothing with a single execution (the report table is removed;
+        # the values are in kernel_scaling.csv).
         self.assertEqual(gpuassessment.create_kernel_scaling(config, ['a']),
                          [])
         # A change below 1% of the reference: no shares.

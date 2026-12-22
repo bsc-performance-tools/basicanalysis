@@ -2072,15 +2072,15 @@ metrics:
       - basicanalysis_gpu_hwc
 
   dev_transfer_time:
-    name: Communication Time Outside Compute Kernels
-    short_name: Communication outside kernels
+    name: Communication Time Not Overlapping with Computation
+    short_name: Communication not overlapping
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >-
       Time the devices spend in Device communication while no compute kernel runs, added over the devices, in seconds.
     formula:
-      text: Communication outside compute kernels D = B - G
+      text: Communication not overlapping with computation D = B - G
       latex: D = B - G
       variables:
         B: >-
@@ -2121,7 +2121,7 @@ metrics:
           Duration of the analyzed execution interval.
     interpretation:
       reading: >-
-        From the states of the GPU streams. Without communication outside compute kernels it equals the kernel time over N x T.
+        From the states of the GPU streams. Without communication not overlapping with computation it equals the kernel time over N x T.
       low: >-
         The devices are idle most of the execution; inspect the Host time.
       high: >-
@@ -2190,7 +2190,7 @@ metrics:
       - basicanalysis_gpu_assessment
 
   dev_comm_time_mean:
-    name: Communication Outside Compute Kernels per GPU, Mean (s)
+    name: Communication Not Overlapping with Computation per GPU, Mean (s)
     short_name: Communication per GPU
     family: device
     analysis_level: execution_domain
@@ -2202,7 +2202,7 @@ metrics:
       latex: \frac{D}{N}
       variables:
         D: >-
-          Communication Time Outside Compute Kernels, added over the devices.
+          Communication Time Not Overlapping with Computation, added over the devices.
         N: >-
           Number of devices.
     interpretation:
@@ -2470,7 +2470,7 @@ metrics:
       - basicanalysis_gpu_assessment
 
   dev_transfer_busy_pct:
-    name: Communication Outside Compute Kernels (% of GPU Busy)
+    name: Communication Not Overlapping with Computation (% of GPU Busy)
     short_name: Communication in busy time
     family: device
     analysis_level: execution_domain
@@ -2482,7 +2482,7 @@ metrics:
       latex: \frac{D}{B} = \frac{D}{G + D}
       variables:
         D: >-
-          Communication Time Outside Compute Kernels.
+          Communication Time Not Overlapping with Computation.
         B: >-
           Per device, the time with at least one stream running a compute kernel or a communication operation, added over the devices.
         G: >-
@@ -2548,7 +2548,7 @@ metrics:
         G: >-
           Useful computation time of the devices, added over them.
         D: >-
-          Communication Time Outside Compute Kernels.
+          Communication Time Not Overlapping with Computation.
         N: >-
           Number of devices.
         T: >-
@@ -2876,7 +2876,7 @@ metrics:
       - basicanalysis_gpu_assessment
 
   dev_transfer_gpu_pct:
-    name: Communication Outside Compute Kernels (% of GPU Time)
+    name: Communication Not Overlapping with Computation (% of GPU Time)
     short_name: Communication in GPU time
     family: device
     analysis_level: execution_domain
@@ -2888,7 +2888,7 @@ metrics:
       latex: \frac{D}{N \cdot T}
       variables:
         D: >-
-          Communication Time Outside Compute Kernels.
+          Communication Time Not Overlapping with Computation.
         N: >-
           Number of devices.
         T: >-
@@ -2897,7 +2897,7 @@ metrics:
       reading: >-
         The weight of the communication in the whole execution. It can be small while the communication is large compared with the computation of the GPUs: read it with the share of the compute kernel time.
       low: >-
-        The communication outside compute kernels takes little of the GPU time.
+        The communication not overlapping with computation takes little of the GPU time.
       high: >-
         The GPUs spend an important part of the execution communicating.
     next_steps:
@@ -2909,19 +2909,19 @@ metrics:
       - basicanalysis_gpu_assessment
 
   dev_transfer_kernel_pct:
-    name: Communication Outside Compute Kernels (% of Compute Kernel Time)
+    name: Communication Not Overlapping with Computation (% of Compute Kernel Time)
     short_name: Communication per compute
     family: device
     analysis_level: execution_domain
     metric_type: performance_indicator
     definition: >-
-      Communication time outside compute kernels for each unit of compute kernel time, in %.
+      Communication time not overlapping with computation for each unit of compute kernel time, in %.
     formula:
       text: Communication per compute = D / G
       latex: \frac{D}{G}
       variables:
         D: >-
-          Communication Time Outside Compute Kernels.
+          Communication Time Not Overlapping with Computation.
         G: >-
           Kernel Time (compute kernels).
     interpretation:
@@ -4198,7 +4198,7 @@ metrics:
         Approximates average activity during kernels if activity outside kernels
         is negligible. Low values are expected without Tensor Core operations; high
         activity does not guarantee throughput.
-        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Outside Compute Kernels the value is too high; then see the estimate during compute kernels only.
+        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Not Overlapping with Computation the value is too high; then see the estimate during compute kernels only.
       low: >-
         Low Tensor Core pipeline activity relative to kernel time.
       high: >-
@@ -4299,8 +4299,8 @@ metrics:
         Approximates average kernel bandwidth if traffic outside kernels is negligible.
         Workload dependent; high values do not establish saturation and low values
         do not exclude memory latency.
-        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Outside Compute Kernels the value is too high; then see the estimate during compute kernels only.
-        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Outside Compute Kernels the value is too high; then see the estimate during compute kernels only.
+        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Not Overlapping with Computation the value is too high; then see the estimate during compute kernels only.
+        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Not Overlapping with Computation the value is too high; then see the estimate during compute kernels only.
       low: >-
         Low DRAM write traffic intensity relative to kernel time.
       high: >-
@@ -4347,7 +4347,7 @@ metrics:
         Approximates average activity during kernels if activity outside kernels
         is negligible. Low values may reflect limited SM coverage, few eligible
         warps or stalls; high activity does not guarantee throughput.
-        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Outside Compute Kernels the value is too high; then see the estimate during compute kernels only.
+        Communication kernels (NCCL, kernels given with --comm-kernels) are not in G, but the counters, sampled for the whole GPU, also count them: with much Communication Time Not Overlapping with Computation the value is too high; then see the estimate during compute kernels only.
       low: >-
         Low SM instruction-issue activity relative to kernel time.
       high: >-

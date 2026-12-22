@@ -12,17 +12,25 @@ H = "<h3 class='gpu-assessment-heading'>"
 class SectionOrderTests(unittest.TestCase):
 
     def test_order_and_titles(self):
+        # Efficiency Metrics (one section per factor), then Other Views
+        # (meeting with Jesús 2026-12-21).
         self.assertEqual(
             [spec["title"] for spec in ip.COMPLEMENTARY_SECTIONS.values()],
-            ["Kernel Time Distribution", "Device Load Balance",
-             "Device Communication Efficiency",
+            ["Device Load Balance", "Device Communication Efficiency",
              "Device Orchestration Efficiency", "Offloading Efficiency",
-             "Device Computation Scalability"])
+             "Device Computation Scalability", "Kernels",
+             "Device Communication Operations", "GPUs and Streams"])
+        self.assertEqual(
+            [name for name, spec in ip.COMPLEMENTARY_SECTIONS.items()
+             if spec.get("group") == "other"],
+            ["other_kernels", "other_comm", "other_gpus"])
         for spec in ip.COMPLEMENTARY_SECTIONS.values():
             self.assertTrue(spec["question"].endswith("?"))
+            # Each factor section has its factor; Other Views have none.
+            self.assertEqual("factor" in spec, spec.get("group") != "other")
 
     def test_blocks_go_in_one_section(self):
-        bodies = {"kernel_plot": "<p>C</p>", "kernel_config": "<p>K</p>",
+        bodies = {"kernel_plot": "<p>C</p>", "device_comm": "<p>O</p>",
                   "copy_sizes": "<p>T</p>", "gpu_time": "<p>G</p>",
                   "hwc_active": "<p>A</p>", "sm": "<p>S</p>",
                   "counters_missing": "<p>N</p>"}
@@ -34,13 +42,24 @@ class SectionOrderTests(unittest.TestCase):
         self.assertNotIn("class='cm-section' open", html)
         self.assertEqual(html.count("<details class='cm-block' "), 6)
         self.assertEqual(html.count("<details class='cm-block' open "), 3)
-        self.assertLess(html.index("<p>C</p>"), html.index("<p>K</p>"))
+        self.assertLess(html.index("<p>C</p>"), html.index("<p>A</p>"))
         self.assertLess(html.index("<p>A</p>"), html.index("<p>S</p>"))
         self.assertEqual(html.count("How to read this section"), 3)
         self.assertIn("SM Utilization = SM Coverage", html)
         self.assertEqual(
             list(ip._complementary_section_numbers(bodies)),
-            ["characterization", "device_comm", "computation"])
+            ["device_comm", "computation", "other_comm"])
+        # One heading per group, before its first section.
+        self.assertEqual(html.count("class='cm-group-heading'"), 2)
+        self.assertLess(html.index(">Efficiency Metrics<"),
+                        html.index("device-hwc-cm-device_comm"))
+        self.assertLess(html.index("device-hwc-cm-computation"),
+                        html.index(">Other Views<"))
+        self.assertLess(html.index(">Other Views<"),
+                        html.index("device-hwc-cm-other_comm"))
+        # Without Other Views, no heading for them.
+        self.assertNotIn(">Other Views<", ip._complementary_sections_html(
+            {"gpu_time": "<p>G</p>"}))
         # Printed: everything open, without the reading guides.
         printed = ip._complementary_sections_html(
             bodies, id_prefix="print-device-hwc")
@@ -52,11 +71,7 @@ class SectionOrderTests(unittest.TestCase):
         for name, spec in ip.COMPLEMENTARY_SECTIONS.items():
             order = [part for part, title in spec["blocks"] if title]
             read = [item[0] for item in spec["reading"] if item[0]]
-            # The total kernel time alone, without the table of the kernels,
-            # has nothing to compare.
-            self.assertEqual(list(dict.fromkeys(read)),
-                             [part for part in order
-                              if part != "characterization"], name)
+            self.assertEqual(list(dict.fromkeys(read)), order, name)
             every = [part for other in ip.COMPLEMENTARY_SECTIONS.values()
                      for part, _title in other["blocks"]]
             for item in spec["reading"]:
@@ -65,29 +80,26 @@ class SectionOrderTests(unittest.TestCase):
 
     def test_reading_guide_only_of_the_shown_blocks(self):
         read = ip._complementary_reading_html
-        table = {"kernel_config": "<p>K</p>"}
-        self.assertIn("<em>Kernel profile (launch configuration)</em>: a wide",
-                      read("characterization", table))
-        self.assertNotIn("SMs", read("characterization", table))
-        self.assertNotIn("largest share", read("characterization", table))
-        table["kernel_config"] = "<th>Grid (blocks)</th>"
-        self.assertIn("SMs idle", read("characterization", table))
-        # MPI only with MPI calls; two or more executions; groups.
+        # MPI only with MPI calls; two or more executions; links to the
+        # Other Views only when they have content.
         self.assertNotIn("Is it MPI?", read("orchestration", {"idle": "I"}))
         self.assertIn("Is it MPI?", read("orchestration", {
             "idle": "I", "host_calls": "Host Time in MPI Calls"}))
-        self.assertNotIn("grow", read("device_comm", {"device_comm": "D"}))
-        self.assertIn("grow", read("device_comm", {
+        self.assertNotIn("grow", read("other_comm", {"device_comm": "D"}))
+        self.assertIn("grow", read("other_comm", {
             "device_comm": "<th>Execution</th>"}))
-        self.assertIn("Why does the time of a kernel grow?", read(
-            "computation", {"kernel_added": [("Extrae", "<p>E</p>")]}))
-        self.assertEqual(read("computation", {
-            "kernel_added": [("Extrae", "")]}), "")
+        self.assertNotIn("Other Views", read("device_comm", {"gpu_time": "G"}))
+        self.assertIn("Other Views", read("device_comm", {
+            "gpu_time": "G", "device_comm": "D"}))
+        self.assertIn("Which kernels make the kernel time grow?", read(
+            "computation", {"kernel_plot": "<p>P</p>",
+                            "kernel_added": [("Extrae", "<p>E</p>")]}))
+        self.assertNotIn("grow", read("computation", {
+            "kernel_plot": "<p>P</p>", "kernel_added": [("Extrae", "")]}))
 
     def test_one_block_per_group_of_a_comparison(self):
-        html = ip._complementary_section_body("computation", {
-            "kernel_added": [("Extrae", "<p>E</p>"), ("nsys2prv", "<p>V</p>")],
-            "kernel_scaling": [("Extrae", "")]})
+        html = ip._complementary_section_body("other_kernels", {
+            "kernel_added": [("Extrae", "<p>E</p>"), ("nsys2prv", "<p>V</p>")]})
         self.assertIn("Kernel profile (total time), Extrae traces<", html)
         self.assertIn("Kernel profile (total time), nsys2prv traces<", html)
         self.assertEqual(html.count("<summary>"), 2)
@@ -173,12 +185,14 @@ class ExtraeCardsTests(unittest.TestCase):
         result, traces = _extrae_result()
         cards, _keys = ip._build_complementary_cards(
             result, traces, ["A", "B"], "device-hwc")
-        self.assertNotIn("dev_h2d_transfers", cards["characterization"])
-        self.assertNotIn("dev_gpu_busy", cards["characterization"])
+        # Kernel Time Distribution, its launch configuration and the change
+        # of the kernel time are removed (meeting 2026-12-21).
+        for name in ("characterization", "kernel_config", "kernel_scaling",
+                     "gpu_distribution"):
+            self.assertNotIn(name, cards)
         # Without the breakdown of the operations, no copies by size.
         self.assertEqual(cards["copy_sizes"], "")
         self.assertIn("'dev_transfer_time_ratio'", cards["comm_weight"])
-        self.assertNotIn("dev_transfer_time_ratio", cards["kernel_scaling"])
 
     def test_comm_weight_note_and_missing_ratio(self):
         result, traces = _extrae_result()
@@ -246,19 +260,17 @@ class ExtraeCardsTests(unittest.TestCase):
         self.assertNotIn("From the plot", cards["host_mpi"])
 
     def test_kernel_time_change_without_ratios(self):
-        """Device Computation Scalability: what changes, with real values;
-        the time of all the kernels is in Kernel Time Distribution."""
+        """Other Views: what changes, with real values; the instances and
+        duration of the kernels are in Device Computation Scalability."""
         result, traces = _extrae_result()
         kernel = result["kernel_launch_config"][0]["traces"]
         kernel["a"].update(time_us=1.0e6, mean_us=1.0e6)
         kernel["b"].update(time_us=3.0e6, launches=3, mean_us=1.0e6)
         cards, _keys = ip._build_complementary_cards(
             result, traces, ["A", "B"], "device-hwc")
-        body = "".join(html for name in (
-            "kernel_added", "kernel_scaling")
-                       for _group, html in cards[name])
+        body = "".join(html for _group, html in cards["kernel_added"])
         self.assertIn("Kernel time of each execution", body)
-        self.assertIn("are in Kernel Time Distribution.", body)
+        self.assertIn("are in Device Computation Scalability.", body)
         self.assertNotIn("_ratio'", body)
         self.assertNotIn("\u00d7", body.replace("\\u00d7", "\u00d7"))
         # The kernel time across executions is only in this section.
@@ -267,7 +279,12 @@ class ExtraeCardsTests(unittest.TestCase):
         # One execution: nothing changes.
         cards, _keys = ip._build_complementary_cards(
             result, traces[:1], ["A"], "device-hwc")
-        self.assertEqual(cards["kernel_scaling"], [])
+        self.assertEqual(cards["kernel_added"], [])
+        # The share, instances and duration of the kernels: in Device
+        # Computation Scalability, also with one execution.
+        self.assertIn("Instances", cards["kernel_plot"])
+        self.assertEqual(ip.COMPLEMENTARY_PART_SECTION["kernel_plot"],
+                         "computation")
 
 
 class Nsys2prvKernelProfileTests(unittest.TestCase):

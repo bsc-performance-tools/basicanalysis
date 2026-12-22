@@ -19,7 +19,7 @@
  *       the Heterogeneous Model (the analyst adds the Runtime Model by
  *       hand); without GPUs, every efficiency table of the report;
  *       Detailed analysis (Section Header), with GPUs followed by the plots
- *       of the Complementary Metrics: the kernels, then the factors that
+ *       of the Complementary Metrics: the factors that
  *       are not green in some execution (FACTOR_SECTIONS), with the
  *       thresholds of the Heterogeneous Model view;
  *       Conclusions and suggestions (Title and Content), empty.
@@ -496,10 +496,6 @@
     // factors without a slide.
     async function complementarySpecs(skipped) {
         var specs = [];
-        var kernels = sectionFigures("characterization");
-        for (var k = 0; k < kernels.length; k += 1) {
-            specs.push(await figureSpec(kernels[k], []));
-        }
         for (var f = 0; f < FACTOR_SECTIONS.length; f += 1) {
             var rows = factorRows(FACTOR_SECTIONS[f][1]);
             if (!rows.length) {
