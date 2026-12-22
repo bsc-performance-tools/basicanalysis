@@ -82,9 +82,11 @@ class SectionOrderTests(unittest.TestCase):
         read = ip._complementary_reading_html
         # MPI only with MPI calls; two or more executions; links to the
         # Other Views only when they have content.
-        self.assertNotIn("Is it MPI?", read("orchestration", {"idle": "I"}))
+        self.assertNotIn("Is it MPI?", read("orchestration", {
+            "host_orchestration": "H"}))
         self.assertIn("Is it MPI?", read("orchestration", {
-            "idle": "I", "host_calls": "Host Time in MPI Calls"}))
+            "host_orchestration": "H",
+            "host_calls": "Host Time in MPI Calls"}))
         self.assertNotIn("grow", read("other_comm", {"device_comm": "D"}))
         self.assertIn("grow", read("other_comm", {
             "device_comm": "<th>Execution</th>"}))
@@ -242,14 +244,10 @@ class ExtraeCardsTests(unittest.TestCase):
             "nompi_gpu_idle": 10.0} for trace in traces}
         cards, _keys = ip._build_complementary_cards(
             result, traces, ["A", "B"], "device-hwc")
+        # The idle table has no plot: always the whole table.
         self.assertIn("dev_idle_min", cards["idle"])
-        # The mean in % is also in the plot: here, next to the least and the
-        # most idle GPU.
-        self.assertIn("'dev_idle_pct'", cards["idle"])
-        self.assertIn("Least idle GPU (% of the execution time)",
-                      cards["idle"])
-        self.assertNotIn("dev_compute_gpu_pct", cards["idle"])
-        self.assertNotIn("dev_idle_mpi", cards["idle"])
+        self.assertIn("dev_compute_gpu_pct", cards["idle"])
+        self.assertIn("dev_idle_mpi", cards["idle"])
         self.assertIn("Host in MPI, no kernel", cards["host_mpi"])
         self.assertIn("From the plot", cards["host_mpi"])
         self.assertNotIn("dev_no_kernel_in_mpi", cards["host_mpi"])

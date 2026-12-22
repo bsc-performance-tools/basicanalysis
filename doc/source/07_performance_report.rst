@@ -651,26 +651,7 @@ Example: in the ring trace (nsys2prv, 8 GPUs, 2 nodes) the Orchestration part
 is 0.97 ms, under 1% of the execution time; with the zoom, most of it is spent
 by the Host in synchronization calls.
 
-The plot of **Time of the GPUs and Host activity** has two bars per execution,
-one for the **Device** and one for the **Host**, in % of the execution time or
-in seconds:
-
-* to the left of the dotted line, the Device works (compute kernels or
-  communication), and the Host bar shows in light colours what the Host does
-  meanwhile;
-* to the right, the Device is idle, and the Host bar shows what the Host does
-  during that idle time: other work, MPI, kernel launches, synchronization,
-  memory calls or other GPU calls.
-
-Each bar adds up the time of each activity: it is not a timeline. The bars
-are the mean of the GPUs, and the factor is 100% minus the idle time of the
-least idle GPU. The table under the plot gives the mean idle time, in seconds
-and as % of the execution time, and the idle time of the least and the most
-idle GPU (with all the rows, when the plot is missing for an execution). When
-the least and the most idle GPU have similar values, all the GPUs are equally
-idle; when they are very different, see Device Load Balance. With GPU
-counters, *GPU Active* checks the idle time from another source: it is close
-to 100% minus the mean idle time.
+Reading the textures:
 
 * **Idle with the Host in other work**: the Host does not feed the GPU. Look
   for work that can be moved to the GPU or done while a kernel runs.
@@ -681,11 +662,17 @@ to 100% minus the mean idle time.
 * **Idle with the Host in synchronization**: the Host is in a waiting call
   although no work runs on its GPU.
 
-The plot says what happens at the same time, not what causes the idle time.
-The same split for each GPU, and the streams of each process, are in Other
-Views. The section ends with **Kernels running during Host MPI** (Extrae
-traces with MPI). Its plot splits the time of the
-processes into Host in MPI or not, with kernels running or not. *No Kernel
+The table **Idle time of the GPUs** gives the mean computation, communication
+and idle time of the GPUs, the idle time of the least idle GPU (it gives the
+factor) and of the most idle one, and the mean idle time split by Host
+activity. When the least and the most idle GPU have similar values, all the
+GPUs are equally idle; when they are very different, see Device Load Balance.
+With GPU counters, *GPU Active* checks the idle time from another source: it
+is close to 100% minus the mean idle time. The same split for each GPU, and
+the streams of each process, are in Other Views.
+
+The section ends with **Kernels running during Host MPI** (Extrae traces with
+MPI). Its plot splits the time of the processes into Host in MPI or not, with kernels running or not. *No Kernel
 Running During Host MPI* is the first part relative to the first two, and
 *Host in MPI While No Kernel Runs* the first part relative to the first and
 the last; the table keeps the kernel launches per MPI call and the mean Host

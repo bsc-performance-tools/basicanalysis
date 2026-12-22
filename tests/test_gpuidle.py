@@ -117,8 +117,6 @@ class FactorTests(unittest.TestCase):
         self.assertAlmostEqual(factors["dev_idle_pct"]["t"], 55.0)
         self.assertEqual(factors["dev_idle_outside"]["t"], "Non-Avail")
         self.assertAlmostEqual(factors["dev_idle_time"]["t"], 55.0e-6)
-        rows = gpuassessment.create_gpu_time(self.raw(None), ["t"])
-        self.assertEqual(ip._build_gpu_idle_bar_html(rows, ["t"], ["T"]), "")
 
     def test_table_rows(self):
         raw = self.raw({"outside": 55.0, "graph": 0.0})
@@ -131,18 +129,6 @@ class FactorTests(unittest.TestCase):
             table_label="T", card_class="")
         self.assertIn("1.270\u00a0s", html)
         self.assertNotIn("1.270%", html)
-
-    def test_device_and_host_bars(self):
-        raw = self.raw({"outside": 45.0, "launch": 10.0})
-        for gpu in raw["gpu_time"]["t"]:
-            gpu["busy"] = {"outside": 5.0, "sync": 40.0}
-        rows = gpuassessment.create_gpu_time(raw, ["t"])
-        html = ip._build_gpu_idle_bar_html(rows, ["t"], ["T"])
-        for text in ("Device: idle", "Host: launching",
-                     "Host: synchronization", "Seconds"):
-            self.assertIn(text, html)
-        self.assertNotIn("Host: MPI", html)
-        self.assertEqual(ip._build_gpu_idle_bar_html({}, ["t"], ["T"]), "")
 
     def test_idle_time_of_each_gpu(self):
         idle = {"outside": 40.0, "mpi": 0.0, "launch": 10.0, "graph": 0.0}
@@ -157,7 +143,7 @@ class FactorTests(unittest.TestCase):
         self.assertIn("Host launching", html)
         self.assertNotIn("Host in graph calls", html)
         # The colours are the idle time; the rest of the bar, the GPU
-        # working, is empty: grey is "Device: idle" in the plot of the GPUs.
+        # working, is empty.
         self.assertIn("GPU idle time, by Host activity", html)
         self.assertIn("The empty part is the time the GPU works", html)
         self.assertIn("background:#ffffff;border:1px solid", html)

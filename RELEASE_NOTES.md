@@ -609,6 +609,9 @@
   thread of its process does while the GPU is idle (one texture per
   activity; measured for the least idle GPU, shares of the whole idle time
   for the others), and a button to zoom to the Orchestration part.
+  It replaces the plot of *Time of the GPUs and Host activity* (mean bars of
+  the Device and the Host); its table stays, as *Idle time of the GPUs*, with
+  all its rows.
 - Complementary Metrics reorganised (meeting with the POP team, 2026-12-21):
   *Efficiency Metrics* keep the direct evidence of each factor, and the
   details go to the new *Other Views*: Kernel profile (total time), Kernel

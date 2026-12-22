@@ -1316,7 +1316,7 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("model_orchestration", "Device time model: Orchestration"),
             ("host_orchestration",
              "Host activity during the Orchestration time"),
-            ("idle", "Time of the GPUs and Host activity"),
+            ("idle", "Idle time of the GPUs"),
             ("host_mpi", "Kernels running during Host MPI"),
         ],
         "reading": [
@@ -1326,29 +1326,28 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              "only on the times of the Device."),
             ("host_orchestration",
              "What does the Host do while its GPU is idle?",
-             "the textures of the bar of each GPU. Up to the dashed line is "
-             "the Orchestration part. It is what happens at the same time, "
-             "not necessarily the cause."),
+             "the textures of the green part of each GPU. It is what "
+             "happens at the same time, not necessarily the cause."),
             ("host_orchestration", "Is it the same in every GPU?",
              "a different texture in one GPU points to its process: for "
              "example, it waits in MPI while the others launch kernels."),
-            ("idle", "What does the Host do while the GPUs are idle?",
-             "the Host bar, to the right of the dotted line. It is what "
-             "happens at the same time, not necessarily the cause."),
-            ("idle", "Is it other work, outside MPI and the GPU calls?",
+            ("host_orchestration",
+             "Is it other work, outside MPI and the GPU calls?",
              "look for Host code that could run while the GPU computes, or "
              "on the GPU."),
-            ("idle", "Is it MPI?",
+            ("host_orchestration", "Is it MPI?",
              "the GPU waits for the communication of the Host. Check whether "
              "kernels could run during the MPI calls.",
              ("host_calls", "Host Time in MPI")),
-            ("idle", "Are the launches the limit?",
+            ("host_orchestration", "Are the launches the limit?",
              "short kernels do not keep the GPU busy between launches. See "
              "the duration of the kernels in Device Computation "
              "Scalability."),
             ("idle", "Are some GPUs more idle than others?",
              "compare the least and the most idle GPU in the table; each GPU "
              "is in Idle time of each GPU, in Other Views."),
+            ("idle", "Do the GPU counters agree?",
+             "GPU Active is close to 100% minus the mean idle time."),
             ("host_mpi", "Do kernels run during the MPI calls?",
              "when most of the MPI time has no kernel running, the "
              "communication and the computation do not overlap."),
@@ -1551,11 +1550,7 @@ COMPLEMENTARY_CARDS = OrderedDict([
     }),
     # Time of the GPUs, with the idle time by Host activity (gpuidle).
     ("idle", {
-        "table_label": "Time of the GPUs",
-        # Rows also with the plot (the others are in it; the mean idle time
-        # is in both, to read it with the least and the most idle GPU).
-        "plot_rows": ("dev_idle_pct", "dev_idle_time", "dev_idle_min",
-                      "dev_idle_max", "dev_hwc_gpu_active"),
+        "table_label": "Idle time of the GPUs",
         "groups": [(None, [
             ("dev_compute_gpu_pct",
              "Compute kernels, mean of the GPUs (% of the execution time)"),
@@ -5000,15 +4995,9 @@ def _build_gpu_imbalance_plot_html(imbalance, trace_list, trace_labels):
             "kernel'>" + _io_plot_html(fig) + "</div>")
 
 
-# Device bar of the time of the GPUs: (name, colour, text colour).
-GPU_STATE_BAR = [
-    ("compute", "Device: compute kernels", "#7fb2e0", "#1a1a1a"),
-    ("comm", "Device: communication", "#4b5b6b", "#ffffff"),
-    ("idle", "Device: idle", "#eef1f4", "#1a1a1a"),
-]
-
-# Host bar: what the Host does, with the colours of the Host time bar.
-# (group of gpuidle, legend name, colour, text colour).
+# What the Host does during the idle time of a GPU, with the colours of the
+# Host time bar (Idle time of each GPU): (group of gpuidle, legend name,
+# colour, text colour).
 GPU_IDLE_BAR = [
     ("outside", "Host: other work", "#257de0", "#ffffff"),
     ("mpi", "Host: MPI", "#9b2c5e", "#ffffff"),
@@ -5018,152 +5007,6 @@ GPU_IDLE_BAR = [
     ("graph", "Host: graph calls", "#ee7fac", "#1a1a1a"),
     ("other", "Host: other GPU calls", "#008a17", "#ffffff"),
 ]
-GPU_IDLE_BAR_FADED = 0.35
-
-
-def _build_gpu_idle_bar_html(rows, trace_list, trace_labels):
-    """Two aligned horizontal bars per execution, mean of the GPUs: the
-    Device (computation, communication, idle) and below it the Host (what it
-    does while the GPU works, faded, and while the GPU is idle), in % of the
-    execution time or in seconds. rows: gpuassessment.create_gpu_time.
-    Returns "" without the Host activity."""
-
-    shown = []
-    for trace, label in zip(trace_list, trace_labels):
-        gpus = rows.get(trace) or []
-        if not gpus or any(gpu.get("idle_split") is None
-                           or gpu.get("busy_split") is None for gpu in gpus):
-            continue
-        count = float(len(gpus))
-        runtime = gpus[0]["runtime_s"]
-
-        def mean(values):
-            return sum(values) / count
-
-        values = {
-            "compute": mean(100.0 * gpu["compute_s"] / runtime
-                            for gpu in gpus),
-            "comm": mean(100.0 * gpu["comm_s"] / runtime for gpu in gpus),
-            "idle": mean(gpu["idle_pct"] for gpu in gpus)}
-        for part in ("busy", "idle"):
-            for group, _name, _colour, _text in GPU_IDLE_BAR:
-                values[(part, group)] = mean(
-                    gpu[part + "_split"].get(group, 0.0) for gpu in gpus)
-        shown.append((label, runtime, values))
-    if not shown:
-        return ""
-
-    longest = max(runtime for _label, runtime, _values in shown)
-    device_y = [2.5 * index for index in range(len(shown))]
-    host_y = [y + 0.92 for y in device_y]
-    fig = go.Figure()
-    in_pct, in_seconds = [], []
-
-    def add(key, name, colour, text_colour, y, part, legend=True):
-        shares = [values[key] for _label, _runtime, values in shown]
-        if not any(shares):
-            return
-        seconds = [share * runtime / 100.0
-                   for share, (_label, runtime, _values) in zip(shares, shown)]
-        # Text of the parts wide enough in each of the two units.
-        in_pct.append((shares, [
-            "{0:.1f}%".format(share) if share >= HOST_CALLS_BAR_LABEL_MIN
-            else "" for share in shares]))
-        in_seconds.append((seconds, [
-            "{0:.3g} s".format(value)
-            if 100.0 * value / longest >= HOST_CALLS_BAR_LABEL_MIN else ""
-            for value in seconds]))
-        hover = []
-        for share, value, (label, _runtime, values) in zip(shares, seconds,
-                                                           shown):
-            text = "{0}<br>{1:.2f}% of the execution time<br>{2:.4g} s".format(
-                html.escape(label), share, value)
-            if part == "idle" and values["idle"]:
-                text += "<br>{0:.1f}% of the GPU idle time".format(
-                    100.0 * share / values["idle"])
-            hover.append(text)
-        when = {"busy": ", while the GPU works",
-                "idle": ", while the GPU is idle"}.get(part, "")
-        fig.add_trace(go.Bar(
-            y=y, x=shares, orientation="h", name=name, width=0.8,
-            legendgroup=name, showlegend=legend,
-            marker=dict(color=colour,
-                        opacity=GPU_IDLE_BAR_FADED if part == "busy" else 1.0,
-                        line=dict(color="#9aa5b1" if key == "idle"
-                                  else "#ffffff", width=1)),
-            text=in_pct[-1][1], textposition="inside",
-            insidetextanchor="middle", textangle=0,
-            textfont=dict(color="#1a1a1a" if part == "busy" else text_colour,
-                          size=13),
-            customdata=hover,
-            hovertemplate=("<b>" + html.escape(name + when)
-                           + "</b><br>%{customdata}<extra></extra>")))
-
-    for key, name, colour, text_colour in GPU_STATE_BAR:
-        add(key, name, colour, text_colour, device_y, None)
-    idle_groups = {group for group, _name, _colour, _text in GPU_IDLE_BAR
-                   if any(values[("idle", group)]
-                          for _label, _runtime, values in shown)}
-    for part in ("busy", "idle"):
-        for group, name, colour, text_colour in GPU_IDLE_BAR:
-            # One legend entry per group, with the full colour if it exists.
-            add((part, group), name, colour, text_colour, host_y, part,
-                legend=part == "idle" or group not in idle_groups)
-
-    def limits(seconds):
-        """Dashed line where the idle time starts, through both bars."""
-        lines = []
-        for y, (_label, runtime, values) in zip(device_y, shown):
-            x = values["compute"] + values["comm"]
-            x = x * runtime / 100.0 if seconds else x
-            lines.append(dict(type="line", x0=x, x1=x, y0=y - 0.5, y1=y + 1.42,
-                              line=dict(color="#1a1a1a", width=1.5,
-                                        dash="dot")))
-        return lines
-
-    ticks = []
-    for label, _runtime, _values in shown:
-        ticks += [html.escape(label) + "  <b>Device</b>", "<b>Host</b>"]
-    height = 175 + 84 * len(shown)
-    fig.update_layout(
-        height=height, autosize=True, barmode="stack",
-        margin=dict(l=20, r=20, t=125, b=35), shapes=limits(False),
-        legend=dict(orientation="h", yanchor="bottom",
-                    y=1.0 + 8.0 / (height - 160), xanchor="left", x=0.0,
-                    traceorder="normal"),
-        paper_bgcolor="white", plot_bgcolor="white",
-        updatemenus=[dict(
-            type="buttons", direction="right", active=0, showactive=True,
-            x=0.0, xanchor="left", y=1.0 + 80.0 / (height - 160),
-            yanchor="bottom", buttons=[
-                dict(label=name, method="update", args=[
-                    {"x": [x for x, _text in data],
-                     "text": [text for _x, text in data]},
-                    {"shapes": limits(seconds), "xaxis.range": axis,
-                     "xaxis.ticksuffix": suffix}])
-                for name, data, seconds, axis, suffix in (
-                    ("% of the execution time", in_pct, False, [0, 100], "%"),
-                    ("Seconds", in_seconds, True, [0, 1.01 * longest],
-                     " s"))])],
-    )
-    fig.update_xaxes(range=[0, 100], ticksuffix="%", showgrid=True,
-                     gridcolor="#e3e8ee", zeroline=False)
-    fig.update_yaxes(range=[device_y[-1] + 1.5, -0.6], automargin=True,
-                     tickmode="array", ticktext=ticks, showgrid=False,
-                     tickvals=[y for pair in zip(device_y, host_y)
-                               for y in pair], zeroline=False)
-    return (            "<p class='trace-header-note'><strong>Right of the dotted "
-            "line</strong>: the Device is idle, and the Host bar shows what "
-            "the Host does during that idle time. <strong>Left, in light "
-            "colours</strong>: what the Host does while the Device works. "
-            "Each bar adds up the time of each activity; it is not a "
-            "timeline. The bars are the mean of the GPUs; the factor is 100% "
-            "minus the idle time of the least idle GPU.</p>"
-            "<div class='cm-host-bar' role='img' aria-label='Time of the "
-            "Device computing, communicating and idle, and of the Host "
-            "activities while the Device works and while it is idle (values "
-            "of the idle time in the table below)'>"
-            + _io_plot_html(fig) + "</div>")
 
 
 # Columns of the table of each GPU: groups of gpuidle, in the order and with
@@ -5254,7 +5097,7 @@ def _build_gpu_idle_table_html(rows, trace_list, trace_labels):
         "<p class='trace-header-note'>In % of the execution "
         "time. The coloured part of each bar is the time the GPU is idle "
         "(the value beside it), and each colour is what the Host does "
-        "meanwhile, as in the plot above. The empty part is the time the "
+        "meanwhile. The empty part is the time the "
         "GPU works. Device Orchestration "
         "Efficiency is 100% minus the idle time of the least idle GPU. A GPU "
         "that is idle longer than that one also has less computation or "
@@ -6364,19 +6207,8 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         keep=[row[0] for label, rows in spec["groups"] for row in rows
               if label is None or not row[0].startswith("dev_idle_")])
     gpu_time = metrics_result.get("gpu_time") or {}
-    idle_plot = _build_gpu_idle_bar_html(gpu_time, trace_list, trace_labels)
-    if idle_plot and all(
-            gpu_time.get(trace) and all(
-                gpu.get("idle_split") is not None
-                and gpu.get("busy_split") is not None
-                for gpu in gpu_time[trace]) for trace in trace_list):
-        # The plot has every execution: the table keeps what it does not
-        # show.
-        groups = _only_rows(groups, spec["plot_rows"])
     cards["idle"] = card("gpu-idle", groups, spec["table_label"])
-    if cards["idle"] or idle_plot:
-        cards["idle"] = _slide_figure("orchestration", idle_plot) \
-            + cards["idle"]
+    if cards["idle"]:
         cards["idle_each"] = _build_gpu_idle_table_html(
             gpu_time, trace_list, trace_labels)
     spec = COMPLEMENTARY_CARDS["streams"]
