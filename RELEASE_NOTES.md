@@ -603,6 +603,12 @@
   all its streams in *Not created* before its first kernel or transfer or
   after its last one; new paramedir view `notcreated_streams_state.cfg`) and
   idle.
+- Complementary Metrics, Device Orchestration Efficiency: new figure *Host
+  activity during the Orchestration time*, after the Device time model. The
+  same bars, with the Orchestration part of each GPU split by what the Host
+  thread of its process does while the GPU is idle (one texture per
+  activity; measured for the least idle GPU, shares of the whole idle time
+  for the others), and a button to zoom to the Orchestration part.
 - Complementary Metrics reorganised (meeting with the POP team, 2026-12-21):
   *Efficiency Metrics* keep the direct evidence of each factor, and the
   details go to the new *Other Views*: Kernel profile (total time), Kernel

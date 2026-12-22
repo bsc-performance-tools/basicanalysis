@@ -571,7 +571,7 @@ class DeviceModelTests(unittest.TestCase):
                                            "orchestration")
         self.assertIn('"name":"Orchestration"', html.replace(" ", ""))
         self.assertNotIn("Host: MPI", html)
-        self.assertIn("next block, Time of the GPUs and Host activity", html)
+        self.assertIn("next block, Host activity during the Orchestration time", html)
         self.assertEqual(ip._build_device_model_html({}, ["a"], ["A"],
                                                      "comm"), "")
 
@@ -592,6 +592,32 @@ class DeviceModelTests(unittest.TestCase):
         html = ip._build_device_model_html({"a": self._rows()}, ["a"], ["A"],
                                            "orchestration")
         self.assertNotIn("Orchestration: idle", html)
+
+    def test_host_activity_during_the_idle_time(self):
+        # Idle time of each GPU split by its Host thread (% of the runtime):
+        # one trace per activity with idle time, all in green with a texture,
+        # and the dashed line at the Orchestration part (least idle GPU, D1).
+        rows = self._rows()
+        for gpu in rows:
+            idle_pct = 100.0 * gpu["idle_s"] / gpu["runtime_s"]
+            gpu["idle_split"] = {"outside": 0.75 * idle_pct,
+                                 "sync": 0.25 * idle_pct, "mpi": 0.0}
+        html = ip._build_orchestration_host_html({"a": rows}, ["a"], ["A"])
+        self.assertIn("Host: other work", html)
+        self.assertIn("Host: synchronization", html)
+        self.assertNotIn("Host: MPI", html)
+        self.assertIn("#4caf50", html)
+        # The same bars as the Device time model: the Orchestration part
+        # (5.405 s in every GPU) split 75% / 25%.
+        import json, re
+        data = [json.loads("[" + x + "]") for x in re.findall(
+            r'"name":"Host: other work".*?"x":\[([^\]]*)\]', html)][0]
+        for value in data:
+            self.assertAlmostEqual(value, 0.75 * 5.40550, 3)
+        self.assertIn("max (K + D) = 0.9031 s", html)
+        # Without the Host activity: no figure.
+        self.assertEqual(ip._build_orchestration_host_html(
+            {"a": self._rows()}, ["a"], ["A"]), "")
 
     def test_many_gpus(self):
         rows = [dict(row, device="n{}:D1".format(index))

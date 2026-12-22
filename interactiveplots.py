@@ -1314,6 +1314,8 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "question": "Are the GPUs idle, and what does the Host do meanwhile?",
         "blocks": [
             ("model_orchestration", "Device time model: Orchestration"),
+            ("host_orchestration",
+             "Host activity during the Orchestration time"),
             ("idle", "Time of the GPUs and Host activity"),
             ("host_mpi", "Kernels running during Host MPI"),
         ],
@@ -1322,6 +1324,14 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              "the green part: GPU idle time, the idle time of the GPU with "
              "the least idle time. It is the same in every GPU and depends "
              "only on the times of the Device."),
+            ("host_orchestration",
+             "What does the Host do while its GPU is idle?",
+             "the textures of the bar of each GPU. Up to the dashed line is "
+             "the Orchestration part. It is what happens at the same time, "
+             "not necessarily the cause."),
+            ("host_orchestration", "Is it the same in every GPU?",
+             "a different texture in one GPU points to its process: for "
+             "example, it waits in MPI while the others launch kernels."),
             ("idle", "What does the Host do while the GPUs are idle?",
              "the Host bar, to the right of the dotted line. It is what "
              "happens at the same time, not necessarily the cause."),
@@ -5476,21 +5486,50 @@ def _device_model_shown_gpus(gpus, values):
     return shown, [label + ")" for label in labels]
 
 
-def _build_device_model_html(rows, trace_list, trace_labels, focus):
+def _device_model_zoom_menu(zooms, y, arrows=6):
+    """Buttons of the x axis: the whole execution or only the Orchestration
+    part (from the smallest max(K + D) to the longest E of the executions),
+    where the split of a short Orchestration part can be seen."""
+    low = min(start for start, _end in zooms)
+    high = max(end for _start, end in zooms)
+    low = max(0.0, low - 0.03 * (high - low))
+    return dict(type="buttons", direction="right", active=0,
+                showactive=True, x=1.0, xanchor="right", y=y,
+                yanchor="bottom", buttons=[
+                    dict(label="Whole execution", method="relayout",
+                         args=[dict({"xaxis.autorange": True}, **{
+                             "annotations[{}].visible".format(index): True
+                             for index in range(arrows)})]),
+                    # The arrows of max K, max(K + D) and E start at 0:
+                    # hidden in the zoom.
+                    dict(label="Zoom: Orchestration part", method="relayout",
+                         args=[dict({"xaxis.range": [low, high]}, **{
+                             "annotations[{}].visible".format(index): False
+                             for index in range(arrows)})])])
+
+
+def _build_device_model_html(rows, trace_list, trace_labels, focus,
+                             host=False):
     """Device time model of each execution (one view per execution, the last
     one shown), with the part of focus ("load_balance", "comm" or
     "orchestration") in full colour. Only Device times (K, D, E): what the
     Host does during the idle time is in the Host activity plot. With
     "orchestration", its part split into the time with the GPU not created
-    (Extrae: all its streams in the Not created state) and idle. rows:
-    gpuassessment.create_gpu_time. Returns "" without them."""
+    (Extrae: all its streams in the Not created state) and idle. With host,
+    the Orchestration part of each GPU split instead by the activity of the
+    Host thread of its process, in the shares of the whole idle time of the
+    GPU (ORCHESTRATION_HOST_PARTS). rows: gpuassessment.create_gpu_time.
+    Returns "" without them."""
 
     shown = [(trace, label) for trace, label in zip(trace_list, trace_labels)
-             if rows.get(trace) and _device_model_values(rows[trace])]
+             if rows.get(trace) and _device_model_values(rows[trace])
+             and (not host or all(gpu.get("idle_split") is not None
+                                  for gpu in rows[trace]))]
     if not shown:
         return ""
     fig = go.Figure()
     views = []
+    zooms = []
     largest = 1
     for view, (trace, label) in enumerate(shown):
         gpus = rows[trace]
@@ -5516,15 +5555,27 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus):
                     for x, index in zip(xs, picks)]
         # Orchestration part = idle time of the least idle GPU: the time with
         # that GPU not created and the rest (idle).
+        # orch_parts: (name, texture, share of the part in each GPU drawn).
         orch_parts = None
         least = gpus[values["least_idle"]]
-        if focus == "orchestration" and least.get("not_created_s"):
+        if host:
+            # Shares of each Host activity in the idle time of each GPU.
+            totals = [sum(gpus[index]["idle_split"].values())
+                      for index in picks]
+            orch_parts = [
+                (part_name, shape,
+                 [gpus[index]["idle_split"].get(group, 0.0) / total
+                  if total else 0.0 for index, total in zip(picks, totals)])
+                for group, part_name, shape in ORCHESTRATION_HOST_PARTS]
+        elif focus == "orchestration" and least.get("not_created_s"):
             orch = values["gpus"][values["least_idle"]][5]
             created = min(orch, least["not_created_s"])
             if orch > 0.0 and created > 0.0:
-                orch_parts = [("Orchestration: idle", "", (orch - created) / orch),
-                              ("Orchestration: not created", ".",
-                               created / orch)]
+                orch_parts = [
+                    ("Orchestration: idle", "",
+                     [(orch - created) / orch] * len(picks)),
+                    ("Orchestration: not created", ".",
+                     [created / orch] * len(picks))]
         for key, name, colour in DEVICE_MODEL_FACTORS:
             # Position in values["gpus"]: K, D, I, Load Balance,
             # Communication, Orchestration.
@@ -5533,10 +5584,10 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus):
             opacity = 1.0 if key == focus else DEVICE_MODEL_FADED
             xs = [values["gpus"][index][column] for index in picks]
             if key == "orchestration" and orch_parts:
-                for part_name, shape, share in orch_parts:
-                    if share <= 0.0:
+                for part_name, shape, shares in orch_parts:
+                    if not any(share > 0.0 for share in shares):
                         continue
-                    part_xs = [x * share for x in xs]
+                    part_xs = [x * share for x, share in zip(xs, shares)]
                     fig.add_trace(go.Bar(
                         y=names, x=part_xs, orientation="h", name=part_name,
                         showlegend=legend, visible=visible,
@@ -5547,7 +5598,8 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus):
                                                  solidity=0.4)),
                         customdata=[[pct(x), 100.0 * share]
                                     + list(values["gpus"][index][:3])
-                                    for x, index in zip(part_xs, picks)],
+                                    for x, share, index in zip(
+                                        part_xs, shares, picks)],
                         hovertemplate=(
                             "<b>%{y}</b><br>" + part_name + ": %{x:.4f} s "
                             "(%{customdata[0]:.2f}% of E, %{customdata[1]:.1f}% "
@@ -5585,13 +5637,14 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus):
                  text="max (K + D) = {0:.4g} s".format(values["max_kd"])),
         ]
         views.append((first, len(fig.data), annotations, names))
+        zooms.append((values["max_kd"], runtime))
     titles = []
     # The legend above the plot: four entries per line.
     entries = max(sum(1 for index in range(first, last)
                       if fig.data[index].showlegend is not False)
                   for first, last, _a, _n in views[-1:])
     legend_lines = (entries + 3) // 4
-    top = 30 + 32 * legend_lines + (40 if len(shown) > 1 else 0)
+    top = 30 + 32 * legend_lines + (40 if len(shown) > 1 or host else 0)
     bottom = 140
     height = top + bottom + 60 + 30 * largest
     plot_height = float(height - top - bottom)
@@ -5613,13 +5666,16 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus):
         paper_bgcolor="white", plot_bgcolor="white",
         legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0.0,
                     xanchor="left", traceorder="normal"),
-        updatemenus=[dict(type="buttons", direction="right",
-                          active=len(shown) - 1, buttons=buttons,
-                          x=0.0, xanchor="left",
-                          y=1.0 + (12.0 + 32 * legend_lines)
-                          / (height - top - bottom),
-                          yanchor="bottom", showactive=True)]
-        if len(shown) > 1 else [],
+        updatemenus=([dict(type="buttons", direction="right",
+                           active=len(shown) - 1, buttons=buttons,
+                           x=0.0, xanchor="left",
+                           y=1.0 + (12.0 + 32 * legend_lines)
+                           / (height - top - bottom),
+                           yanchor="bottom", showactive=True)]
+                     if len(shown) > 1 else [])
+        + ([_device_model_zoom_menu(zooms, 1.0 + (
+            12.0 + 32 * legend_lines) / (height - top - bottom))]
+           if host else []),
     )
     fig.update_xaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
                      rangemode="tozero")
@@ -5652,19 +5708,58 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus):
                  "idle one, the median and the least busy are drawn; all "
                  "the GPUs are in <code>gpu_distribution.csv</code>.".format(
                      DEVICE_MODEL_MAX_GPUS))
-    if focus == "orchestration":
+    if host:
+        note = (
+            "The same bars as in the Device time model above. The "
+            "Orchestration part of each GPU (green, E &minus; "
+            "max&nbsp;(K&nbsp;+&nbsp;D), the same length in every GPU) is "
+            "split by what the Host thread of its process does while the "
+            "GPU is idle, one texture per activity; the other parts are "
+            "faded. For the least idle GPU the Orchestration part is its "
+            "whole idle time, so the split is measured. The other GPUs are "
+            "idle longer and the trace does not tell which idle intervals "
+            "make the Orchestration part: their split has the shares of the "
+            "Host activities in their whole idle time (in the tooltip and in "
+            "Idle time of each GPU, in Other Views). It is what happens at "
+            "the same time, not necessarily the cause.")
+    elif focus == "orchestration":
         if any(gpu.get("not_created_s") for trace, _l in shown
                for gpu in rows[trace]):
             note += (" The Orchestration part is split into the time with "
                      "the GPU not created (none of its streams exists yet, "
                      "or anymore, usually at the start of a full trace) and "
                      "idle.")
-        note += (" Whether the idle time comes from the Host is in the next "
-                 "block, Time of the GPUs and Host activity.")
+        note += (" What the Host does during the idle time is in the next "
+                 "block, Host activity during the Orchestration time.")
     return ("<p class='trace-header-note'>" + note + "</p>"
             "<div class='cm-gpu-plot' role='img' aria-label='Device time "
             "model: the time of each GPU split by factor'>"
             + _io_plot_html(fig) + "</div>")
+
+
+# Host activity during the Orchestration time (Device Orchestration
+# Efficiency, after the Device time model): the Orchestration part of each GPU
+# split by what the Host thread of its process does while the GPU is idle, one
+# texture per activity (gpuidle groups).
+ORCHESTRATION_HOST_PARTS = [
+    # (gpuidle group, name, texture)
+    ("outside", "Host: other work", ""),
+    ("mpi", "Host: MPI", "/"),
+    ("launch", "Host: launching", "\\"),
+    ("sync", "Host: synchronization", "x"),
+    ("memory", "Host: memory calls", "-"),
+    ("graph", "Host: graph calls", "|"),
+    ("other", "Host: other GPU calls", "."),
+]
+
+
+def _build_orchestration_host_html(rows, trace_list, trace_labels):
+    """Device time model with the Orchestration part of each GPU split by the
+    activity of the Host thread of its process (Device Orchestration
+    Efficiency, after the Device time model). Returns "" without the Host
+    activity."""
+    return _build_device_model_html(rows, trace_list, trace_labels,
+                                    "orchestration", host=True)
 
 
 def _call_profile_note_html(trace_list, trace_labels, printable=False,
@@ -6230,6 +6325,10 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             cards["kernel_added"].append((name, _build_kernel_added_bar_html(
                 group_kernels, group, group_labels)))
 
+    # Device Orchestration Efficiency: the Host activity during the idle
+    # time of each GPU.
+    cards["host_orchestration"] = _build_orchestration_host_html(
+        metrics_result.get("gpu_time") or {}, trace_list, trace_labels)
     # Device Communication Efficiency.
     cards["gpu_time"] = _build_gpu_time_html(
         metrics_result.get("gpu_time") or {}, trace_list, trace_labels)

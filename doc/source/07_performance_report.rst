@@ -627,8 +627,29 @@ it is split into:
   kernels of a stream; that time is idle;
 * **idle**: the rest.
 
-Whether the idle time comes from the Host is in the next block, **Time of the
-GPUs and Host activity**.
+What the Host does during the idle time is in the next block.
+
+**Host activity during the Orchestration time** is the same figure as the
+Device time model above: the same GPUs, the same axis and the same parts, the
+other factors faded. Only the Orchestration part changes: in each GPU it is
+split by what the Host thread of its process does while the GPU is idle, with
+one texture per activity: other work (no MPI or GPU call), MPI, launching,
+synchronization, memory calls, graph calls and other GPU calls. So each green
+part is the same time as in the first figure. The tooltip gives the time of
+each activity and its share of the Orchestration part. The button **Zoom:
+Orchestration part** shows only that part, for executions where it is short.
+
+For the least idle GPU the Orchestration part is its whole idle time, so its
+split is measured. The other GPUs are idle longer: the device model gives
+their extra idle time to Load Balance and Communication, and the trace does
+not tell which idle intervals make the Orchestration part. Their split uses
+the shares of the Host activities in their whole idle time; the measured times
+are in *Idle time of each GPU*, in Other Views. The Host activity is what
+happens at the same time, not necessarily the cause of the idle time.
+
+Example: in the ring trace (nsys2prv, 8 GPUs, 2 nodes) the Orchestration part
+is 0.97 ms, under 1% of the execution time; with the zoom, most of it is spent
+by the Host in synchronization calls.
 
 The plot of **Time of the GPUs and Host activity** has two bars per execution,
 one for the **Device** and one for the **Host**, in % of the execution time or
