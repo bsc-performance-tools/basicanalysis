@@ -383,6 +383,30 @@ class HostCallsTest(unittest.TestCase):
         self.assertAlmostEqual(other, 95.0)
         self.assertAlmostEqual(offload * other / 100.0, 30.0)
 
+    def test_device_scaling_model(self):
+        import interactiveplots as ip
+        # K of all the GPUs in us; DCS of the factors: expected = K * DCS.
+        raw = {'useful_device': {'a': 4.0e6, 'b': 5.0e6, 'c': 3.0e6},
+               'count_devices': {'a': 4, 'b': 8, 'c': 16}}
+        factors = {'dev_comp_scale': {'a': 100.0, 'b': 80.0,
+                                      'c': 'Non-Avail'}}
+        model = gpuassessment.create_device_scaling_model(
+            raw, ['a', 'b', 'c'], factors)
+        self.assertEqual(list(model), ['a', 'b'])
+        self.assertAlmostEqual(model['b']['kernel_s'], 5.0)
+        self.assertAlmostEqual(model['b']['expected_s'], 4.0)
+        html = ip._build_device_scaling_model_html(model, ['a', 'b'],
+                                                   ['A', 'B'])
+        for text in ('Useful: expected kernel time',
+                     'Computation Scalability: extra kernel time',
+                     'Expected kernel time (reference)', 'DCS 80.0%'):
+            self.assertIn(text, html)
+        # One execution with the factor: no figure.
+        self.assertEqual(gpuassessment.create_device_scaling_model(
+            raw, ['a'], factors), {})
+        self.assertEqual(ip._build_device_scaling_model_html(
+            {'a': model['a']}, ['a'], ['A']), '')
+
     def test_host_units_of_the_raw_data(self):
         from rawdata import host_units_time
         units = host_units_time(

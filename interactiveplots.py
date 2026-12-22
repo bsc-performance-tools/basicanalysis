@@ -1402,6 +1402,7 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "question": "Which kernels take the time, and why does it change: "
                     "more work, or a different use of the GPU?",
         "blocks": [
+            ("dcs_model", "Kernel time model: Computation Scalability"),
             ("kernel_plot", "Kernel profile (share, instances and duration)"),
             ("hwc_work", "Work of the kernels (GPU counters, in seconds)"),
             ("counters", "Computational resources and device memory "
@@ -1412,6 +1413,10 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("counters_missing", None),
         ],
         "reading": [
+            ("dcs_model", "Does the kernel time grow?",
+             "the purple part: the kernel time above the one expected from "
+             "the reference. The next blocks tell whether the kernels do "
+             "more work or use the GPU less."),
             ("kernel_plot", "Which kernels are worth analysing?",
              "those with the largest share. The Device factors are based on "
              "the useful computation time, so start here."),
@@ -3941,6 +3946,89 @@ def _host_model_shown_units(units):
     return shown, [label + ")" for label in labels]
 
 
+# Kernel time model of Device Computation Scalability (no figure in the POP
+# document; the style of the Device time model): one bar per execution with
+# the kernel time of all its GPUs, the part expected from the reference in
+# light blue (useful) and the extra time, the loss, in full colour.
+DEVICE_SCALING_LOSS_COLOUR = "#8064a2"
+DEVICE_SCALING_USEFUL_COLOUR = "#5b9bd5"
+
+
+def _build_device_scaling_model_html(models, trace_list, trace_labels):
+    """Kernel time of each execution (sum over its GPUs) against the kernel
+    time expected from the reference: Device Computation Scalability =
+    expected / K. Returns "" with less than two executions."""
+    shown = [(trace, label) for trace, label in zip(trace_list, trace_labels)
+             if trace in (models or {})]
+    if len(shown) < 2:
+        return ""
+    names = [html.escape(label) for _trace, label in shown]
+    kernel = [models[trace]["kernel_s"] for trace, _l in shown]
+    expected = [models[trace]["expected_s"] for trace, _l in shown]
+    dcs = [models[trace]["dcs"] for trace, _l in shown]
+    devices = [models[trace].get("devices") or 0 for trace, _l in shown]
+    custom = [[k, e, d, int(g)] for k, e, d, g
+              in zip(kernel, expected, dcs, devices)]
+    hover = ("<b>%{y}</b><br>Kernel time of the GPUs K: %{customdata[0]:.4g} "
+             "s (%{customdata[3]} GPUs)<br>Expected from the reference: "
+             "%{customdata[1]:.4g} s<br>Device Computation Scalability: "
+             "%{customdata[2]:.2f}%<extra></extra>")
+    fig = go.Figure()
+    fig.add_trace(go.Bar(
+        y=names, x=[min(k, e) for k, e in zip(kernel, expected)],
+        orientation="h", name="Useful: expected kernel time",
+        marker=dict(color=_model_colour(DEVICE_SCALING_USEFUL_COLOUR, False),
+                    line=dict(color="#ffffff", width=1)),
+        customdata=custom, hovertemplate=hover))
+    fig.add_trace(go.Bar(
+        y=names, x=[max(0.0, k - e) for k, e in zip(kernel, expected)],
+        orientation="h", name="Computation Scalability: extra kernel time",
+        marker=dict(color=DEVICE_SCALING_LOSS_COLOUR,
+                    line=dict(color="#ffffff", width=1)),
+        customdata=custom, hovertemplate=hover))
+    # Where the bar would end with the kernel time expected from the
+    # reference: visible when the execution is faster (DCS above 100%).
+    fig.add_trace(go.Scatter(
+        y=names, x=expected, mode="markers",
+        name="Expected kernel time (reference)",
+        marker=dict(symbol="line-ns-open", size=34, color="#1a1a1a",
+                    line=dict(width=2.5, color="#1a1a1a")),
+        customdata=custom, hovertemplate=hover))
+    longest = max(max(kernel), max(expected))
+    for name, k, e, value in zip(names, kernel, expected, dcs):
+        fig.add_annotation(
+            x=max(k, e), y=name, xanchor="left", xshift=8, showarrow=False,
+            font=dict(size=12),
+            text="K = {0:.4g} s, <b>DCS {1:.1f}%</b>".format(k, value))
+    height = 150 + 46 * len(shown)
+    fig.update_layout(
+        height=height, autosize=True, barmode="stack", bargap=0.35,
+        margin=dict(l=20, r=20, t=70, b=50), showlegend=True,
+        legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0.0,
+                    xanchor="left", traceorder="normal"),
+        paper_bgcolor="white", plot_bgcolor="white")
+    fig.update_xaxes(title_text="Kernel time of all the GPUs (s)",
+                     range=[0, 1.35 * longest], showgrid=True,
+                     gridcolor="#e3e8ee", zeroline=False, ticksuffix=" s")
+    fig.update_yaxes(autorange="reversed", automargin=True)
+    note = (
+        "Each bar is the kernel time K of an execution, added over all its "
+        "GPUs (the useful time of the Device). The light blue part is the "
+        "kernel time expected from the reference (the first execution): its "
+        "kernel time in strong scaling, scaled by the work in weak and "
+        "workload scaling; the black mark is where the bar would end with "
+        "it. <strong>Computation Scalability</strong> (purple): the extra "
+        "kernel time. Device Computation Scalability = expected / K; when "
+        "the execution is faster, the bar ends before the mark and the "
+        "factor is above 100%. Which kernels make the difference is in the "
+        "next blocks and in Kernel profile (total time), in Other Views.")
+    return ("<p class='trace-header-note'>" + note + "</p>"
+            "<div class='cm-gpu-plot' role='img' aria-label='Kernel time "
+            "model: the kernel time of each execution against the kernel "
+            "time expected from the reference'>" + _io_plot_html(fig)
+            + "</div>")
+
+
 def _build_host_time_model_html(models, trace_list, trace_labels):
     """Host time model of each execution (one view per execution, the last
     one shown): one bar per Host unit with U, the GPU calls W by type, MPI
@@ -6303,10 +6391,20 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                 row["plot_label"] = labels[row["display"]]
         # Device Computation Scalability: the share, instances and duration
         # of the kernels (all of them in kernel_launch_config.csv).
-        cards["kernel_plot"] = _slide_figure(
-            "computation", _build_kernel_config_plot_html(
+        cards["kernel_plot"] = (
+            _build_kernel_config_plot_html(
                 metrics_result.get("kernel_launch_config") or [],
                 trace_list, trace_labels))
+    # Device Computation Scalability: the kernel time model first (two or
+    # more executions); with one execution the kernel profile is the
+    # figure of the slides.
+    dcs_model = _build_device_scaling_model_html(
+        metrics_result.get("device_scaling_model") or {}, trace_list,
+        trace_labels)
+    cards["dcs_model"] = _slide_figure("computation", dcs_model)
+    if not dcs_model and cards.get("kernel_plot"):
+        cards["kernel_plot"] = _slide_figure("computation",
+                                             cards["kernel_plot"])
     multi = len(trace_list) > 1
     gpu_usage = metrics_result.get("gpu_usage_factors") or {}
 

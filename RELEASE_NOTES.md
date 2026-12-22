@@ -628,6 +628,12 @@
   It replaces the plot of *Time of the GPUs and Host activity* (mean bars of
   the Device and the Host); its table stays, as *Idle time of the GPUs*, with
   all its rows.
+- Complementary Metrics, Device Computation Scalability: new first figure
+  *Kernel time model: Computation Scalability* (two or more executions):
+  one bar per execution with its kernel time added over all its GPUs, the
+  part expected from the reference in light blue (scaled by the work in
+  weak and workload scaling) and the extra kernel time in purple, with a
+  mark at the expected time and the factor at the end of each bar.
 - Complementary Metrics, Offloading Efficiency: new first figure *Host time
   model: Offloading*, as the CPU execution model of the POP document: one bar
   per Host unit over the execution time, with U (blue), W (green, one texture

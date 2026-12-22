@@ -833,6 +833,32 @@ def create_host_offload_factors(raw_data, trace_list, host_factors):
     return factors
 
 
+def create_device_scaling_model(raw_data, trace_list, device_factors):
+    """Kernel time model of Device Computation Scalability, the first figure
+    of its section: {trace: {'kernel_s', 'expected_s', 'devices', 'dcs'}}.
+    kernel_s is the useful time of all the GPUs (sum of K_g); expected_s the
+    kernel time expected from the reference, K * DCS: the kernel time of the
+    reference in strong scaling, scaled by the work in weak and workload
+    scaling (DCS = expected / K). Empty with less than two executions with
+    the factor."""
+    result = OrderedDict()
+    factor = (device_factors or {}).get('dev_comp_scale') or {}
+    for trace in trace_list:
+        kernel = _number(_raw(raw_data, 'useful_device', trace))
+        dcs = factor.get(trace)
+        if not kernel or not isinstance(dcs, (int, float)) \
+                or isinstance(dcs, bool) or dcs <= 0.0:
+            continue
+        kernel_s = kernel / 1e6
+        result[trace] = {
+            'kernel_s': kernel_s,
+            'expected_s': kernel_s * dcs / 100.0,
+            'devices': _number(_raw(raw_data, 'count_devices', trace)),
+            'dcs': dcs,
+        }
+    return result if len(result) > 1 else OrderedDict()
+
+
 def create_host_time_model(raw_data, trace_list):
     """Host time model of each execution (POP Tools Metrics, Figure 3), for
     the Offloading Efficiency section: {trace: {'runtime_s', 'with_mpi',

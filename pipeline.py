@@ -257,6 +257,9 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
                 raw_data, trace_list),
             "host_time_model": gpuassessment.create_host_time_model(
                 raw_data, trace_list),
+            "device_scaling_model":
+                gpuassessment.create_device_scaling_model(
+                    raw_data, trace_list, device_factors),
             "device_comm_breakdown":
                 gpuassessment.create_device_comm_breakdown(
                     raw_data, trace_list, list(groups.values())),

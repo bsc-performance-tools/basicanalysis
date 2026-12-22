@@ -743,8 +743,21 @@ operation on the Device.
 Device Computation Scalability
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+**Kernel time model: Computation Scalability** is the first figure of the
+section with two or more executions, in the style of the Device time model
+(the POP document has no figure for this factor). One bar per execution
+shows its kernel time :math:`K`, added over all its GPUs. The light blue part
+is the kernel time expected from the reference (the first execution): its
+kernel time in strong scaling, scaled by the work in weak and workload
+scaling. The purple part is the extra kernel time, the loss of the factor:
+Device Computation Scalability = expected / :math:`K`. A black mark shows the
+expected time; when the execution is faster, its bar ends before the mark and
+the factor is above 100%. The next blocks tell which kernels make the
+difference and whether they do more work or use the GPU less.
+
 **Kernel profile (share, instances and duration)**
-(:numref:`fig-report-gpu-hardware-counters`) starts the section, because the
+(:numref:`fig-report-gpu-hardware-counters`) follows (it is the first figure
+with one execution), because the
 Device factors are based on the useful computation time, which is the time of
 the compute kernels. It shows the kernels with the most kernel time, in three
 panels with the same kernels: the **share** of the kernel time, the number of
