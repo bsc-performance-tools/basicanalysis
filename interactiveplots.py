@@ -1366,9 +1366,10 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("host_model", "Host time model: Offloading"),
             ("host_offload", "Parts of U + W (useful computation and GPU "
                              "calls)"),
-            ("host_calls", "Whole Host time (MPI included)"),
-            ("host_calls_plot",
-             "GPU call profile (share, calls and duration)"),
+            # The GPU call profile (share, calls and duration) is nested
+            # in this block, under the table (meeting, 2026-12-21).
+            ("host_calls", "Whole Host time (MPI included) and GPU call "
+                           "profile"),
         ],
         "reading": [
             ("host_model", "How large is the GPU-call part?",
@@ -1392,9 +1393,10 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              "the factor does not count the MPI time. When MPI takes most of "
              "the Host time, the GPU calls are a small part of the run.",
              ("host_calls", "Host Time in MPI")),
-            ("host_calls_plot", "Many calls or long calls?",
-             "compare the number of calls and the mean duration of the calls "
-             "with the largest share."),
+            ("host_calls", "Many calls or long calls?",
+             "GPU call profile: compare the tabs Calls and Duration of one "
+             "call for the calls with the largest share.",
+             ("host_calls", "GPU call profile")),
         ],
     }),
     ("computation", {
@@ -4189,12 +4191,25 @@ HOST_CALLS_PLOT_ROWS = 10
 HOST_CALLS_PLOT_MIN = 0.1
 
 
+# Views of the GPU call profile (Offloading Efficiency), one tab each, with
+# the same calls in the same order: (view, tab label, axis title).
+HOST_CALL_PROFILE_VIEWS = [
+    ("time", "Accumulated time", "Accumulated time of the call per Host "
+     "process (s): all its calls added up"),
+    ("calls", "Calls", "Calls per Host process"),
+    ("duration", "Duration of one call", "Mean duration of one call (µs, "
+     "log scale)"),
+]
+
+
 def _build_host_calls_plot_html(breakdown, trace_list, trace_labels):
-    """GPU calls with the most Host time, three panels that share the rows as
-    in the kernel plot: % of the Host time outside MPI, calls per process
-    and mean duration (log axis), one mark per execution. The MPI calls are
-    not part of Offloading Efficiency and are left out. Returns ""
-    without calls."""
+    """GPU calls with the most Host time, in three tabs with the same calls
+    (HOST_CALL_PROFILE_VIEWS), as the kernel profile: accumulated time per
+    Host process (s; the % of the Host time outside MPI in the tooltip),
+    calls per process and mean duration (log axis), one mark per
+    execution. Without the number of calls, only the accumulated time. The MPI
+    calls are not part of Offloading Efficiency and are left out. Returns
+    "" without calls."""
 
     def largest(row):
         return max([entry.get("outside_mpi_pct") or 0.0
@@ -4208,86 +4223,90 @@ def _build_host_calls_plot_html(breakdown, trace_list, trace_labels):
     has_counts = any(entry.get("count") is not None for row in shown
                      for entry in row["traces"].values())
     names = [html.escape(row["call"]) for row in shown]
-    panels = 3 if has_counts else 1
-    titles = ("<b>Share</b><br><sup>% of the Host time outside MPI</sup>",
-              "<b>Calls</b><br><sup>number per Host process</sup>",
-              "<b>Duration of one call</b><br><sup>mean, \u00b5s, log "
-              "scale</sup>")
-    fig = make_subplots(rows=1, cols=panels, shared_yaxes=True,
-                        horizontal_spacing=0.05,
-                        subplot_titles=titles[:panels])
-    executions = 0
-    for index, (trace, label) in enumerate(zip(trace_list, trace_labels)):
-        entries = [row["traces"].get(trace) or {} for row in shown]
-        if not any(entries):
-            continue
-        executions += 1
-        colour = _execution_colour(index)
-        custom = [[name, gpuassessment.CUDA_CALL_GROUP_LABELS[row["group"]],
-                   entry.get("outside_mpi_pct") or 0.0,
-                   "{0:,.0f}".format(entry["count_per_host"])
-                   if entry.get("count_per_host") is not None else "\u2013",
-                   "{0:,.1f}".format(entry["mean_us"])
-                   if entry.get("mean_us") is not None else "\u2013"]
-                  for name, row, entry in zip(names, shown, entries)]
-        hover = ("<b>%{customdata[0]}</b> (%{customdata[1]})<br>"
-                 + html.escape(label)
-                 + "<br>%{customdata[2]:.2f}% of the Host time outside MPI"
-                 "<br>%{customdata[3]} calls per process, mean "
-                 "%{customdata[4]} \u00b5s<extra></extra>")
-        values = [[entry.get("outside_mpi_pct") for entry in entries],
-                  [entry.get("count_per_host") or None for entry in entries]]
-        for col, xs in enumerate(values[:min(2, panels)], start=1):
+    views = HOST_CALL_PROFILE_VIEWS if has_counts \
+        else HOST_CALL_PROFILE_VIEWS[:1]
+    tabs = []
+    for view, tab, title in views:
+        fig = go.Figure()
+        executions = 0
+        for index, (trace, label) in enumerate(zip(trace_list,
+                                                   trace_labels)):
+            entries = [row["traces"].get(trace) or {} for row in shown]
+            if not any(entries):
+                continue
+            executions += 1
+            colour = _execution_colour(index)
+            custom = [[name,
+                       gpuassessment.CUDA_CALL_GROUP_LABELS[row["group"]],
+                       entry.get("outside_mpi_pct") or 0.0,
+                       "{0:,.0f}".format(entry["count_per_host"])
+                       if entry.get("count_per_host") is not None
+                       else "\u2013",
+                       "{0:,.1f}".format(entry["mean_us"])
+                       if entry.get("mean_us") is not None else "\u2013",
+                       entry.get("time_per_host_s") or 0.0]
+                      for name, row, entry in zip(names, shown, entries)]
+            hover = ("<b>%{customdata[0]}</b> (%{customdata[1]})<br>"
+                     + html.escape(label)
+                     + "<br>%{customdata[5]:,.4g} s per process, "
+                     "%{customdata[2]:.2f}% of the Host time outside MPI"
+                     "<br>%{customdata[3]} calls per process, mean "
+                     "%{customdata[4]} \u00b5s<extra></extra>")
+            if view == "duration":
+                fig.add_trace(go.Scatter(
+                    y=names, x=[entry.get("mean_us") or None
+                                for entry in entries],
+                    orientation="h", mode="markers", name=label,
+                    offsetgroup=str(index),
+                    marker=dict(color=colour, size=9,
+                                line=dict(color="#ffffff", width=1)),
+                    customdata=custom, hovertemplate=hover))
+                continue
+            xs = ([entry.get("time_per_host_s") for entry in entries]
+                  if view == "time" else
+                  [entry.get("count_per_host") or None for entry in entries])
             fig.add_trace(go.Bar(
                 y=names, x=xs, orientation="h", name=label,
-                legendgroup=label, showlegend=col == 1,
                 offsetgroup=str(index),
                 marker=dict(color=colour,
                             line=dict(color="#ffffff", width=1)),
-                customdata=custom, hovertemplate=hover), row=1, col=col)
-        if panels == 3:
-            fig.add_trace(go.Scatter(
-                y=names, x=[entry.get("mean_us") or None
-                            for entry in entries],
-                orientation="h", mode="markers", name=label,
-                legendgroup=label, showlegend=False, offsetgroup=str(index),
-                marker=dict(color=colour, size=9,
-                            line=dict(color="#ffffff", width=1)),
-                customdata=custom, hovertemplate=hover), row=1, col=3)
-    height = 170 + 22 * len(names) * max(1, executions) ** 0.6
-    fig.update_layout(
-        height=height, autosize=True, barmode="group", bargap=0.2,
-        scattermode="group", scattergap=0.2, bargroupgap=0.05,
-        margin=dict(l=20, r=20, t=100, b=35),
-        legend=dict(orientation="h", yanchor="bottom",
-                    y=1.0 + 60.0 / (height - 135.0), xanchor="left", x=0.0),
-        paper_bgcolor="white", plot_bgcolor="white")
-    frame = dict(showline=True, linewidth=1, linecolor="#8a97a6",
-                 mirror=True)
-    fig.update_xaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
-                     rangemode="tozero", **frame)
-    fig.update_xaxes(ticksuffix="%", row=1, col=1)
-    if panels == 3:
-        fig.update_xaxes(type="log", dtick=1, row=1, col=3)
-    for row in range(1, len(names)):
-        for col in range(1, panels + 1):
-            fig.add_hline(y=row - 0.5, row=1, col=col, layer="below",
+                customdata=custom, hovertemplate=hover))
+        height = 150 + 22 * len(names) * max(1, executions) ** 0.6
+        fig.update_layout(
+            height=height, autosize=True, barmode="group", bargap=0.2,
+            scattermode="group", scattergap=0.2, bargroupgap=0.05,
+            margin=dict(l=20, r=20, t=60, b=50), showlegend=True,
+            legend=dict(orientation="h", yanchor="bottom", y=1.0,
+                        xanchor="left", x=0.0),
+            paper_bgcolor="white", plot_bgcolor="white")
+        fig.update_xaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
+                         title_text=title)
+        if view == "duration":
+            fig.update_xaxes(type="log", dtick=1)
+        else:
+            fig.update_xaxes(rangemode="tozero",
+                             ticksuffix=" s" if view == "time" else "")
+        for row in range(1, len(names)):
+            fig.add_hline(y=row - 0.5, layer="below",
                           line=dict(color="#d6dde6", width=1))
-    fig.update_yaxes(autorange="reversed", automargin=True,
-                     categoryorder="array", categoryarray=names,
-                     tickfont=dict(family="monospace", size=12), **frame)
-    for col in range(2, panels + 1):
-        fig.update_yaxes(showticklabels=False, row=1, col=col)
+        fig.update_yaxes(autorange="reversed", automargin=True,
+                         categoryorder="array", categoryarray=names,
+                         tickfont=dict(family="monospace", size=12))
+        tabs.append((tab, "<div class='cm-kernel-bars' role='img' "
+                     "aria-label='GPU calls with the most Host time: "
+                     + html.escape(title) + "'>" + _io_plot_html(fig)
+                     + "</div>"))
     return (
-                "<p class='trace-header-note'>A call can take a large share because "
-        "the Host makes it many times (Calls), as the launches of short "
-        "kernels, or because each call is long (Duration), as waiting for "
-        "the Device. It is Host time, not the duration of the Device "
-        "operation.</p>"
-        "<div class='cm-kernel-bars' role='img' aria-label='Share of the "
-        "Host time outside MPI, calls and mean duration of the GPU calls "
-        "with the most Host time (values in the call table)'>"
-        + _io_plot_html(fig) + "</div>")
+        "<p class='trace-header-note'><strong>GPU call profile</strong>: the "
+        "GPU calls with the most Host time. The accumulated time of a call is "
+        "its calls added up: calls \u00d7 duration of one call. A call can "
+        "take much time because the Host makes it many times (Calls), as "
+        "the launches of short kernels, or because each call is long "
+        "(Duration of one call), as waiting for the Device. Its share of the "
+        "Host time outside MPI is in the tooltip. It is Host time, not the duration of the "
+        "Device operation." + (" The tabs show the same calls in the same "
+                               "order." if len(tabs) > 1 else "") + "</p>"
+        + _cm_tabs_html(tabs, "Views of the GPU call profile"))
 
 
 def _build_host_calls_bar_html(factors, trace_list, trace_labels):
@@ -6769,6 +6788,11 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             cards["host_calls_plot"] += note
         elif cards["host_calls"]:
             cards["host_calls"] += note
+    # The GPU call profile goes under the whole Host time, in its block.
+    if cards.get("host_calls_plot"):
+        cards["host_calls"] = (cards.get("host_calls") or "") \
+            + cards["host_calls_plot"]
+        cards["host_calls_plot"] = ""
     return cards, keys
 
 

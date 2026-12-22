@@ -720,8 +720,9 @@ The table also gives the other Host time, in % of the Host time outside MPI:
 100% minus Host Other Time Efficiency, not part of this factor. The values are
 in ``device_offload_breakdown.csv``.
 
-**Whole Host time (MPI included)** splits the whole Host time, with the MPI
-calls when the trace has them. All the calls, MPI included, with their share
+**Whole Host time (MPI included) and GPU call profile** splits the whole Host
+time, with the MPI calls when the trace has them, and has the GPU call profile
+under its table. All the calls, MPI included, with their share
 of the whole Host time, are in ``host_cuda_call_breakdown.csv``, as the note
 under the GPU call profile says. In *nsys2prv* traces, the buttons of that
 note copy the command that opens each trace in Paraver with the view
@@ -732,9 +733,13 @@ it, so frequent short calls seem to fill the timeline: zoom in to see the
 gaps, and read the time in the table. The Host threads that are not Host units
 are not shown in the report; they are listed in the standard output.
 
-**GPU call profile (share,
-calls and duration)** shows, for each call, its share, the number of calls per
-Host process and the mean duration. A call takes a large share because it is
+The **GPU call profile** shows the GPU calls with the most Host time in three
+tabs with the same calls in the same order, as the kernel profile: the
+**accumulated time** per Host process (all the calls added up, in seconds;
+its share of the Host time outside MPI is in the tooltip), the number of
+**calls** per Host process and the mean **duration of one call** (log
+scale): accumulated time = calls × duration of one call. Without the number
+of calls, only the accumulated time is shown. A call takes a large share because it is
 made many times, as the launches of short kernels, or because each one is
 long, as waiting for the Device. It is Host time, not the duration of the
 operation on the Device.

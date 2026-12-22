@@ -914,7 +914,7 @@ def create_host_call_breakdown(raw_data, trace_list):
     """CUDA call breakdown of the Host units, for the report and
     host_cuda_call_breakdown.csv: a list of {'call', 'group', 'traces':
     {trace: {'time_us', 'pct', 'count', 'mean_us', 'outside_mpi_pct',
-    'count_per_host'}}}, the calls with the
+    'count_per_host', 'time_per_host_s'}}}, the calls with the
     largest share of the Host time (largest over the traces) first. pct is
     in % of the Host time (H x T), as the Host Time Decomposition, and
     outside_mpi_pct in % of the Host time outside MPI (None for the MPI
@@ -945,6 +945,9 @@ def create_host_call_breakdown(raw_data, trace_list):
                     if outside_mpi > 0 and row['group'] != 'mpi' else None),
                 'count_per_host': (count / units if count is not None
                                    else None),
+                # Accumulated time of the call per Host process (s): calls
+                # per process x mean duration.
+                'time_per_host_s': entry['time_us'] / units / 1.0e6,
             }
     return sorted(
         calls.values(),

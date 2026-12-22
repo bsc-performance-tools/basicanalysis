@@ -475,9 +475,15 @@ class HostCallsTest(unittest.TestCase):
         self.assertAlmostEqual(
             by_call['cudaLaunch']['outside_mpi_pct'], 10.0)
         self.assertAlmostEqual(by_call['cudaLaunch']['count_per_host'], 20.0)
+        # Accumulated time per Host process = calls x mean duration.
+        launch = by_call['cudaLaunch']
+        self.assertAlmostEqual(launch['time_per_host_s'] * 1e6,
+                               launch['count_per_host'] * launch['mean_us'])
         self.assertIsNone(by_call['MPI_Waitall']['outside_mpi_pct'])
         plot = ip._build_host_calls_plot_html(rows, ['t'], ['T'])
         self.assertIn('cudaLaunch', plot)
+        self.assertIn('>Accumulated time</button>', plot)
+        self.assertNotIn('>Share</button>', plot)
         self.assertNotIn('MPI_Waitall', plot)
         self.assertEqual(ip._build_host_calls_plot_html([], ['t'], ['T']), '')
         html = ip._build_device_hwc_section({
@@ -490,8 +496,15 @@ class HostCallsTest(unittest.TestCase):
         self.assertIn('<summary>Parts of U + W (useful computation and GPU '
                       'calls)<', html)
         self.assertNotIn('Useful computation = factor', html)
-        # The whole Host time with MPI, folded; no rows with 0.00%.
-        self.assertIn('<summary>Whole Host time (MPI included)<', html)
+        # The whole Host time with MPI, folded, with the GPU call profile
+        # in the same block, under the table; no rows with 0.00%.
+        self.assertIn('<summary>Whole Host time (MPI included) and GPU call '
+                      'profile<', html)
+        block = html[html.index('<summary>Whole Host time'):]
+        self.assertLess(block.index("'host_time_launch'"),
+                        block.index('GPU call profile</strong>'))
+        self.assertIn('>Calls</button>', block)
+        self.assertEqual(html.count('<summary>GPU call profile'), 0)
         self.assertNotIn("'offload_graph'", html)
 
     def test_traces_without_split(self):
