@@ -688,6 +688,26 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(interactiveplots._duration_gap(0.0, 5.0), 0.0)
         self.assertEqual(interactiveplots._build_kernel_config_plot_html(
             [], ['a'], ['A']), '')
+        # Three tabs with the same kernels; the first one open.
+        self.assertEqual(plot.count("role='tab'"), 3)
+        self.assertEqual(plot.count("role='tabpanel'"), 3)
+        self.assertEqual(plot.count(" hidden>"), 2)
+        for name in ('Kernel time', 'Instances', 'Duration of one instance'):
+            self.assertIn('>{}</button>'.format(name), plot)
+
+    def test_tabs(self):
+        tabs = interactiveplots._cm_tabs_html
+        self.assertEqual(tabs([], 'x'), '')
+        # One view, or empty views left out: no tabs.
+        self.assertEqual(tabs([('A', '<p>a</p>'), ('B', '')], 'x'),
+                         '<p>a</p>')
+        html = tabs([('A', '<p>a</p>'), ('B', '<p>b</p>')], 'x')
+        self.assertIn("aria-selected='true'", html)
+        self.assertIn('showComplementaryTab(this)', html)
+        # Printable report: all the views, without the buttons.
+        printable = interactiveplots._cm_tabs_printable(html)
+        self.assertNotIn(' hidden>', printable)
+        self.assertIn("cm-tab-list' style='display:none'", printable)
 
 
     def test_per_gpu(self):

@@ -9,6 +9,7 @@ import math
 import json
 import base64
 import html
+import uuid
 from collections import OrderedDict
 
 import plotly.graph_objects as go
@@ -1403,7 +1404,7 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
                     "more work, or a different use of the GPU?",
         "blocks": [
             ("dcs_model", "Kernel time model: Computation Scalability"),
-            ("kernel_plot", "Kernel profile (share, instances and duration)"),
+            ("kernel_plot", "Kernel profile (kernel time, instances and duration)"),
             ("hwc_work", "Work of the kernels (GPU counters, in seconds)"),
             ("counters", "Computational resources and device memory "
                          "(relative to the kernel time)"),
@@ -4789,36 +4790,88 @@ def _duration_gap(low, high):
     return max(0.0, high - low)
 
 
-def _build_kernel_config_plot_html(kernels, trace_list, trace_labels):
-    """Plot of the Kernel Launch Configuration (Extrae and nsys2prv GPU
-    traces): for the kernels with the largest share of the kernel time,
-    three panels sharing the kernel rows: the % of the kernel time, the
-    launches and the duration of the executions (log axis, dashed line at
-    KERNEL_SHORT_US: a point at the mean and a line from the shortest to
-    the longest, as a bar has no start on a log axis), one mark per
-    execution. kernel time = launches x mean
-    duration, so a large share reads as many launches, long kernels or
-    both. Returns "" without kernels."""
-
-    if not kernels:
+def _cm_tabs_html(tabs, label):
+    """Views of one block as tabs: [(tab label, html)], the first one open.
+    A plot in a closed tab takes its width when the tab is opened (resize
+    event). In the printed report all the views are shown, one after the
+    other (CSS). label: name of the group of tabs for screen readers."""
+    tabs = [(name, body) for name, body in tabs if body]
+    if not tabs:
         return ""
-    shown = kernels[:KERNEL_CONFIG_PLOT_ROWS]
-    # With several executions, also the kernels whose time grows the most
-    # (Device Computation Scalability), after the largest ones: why they
-    # grow is read in their launches and duration.
-    grown = [row for row in (_kernels_that_add_time(kernels, trace_list)
-                             if len(trace_list) > 1 else [])
-             if not any(row is other for other in shown)]
-    shown += grown
-    names = _row_plot_labels(shown)
-    fig = make_subplots(
-        rows=1, cols=3, shared_yaxes=True, horizontal_spacing=0.05,
-        subplot_titles=(
-            "<b>Share</b><br><sup>% of the kernel time</sup>",
-            "<b>Instances</b><br><sup>number of executions</sup>",
-            "<b>Duration of one instance</b><br><sup>µs, log scale; point: "
-            "mean, line: min. to max., dashed: {:g} µs</sup>".format(
-                KERNEL_SHORT_US)))
+    if len(tabs) == 1:
+        return tabs[0][1]
+    group = "cm-tabs-" + uuid.uuid4().hex[:10]
+    buttons = []
+    panels = []
+    for index, (name, body) in enumerate(tabs):
+        tab_id = "{}-{}".format(group, index)
+        selected = "true" if index == 0 else "false"
+        buttons.append(
+            "<button type='button' role='tab' class='cm-tab{0}' "
+            "id='{1}-tab' aria-selected='{2}' aria-controls='{1}' "
+            "onclick=\"showComplementaryTab(this)\">{3}</button>".format(
+                " active" if index == 0 else "", tab_id, selected,
+                html.escape(name)))
+        panels.append(
+            "<div role='tabpanel' class='cm-tab-panel{0}' id='{1}' "
+            "aria-labelledby='{1}-tab'{2}>{3}</div>".format(
+                " active" if index == 0 else "", tab_id,
+                "" if index == 0 else " hidden", body))
+    return ("<div class='cm-tabs' id='{0}'><div class='cm-tab-list' "
+            "role='tablist' aria-label='{1}'>{2}</div>{3}</div>".format(
+                group, html.escape(label), "".join(buttons),
+                "".join(panels)))
+
+
+def _cm_tabs_printable(body):
+    """The tabs of body (_cm_tabs_html) for the printable report: all the
+    views open, one after the other, without the tab buttons."""
+    return (body.replace("<div class='cm-tab-list' ",
+                         "<div class='cm-tab-list' style='display:none' ")
+            .replace("-tab' hidden>", "-tab'>"))
+
+
+# JavaScript of the tabs of _cm_tabs_html.
+CM_TABS_SCRIPT = """
+<script>
+function showComplementaryTab(button) {
+    var group = button.closest('.cm-tabs');
+    if (!group) return;
+    group.querySelectorAll(':scope > .cm-tab-list > .cm-tab').forEach(
+        function(tab) {
+            var on = tab === button;
+            tab.classList.toggle('active', on);
+            tab.setAttribute('aria-selected', on ? 'true' : 'false');
+            var panel = document.getElementById(
+                tab.getAttribute('aria-controls'));
+            if (panel) {
+                panel.classList.toggle('active', on);
+                if (on) { panel.removeAttribute('hidden'); }
+                else { panel.setAttribute('hidden', 'hidden'); }
+            }
+        });
+    window.dispatchEvent(new Event('resize'));
+}
+</script>
+"""
+
+
+# Views of the kernel profile (Device Computation Scalability): the kernel
+# time, the instances and the duration of one instance, one tab each, with
+# the same kernels in the same order.
+KERNEL_PROFILE_VIEWS = [
+    ("time", "Kernel time", "Kernel time (s): all the instances added up"),
+    ("instances", "Instances", "Instances: number of executions"),
+    ("duration", "Duration of one instance",
+     "Duration of one instance (µs, log scale; point: mean, line: min. to "
+     "max., dashed: {:g} µs)"),
+]
+
+
+def _kernel_profile_figure(view, shown, names, trace_list, trace_labels):
+    """One view of the kernel profile (KERNEL_PROFILE_VIEWS): one mark per
+    kernel and execution. Returns (figure, number of executions)."""
+    fig = go.Figure()
     executions = 0
     for index, (trace, label) in enumerate(zip(trace_list, trace_labels)):
         entries = [row["traces"].get(trace) or {} for row in shown]
@@ -4829,89 +4882,109 @@ def _build_kernel_config_plot_html(kernels, trace_list, trace_labels):
         custom = [[row["display"], entry.get("pct") or 0.0,
                    entry.get("launches") or 0, entry.get("mean_us") or 0.0,
                    _kernel_duration_range_text(entry.get("min_us"),
-                                               entry.get("max_us"))]
+                                               entry.get("max_us")),
+                   _kernel_seconds(row, trace)]
                   for row, entry in zip(shown, entries)]
         hover = ("<b>%{customdata[0]}</b><br>" + html.escape(label)
-                 + "<br>%{customdata[1]:.2f}% of the kernel time"
+                 + "<br>%{customdata[5]:,.4g} s, %{customdata[1]:.2f}% of "
+                 "the kernel time"
                  "<br>%{customdata[2]:,.0f} instances, mean "
                  "%{customdata[3]:,.1f} µs"
                  "<br>min–max %{customdata[4]} µs<extra></extra>")
-        values = (
-            [entry.get("pct") for entry in entries],
-            [entry.get("launches") or None for entry in entries],
-        )
-        for col, xs in enumerate(values, start=1):
-            fig.add_trace(go.Bar(
-                y=names, x=xs, orientation="h", name=label,
-                legendgroup=label, showlegend=col == 1,
-                # The same groups as the points of the third panel: without
-                # them plotly does not draw the bars.
-                offsetgroup=str(index),
-                marker=dict(color=colour,
+        if view == "duration":
+            means = [entry.get("mean_us") or None for entry in entries]
+            fig.add_trace(go.Scatter(
+                y=names, x=means, orientation="h", mode="markers",
+                name=label, offsetgroup=str(index),
+                marker=dict(color=colour, size=8,
                             line=dict(color="#ffffff", width=1)),
-                customdata=custom, hovertemplate=hover,
-            ), row=1, col=col)
-        means = [entry.get("mean_us") or None for entry in entries]
-        fig.add_trace(go.Scatter(
-            y=names, x=means, orientation="h", mode="markers", name=label,
-            legendgroup=label, showlegend=False, offsetgroup=str(index),
-            marker=dict(color=colour, size=8,
-                        line=dict(color="#ffffff", width=1)),
-            error_x=dict(type="data", symmetric=False, color=colour,
-                         thickness=1.5, width=3,
-                         array=[_duration_gap(mean, entry.get("max_us"))
-                                for mean, entry in zip(means, entries)],
-                         arrayminus=[_duration_gap(entry.get("min_us"), mean)
-                                     for mean, entry in zip(means, entries)]),
-            customdata=custom, hovertemplate=hover,
-        ), row=1, col=3)
-    if not fig.data:
+                error_x=dict(
+                    type="data", symmetric=False, color=colour,
+                    thickness=1.5, width=3,
+                    array=[_duration_gap(mean, entry.get("max_us"))
+                           for mean, entry in zip(means, entries)],
+                    arrayminus=[_duration_gap(entry.get("min_us"), mean)
+                                for mean, entry in zip(means, entries)]),
+                customdata=custom, hovertemplate=hover))
+            continue
+        xs = ([_kernel_seconds(row, trace) or None for row in shown]
+              if view == "time" else
+              [entry.get("launches") or None for entry in entries])
+        fig.add_trace(go.Bar(
+            y=names, x=xs, orientation="h", name=label,
+            offsetgroup=str(index),
+            marker=dict(color=colour, line=dict(color="#ffffff", width=1)),
+            customdata=custom, hovertemplate=hover))
+    return fig, executions
+
+
+def _build_kernel_config_plot_html(kernels, trace_list, trace_labels):
+    """Kernel profile (Extrae and nsys2prv GPU traces) of the kernels with
+    the largest share of the kernel time, in three tabs with the same
+    kernels (KERNEL_PROFILE_VIEWS): the kernel time, the instances and the
+    duration of one instance (log axis, dashed line at KERNEL_SHORT_US: a
+    point at the mean and a line from the shortest to the longest, as a
+    bar has no start on a log axis), one mark per execution. kernel time =
+    instances x mean duration, so a large kernel time reads as many
+    instances, long kernels or both. Returns "" without kernels."""
+
+    if not kernels:
         return ""
-    height = 170 + 20 * len(names) * max(1, executions) ** 0.6
-    fig.update_layout(
-        height=height, autosize=True, barmode="group", bargap=0.2,
-        scattermode="group", scattergap=0.2,
-        bargroupgap=0.05, margin=dict(l=20, r=20, t=100, b=35),
-        legend=dict(orientation="h", yanchor="bottom",
-                    y=1.0 + 60.0 / (height - 135.0), xanchor="left", x=0.0),
-        paper_bgcolor="white", plot_bgcolor="white",
-    )
-    fig.update_xaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False)
-    fig.update_xaxes(ticksuffix="%", rangemode="tozero", row=1, col=1)
-    fig.update_xaxes(rangemode="tozero", row=1, col=2)
-    fig.update_xaxes(type="log", dtick=1, row=1, col=3)
-    fig.add_vline(x=KERNEL_SHORT_US,
-                  line=dict(color="#1a1a1a", width=1, dash="dash"),
-                  row=1, col=3)
-    # A frame around each panel and a line between the kernels: three
-    # separate views that share the rows.
-    frame = dict(showline=True, linewidth=1, linecolor="#8a97a6",
-                 mirror=True)
-    fig.update_xaxes(**frame)
-    fig.update_yaxes(**frame)
-    for row in range(1, len(names)):
-        for col in (1, 2, 3):
-            fig.add_hline(y=row - 0.5, row=1, col=col, layer="below",
+    shown = kernels[:KERNEL_CONFIG_PLOT_ROWS]
+    # With several executions, also the kernels whose time grows the most
+    # (Device Computation Scalability), after the largest ones: why they
+    # grow is read in their instances and duration.
+    grown = [row for row in (_kernels_that_add_time(kernels, trace_list)
+                             if len(trace_list) > 1 else [])
+             if not any(row is other for other in shown)]
+    shown += grown
+    names = _row_plot_labels(shown)
+    tabs = []
+    for view, tab, title in KERNEL_PROFILE_VIEWS:
+        fig, executions = _kernel_profile_figure(
+            view, shown, names, trace_list, trace_labels)
+        if not fig.data:
+            return ""
+        height = 150 + 20 * len(names) * max(1, executions) ** 0.6
+        fig.update_layout(
+            height=height, autosize=True, barmode="group", bargap=0.2,
+            scattermode="group", scattergap=0.2, bargroupgap=0.05,
+            margin=dict(l=20, r=20, t=60, b=50), showlegend=True,
+            legend=dict(orientation="h", yanchor="bottom", y=1.0,
+                        xanchor="left", x=0.0),
+            paper_bgcolor="white", plot_bgcolor="white")
+        fig.update_xaxes(showgrid=True, gridcolor="#e3e8ee", zeroline=False,
+                         title_text=title.format(KERNEL_SHORT_US))
+        if view == "duration":
+            fig.update_xaxes(type="log", dtick=1)
+            fig.add_vline(x=KERNEL_SHORT_US,
+                          line=dict(color="#1a1a1a", width=1, dash="dash"))
+        else:
+            fig.update_xaxes(rangemode="tozero",
+                             ticksuffix=" s" if view == "time" else "")
+        for row in range(1, len(names)):
+            fig.add_hline(y=row - 0.5, layer="below",
                           line=dict(color="#d6dde6", width=1))
-    fig.update_yaxes(autorange="reversed", automargin=True,
-                     categoryorder="array", categoryarray=names,
-                     tickfont=dict(family="monospace", size=12))
-    fig.update_yaxes(showticklabels=False, row=1, col=2)
-    fig.update_yaxes(showticklabels=False, row=1, col=3)
+        fig.update_yaxes(autorange="reversed", automargin=True,
+                         categoryorder="array", categoryarray=names,
+                         tickfont=dict(family="monospace", size=12))
+        tabs.append((tab, "<div class='cm-kernel-bars' role='img' "
+                     "aria-label='{}'>".format(html.escape(
+                         title.format(KERNEL_SHORT_US)))
+                     + _io_plot_html(fig) + "</div>"))
     return (
-                "<p class='trace-header-note'>Kernel time: the measured duration of "
+        "<p class='trace-header-note'>Kernel time: the measured duration of "
         "all the instances of a kernel, added up. A kernel can take a large "
         "share because it runs many times (Instances) or because each "
-        "instance is long (Duration). Hover a name for the full kernel name; "
-        "all the kernels are in <code>kernel_launch_config.csv</code>." + (
+        "instance is long (Duration of one instance). The three tabs show "
+        "the same kernels in the same order. Hover a name for the full "
+        "kernel name and all its values; all the kernels are in "
+        "<code>kernel_launch_config.csv</code>." + (
             " The last {} kernel(s) are not among the largest, but their "
             "time grows the most from {} (Device Computation "
             "Scalability).".format(len(grown), html.escape(trace_labels[0]))
             if grown else "") + "</p>"
-        "<div class='cm-kernel-bars' role='img' aria-label='Share of the "
-        "kernel time, instances and duration of the kernels with the "
-        "most kernel time (values in kernel_launch_config.csv)'>"
-        + _io_plot_html(fig) + "</div>")
+        + _cm_tabs_html(tabs, "Views of the kernel profile"))
 
 
 # Work per GPU plot: bars of the kernel-active time and of the launches of
@@ -6642,6 +6715,8 @@ def _complementary_section_body(name, bodies, printable=False):
                                else body):
             if not content:
                 continue
+            if printable:
+                content = _cm_tabs_printable(content)
             if title is None:
                 blocks.append(content)
                 continue
@@ -7024,6 +7099,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         <script>
         window["metricInfo_device-hwc"] = {info_json};
         </script>
+        {tabs_script}
 
         {guidance_html}
 
@@ -7093,6 +7169,40 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
             margin: 22px 0 2px 0;
             font-size: 1.15em;
             color: #1f3b57;
+        }}
+        /* Views of a block as tabs (_cm_tabs_html). */
+        .device-hwc-analysis .cm-tab-list {{
+            display: flex;
+            gap: 4px;
+            border-bottom: 1px solid #ccd6e2;
+            margin: 6px 0 8px 0;
+        }}
+        .device-hwc-analysis .cm-tab {{
+            border: 1px solid #ccd6e2;
+            border-bottom: none;
+            border-radius: 6px 6px 0 0;
+            background: #f3f6fa;
+            color: #245887;
+            padding: 6px 14px;
+            cursor: pointer;
+            font: inherit;
+            margin-bottom: -1px;
+        }}
+        .device-hwc-analysis .cm-tab.active {{
+            background: #ffffff;
+            font-weight: 600;
+            color: #1f3b57;
+        }}
+        .device-hwc-analysis .cm-tab-panel[hidden] {{
+            display: none;
+        }}
+        @media print {{
+            .device-hwc-analysis .cm-tab-list {{
+                display: none;
+            }}
+            .device-hwc-analysis .cm-tab-panel[hidden] {{
+                display: block;
+            }}
         }}
         .device-hwc-analysis .cm-group-note {{
             margin: 0 0 8px 0;
@@ -7180,6 +7290,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
     </section>
     """.format(
         info_json=info_json,
+        tabs_script=CM_TABS_SCRIPT,
         guidance_html=_build_complementary_guidance_html(),
         trace_header_note=trace_header_note,
         trace_column_description=html.escape(

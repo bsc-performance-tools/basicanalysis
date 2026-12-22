@@ -628,6 +628,11 @@
   It replaces the plot of *Time of the GPUs and Host activity* (mean bars of
   the Device and the Host); its table stays, as *Idle time of the GPUs*, with
   all its rows.
+- Complementary Metrics, Device Computation Scalability: the kernel profile
+  (kernel time, instances and duration) is split into three tabs, one per
+  view, each with the full width (meeting with the POP team, 2026-12-21);
+  the first view is the kernel time in seconds instead of the share (the
+  share is in the tooltip). Generic tabs for the views of a block.
 - Complementary Metrics, Device Computation Scalability: new first figure
   *Kernel time model: Computation Scalability* (two or more executions):
   one bar per execution with its kernel time added over all its GPUs, the

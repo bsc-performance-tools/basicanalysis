@@ -761,15 +761,17 @@ kernel time per unit of work is 1.759 s and 0.048 s: Device Computation
 Scalability 3672%. The next blocks tell which kernels make the
 difference and whether they do more work or use the GPU less.
 
-**Kernel profile (share, instances and duration)**
+**Kernel profile (kernel time, instances and duration)**
 (:numref:`fig-report-gpu-hardware-counters`) follows (it is the first figure
 with one execution), because the
 Device factors are based on the useful computation time, which is the time of
 the compute kernels. It shows the kernels with the most kernel time, in three
-panels with the same kernels: the **share** of the kernel time, the number of
-**instances** (executions of the kernel on the GPU), and the **duration of
-one instance** (mean, and a line from the minimum to the maximum, in
-logarithmic scale). The kernel time is the measured duration of all the
+tabs with the same kernels in the same order: the **kernel time** (s), the
+number of **instances** (executions of the kernel on the GPU), and the
+**duration of one instance** (mean, and a line from the minimum to the
+maximum, in logarithmic scale). The tooltip of any tab gives all the values of
+the kernel, with its share of the kernel time. In the printed report the three
+views are shown one after the other. The kernel time is the measured duration of all the
 instances of a kernel, added up. A kernel can take a large share because it
 runs many times or because each instance is long.
 
