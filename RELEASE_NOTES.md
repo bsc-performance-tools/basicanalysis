@@ -652,6 +652,11 @@
   and communication of each GPU*, the communication is magenta, as
   Communication Eff. in the Device time model (it was orange, the colour of
   Load Balance).
+- Complementary Metrics, Device Communication Efficiency: the block
+  *Amount of communication* is removed: the Device time model and
+  *Computation and communication of each GPU* show its times, and its
+  values (mean times of the GPUs, communication as % of the execution,
+  GPU busy and compute kernel time) stay in `gpu_usage_metrics.csv`.
 - Complementary Metrics, Device Orchestration Efficiency: the block
   *Kernels running during Host MPI* is removed also for Extrae traces (it
   was already removed for nsys2prv): the Host MPI time while the GPU is idle

@@ -195,32 +195,9 @@ class ExtraeCardsTests(unittest.TestCase):
             self.assertNotIn(name, cards)
         # Without the breakdown of the operations, no copies by size.
         self.assertEqual(cards["copy_sizes"], "")
-        self.assertIn("'dev_transfer_time_ratio'", cards["comm_weight"])
-
-    def test_comm_weight_note_and_missing_ratio(self):
-        result, traces = _extrae_result()
-        cards, _keys = ip._build_complementary_cards(
-            result, traces, ["A", "B"], "device-hwc")
-        self.assertIn("100% minus the communication as % of the GPU busy "
-                      "time", cards["comm_weight"])
-        # The times are the mean of the GPUs; the time added over the GPUs
-        # and GPU Busy, without a base in their names, are not in the table.
-        self.assertIn("'dev_comm_time_mean'", cards["comm_weight"])
-        self.assertNotIn("'dev_transfer_time'", cards["comm_weight"])
-        self.assertNotIn("'dev_gpu_busy'", cards["comm_weight"])
-        # No communication in the first execution: a dash, not NaN.
-        result["work_ratio_factors"]["dev_transfer_time_ratio"] = {
-            "a": "NaN", "b": 2.0}
-        cards, _keys = ip._build_complementary_cards(
-            result, traces, ["A", "B"], "device-hwc")
-        self.assertIn("no ratio'>\u2013</td>", cards["comm_weight"])
-        self.assertNotIn(">NaN<", cards["comm_weight"])
-        # No communication at all (SOD2D): no row.
-        result["work_ratio_factors"]["dev_transfer_time_ratio"] = {
-            "a": "NaN", "b": "NaN"}
-        cards, _keys = ip._build_complementary_cards(
-            result, traces, ["A", "B"], "device-hwc")
-        self.assertNotIn("dev_transfer_time_ratio", cards["comm_weight"])
+        # Amount of communication is removed: the plots show it and the
+        # values are in gpu_usage_metrics.csv (2026-12-23).
+        self.assertNotIn("comm_weight", cards)
 
     def test_orchestration_tables_keep_what_the_plots_do_not_show(self):
         result, traces = _extrae_result()

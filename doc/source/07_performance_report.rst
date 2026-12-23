@@ -619,32 +619,9 @@ divided by the maximum of both added, and the plot marks the two GPUs that
 give these maximums; hover a GPU to see its values. With one GPU per
 execution, a table gives the values instead of the plot. The operations that
 take the communication time, also at the same time as compute kernels, are in
-Other Views.
-
-**Amount of communication** gives, as the mean of the GPUs, the
-execution time, the time in compute kernels :math:`K` and the communication
-time not overlapping with computation :math:`D`. Then it gives this communication as %
-of three times, each one with its own question:
-
-* **the execution time**: how much of the whole run is it?
-* **the GPU busy time** (:math:`K + D`): when the GPU works, how much of it is
-  communication?
-* **the compute kernel time**: how much communication is there for each second
-  of kernels?
-
-The factor compares the communication with the time the GPU works, not with
-the whole run: Device Communication Efficiency is about 100% minus the
-communication as % of the GPU busy time, which is the same as
-:math:`1 / (1 + D/K)`. The factor uses the GPUs with the maximum times, so it
-can differ from the mean of the GPUs. For example, in SIESTA with 4 GPUs
-(*nsys2prv*), each GPU computes 0.402 s and communicates 0.197 s of a run of
-5.518 s. The communication is 3.6% of the run but 32.9% of the GPU busy time,
-which gives about 67.1%; Device Communication Efficiency is 67.4%.
-
-In Extrae traces with several executions, the last row is the ratio of the
-communication time, added over the GPUs, to the first execution. Without
-communication in the first execution it is shown as "–", and without
-communication in any execution the row is left out.
+Other Views. The mean times of the GPUs and the communication as % of the
+execution time, of the GPU busy time and of the compute kernel time are in
+``gpu_usage_metrics.csv``.
 
 
 Device Orchestration Efficiency

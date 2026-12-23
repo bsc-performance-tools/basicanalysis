@@ -1296,7 +1296,6 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
         "blocks": [
             ("model_comm", "Device time model: Communication"),
             ("gpu_time", "Computation and communication of each GPU"),
-            ("comm_weight", "Amount of communication"),
         ],
         "reading": [
             ("model_comm", "How large is the Communication part?",
@@ -1309,11 +1308,6 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("gpu_time", "Which operations take the time?",
              "see Device Communication Operations in Other Views.",
              ("device_comm", "")),
-            ("comm_weight", "Can little communication lower the "
-                            "factor?",
-             "yes. The factor compares it with the time the GPU works, not "
-             "with the whole run. When the kernels take little time, a small "
-             "part of the run is enough."),
         ],
     }),
     ("orchestration", {
@@ -1543,27 +1537,6 @@ COMPLEMENTARY_CARDS = OrderedDict([
     }),
     # The time of the communication. Its operations (memcpy, memset, NCCL) are
     # Device communication operations (memcpy, memset, NCCL kernels).
-    ("device_comm", {
-        "table_label": "Device communication not overlapping with computation",
-        # Extrae and nsys2prv: D = busy time - compute kernel time, and
-        # its three bases (FR-05.1 of the SIESTA requirements addendum).
-        "groups": [("Time, mean of the GPUs", [
-            ("dev_execution_time", "Execution time"),
-            ("dev_compute_time_mean", "Compute kernels"),
-            ("dev_comm_time_mean", "Communication not overlapping with computation"),
-        ]), ("Communication not overlapping with computation, as % of", [
-            ("dev_transfer_gpu_pct", "Execution time"),
-            ("dev_transfer_busy_pct",
-             "GPU busy time (compute kernels + communication)"),
-            ("dev_transfer_kernel_pct", "Compute kernel time"),
-        ])],
-        # Two or more executions.
-        "extrae_ratio_rows": [
-            # Added over the GPUs, not the mean of the rows above.
-            ("dev_transfer_time_ratio", "Communication time added over the "
-             "GPUs, ratio to the first execution"),
-        ],
-    }),
     # Time of the GPUs, with the idle time by Host activity (gpuidle).
     ("idle", {
         "table_label": "Idle time of the GPUs",
@@ -6634,18 +6607,6 @@ def _only_rows(groups, keys):
     return [(label, rows) for label, rows in kept if rows]
 
 
-# How the rows of the table give the Device Communication Efficiency.
-COMM_WEIGHT_NOTE = (
-    "<p class='trace-header-note'>Communication here is the time in which "
-    "the GPU communicates and runs no compute kernel. The factor compares it "
-    "with the time the GPU works, not with the whole run: Device "
-    "Communication Efficiency is about <strong>100% minus the communication "
-    "as % of the GPU busy time</strong>. So a communication that is a small "
-    "part of the run can still give a low factor when the kernels also take "
-    "little time. The factor uses the GPUs with the maximum times, so it can "
-    "differ from the mean of the GPUs.</p>")
-
-
 def _build_complementary_cards(metrics_result, trace_list, trace_labels,
                                section_id, printable=False,
                                paraver_views=None):
@@ -6777,15 +6738,6 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
     cards["copy_sizes"] = _build_copy_sizes_html(
         metrics_result.get("device_comm_breakdown") or [], trace_list,
         trace_labels)
-    spec = COMPLEMENTARY_CARDS["device_comm"]
-    groups = list(spec["groups"])
-    if extrae and multi:
-        groups.append(("Change with the executions",
-                       spec["extrae_ratio_rows"]))
-    cards["comm_weight"] = card("comm-weight", groups, spec["table_label"])
-    if cards["comm_weight"]:
-        cards["comm_weight"] = COMM_WEIGHT_NOTE + cards["comm_weight"]
-
     # Device Orchestration Efficiency: the idle time of the GPUs.
     spec = COMPLEMENTARY_CARDS["idle"]
     # Without the Host activities that take no idle time in any execution.
