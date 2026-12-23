@@ -5893,7 +5893,9 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
         visible = view == len(shown) - 1
         runtime = values["runtime"]
         first = len(fig.data)
-        legend = view == len(shown) - 1
+        # Every execution has its legend: the traces of the hidden
+        # executions are not in it (visible False).
+        legend = True
 
         def pct(seconds):
             return 100.0 * seconds / runtime
@@ -6018,10 +6020,11 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
         views.append((first, len(fig.data), annotations, names))
         zooms.append((pct(values["max_kd"]), 100.0))
     titles = []
-    # The legend above the plot: four entries per line.
+    # The legend above the plot: four entries per line, room for the
+    # execution with the most entries.
     entries = max(sum(1 for index in range(first, last)
                       if fig.data[index].showlegend is not False)
-                  for first, last, _a, _n in views[-1:])
+                  for first, last, _a, _n in views)
     legend_lines = (entries + 3) // 4
     buttons_space = 40 if len(shown) > 1 or host else 0
     top = 30 + 32 * legend_lines + buttons_space + 34

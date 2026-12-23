@@ -145,6 +145,17 @@ class PlotTests(unittest.TestCase):
         self.assertIn('Communication loss', names)
         self.assertNotIn('Communication loss: NCCL', names)
 
+    def test_device_model_legend_in_every_execution(self):
+        # The legend of each execution, not only of the last one: the
+        # traces of the hidden executions are not in the legend anyway.
+        rows = self.rows()
+        rows['u'] = rows['t']
+        traces = figure_traces(ip._build_device_model_html(
+            rows, ['t', 'u'], ['T', 'U'], 'comm'))
+        first = [trace for trace in traces if trace.get('visible') is False]
+        self.assertTrue(first)
+        self.assertTrue(all(trace.get('showlegend', True) for trace in traces))
+
     def test_gpu_time_split_by_operation(self):
         html = ip._build_gpu_time_html(self.rows(), ['t'], ['T'])
         series = {trace['name']: trace['y'] for trace in figure_traces(html)

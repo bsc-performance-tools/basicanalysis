@@ -863,6 +863,10 @@
 
 ### Fixes
 
+- Complementary Metrics, Device time models (Load Balance, Communication,
+  Orchestration) and *Host activity during the Orchestration time*: the
+  legend was shown only for the last execution; it is now shown for
+  every execution selected with the buttons.
 - Extrae GPU traces: the Host threads of the `.row` file that are "Not
   created" during the whole trace were counted as Host units. In SIESTA
   (Extrae, 4 processes with 1 GPU each, a cut of one step), the `.row` file
