@@ -146,7 +146,8 @@ export libraries described below, all its functions are available.
      - ✓
      - ✓
    * - Interactive plots (Scaling, Complementary Metrics and I/O Analysis),
-       and the image of one plot with its camera button
+       the image of one plot with its camera button, and the copy of one
+       plot (Copy image button or Ctrl+C)
      - ✓
      - ✓
    * - CSV file of one table, with its download icon
@@ -171,6 +172,18 @@ export libraries described below, all its functions are available.
 An export that is not available shows a message and changes nothing in the
 report. Open the same file on a computer with internet access to use it: the
 analysis does not have to be repeated.
+
+**Copying a plot.** To paste a plot in slides, a document or an e-mail, click
+the *Copy image* button of its toolbar (top right of the plot, when the mouse
+is over it), or press Ctrl+C (Cmd+C on macOS) with the mouse over the plot,
+then Ctrl+V where you want it. The picture is the plot as shown, with the
+execution and the parts chosen with its buttons and legend, at most 960 px
+wide (as the plots of the assessment slides) so that its text is not too small
+on a slide or a page, and at twice that resolution so that it stays sharp. The buttons are left out and the name of
+the execution shown is written in their place. With text selected, Ctrl+C
+copies the text as usual. The copy needs a recent browser (Chrome, Edge,
+Firefox 127 or later, Safari); otherwise a message asks to save the plot with
+its camera button.
 
 **Requirements.** The plots use the Plotly library of the ``plotly`` Python
 package, version 5.12 or later, which is written in the report when it is

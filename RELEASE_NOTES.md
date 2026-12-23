@@ -25,6 +25,14 @@
 
 ### New Features
 
+- Interactive report: copy a plot as a picture to paste it in slides,
+  documents or e-mails, with the new *Copy image* button of the plot toolbar
+  or with Ctrl+C (Cmd+C) with the mouse over the plot (meeting with the POP
+  team). The picture is the plot as shown, at most 960 px wide so that its
+  text is not too small on a slide (at twice that resolution), without its
+  buttons and with the name of the execution shown. With text selected,
+  Ctrl+C copies the text as before. No new library: the browser clipboard
+  and the Plotly library of the report.
 - **MPI in nsys2prv traces (MPI+CUDA model).** Traces converted with the
   MPI events (`nsys2prv -t mpi_event_trace`, Extrae codes
   `50000001`-`50000005`) are detected as `nsys2prv+MPI+CUDA` and analyzed

@@ -67,6 +67,18 @@ class ReportLibrariesTests(unittest.TestCase):
         # A second run does not download them again.
         self.assertEqual(self._download(self.code)[:2], (True, 0))
 
+    def test_copy_image_after_plotly_and_before_the_plots(self):
+        # The copy of a plot wraps Plotly.newPlot: after the library, before
+        # the plots; with the toolbar button and Ctrl+C.
+        plotly = get_plotlyjs().replace("</script", "<\\/script")
+        document = ip._build_interactive_report_document("<p>views</p>")
+        copy = document.index("window.BasicAnalysisCopyPlot = copyPlot")
+        self.assertLess(document.index(plotly), copy)
+        self.assertLess(copy, document.index("<p>views</p>"))
+        self.assertIn("modeBarButtonsToAdd", ip.PLOT_COPY_SCRIPT)
+        self.assertIn('"keydown"', ip.PLOT_COPY_SCRIPT)
+        self.assertIn("ClipboardItem", ip.PLOT_COPY_SCRIPT)
+
     def test_a_wrong_file_is_not_saved_nor_used(self):
         complete, _count, output = self._download(b"other")
         self.assertFalse(complete)
