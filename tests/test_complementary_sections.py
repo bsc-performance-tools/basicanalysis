@@ -198,6 +198,13 @@ class ExtraeCardsTests(unittest.TestCase):
         # Amount of communication is removed: the plots show it and the
         # values are in gpu_usage_metrics.csv (2026-12-23).
         self.assertNotIn("comm_weight", cards)
+        # Kernel profile (busiest GPU minus the mean) is removed; its values
+        # stay in gpu_imbalance_kernels.csv (2026-12-23).
+        self.assertNotIn("gpu_imbalance", cards)
+        self.assertFalse(any(
+            block[0] == "gpu_imbalance" for spec in
+            ip.COMPLEMENTARY_SECTIONS.values() for block in spec["blocks"]
+            + spec.get("reading", [])))
 
     def test_orchestration_tables_keep_what_the_plots_do_not_show(self):
         result, traces = _extrae_result()

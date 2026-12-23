@@ -773,16 +773,10 @@ class ExtraeGpuTest(unittest.TestCase):
             imbalance['kernels'][0]['traces']['t']['diff_us'], 2.0)
         self.assertAlmostEqual(
             imbalance['kernels'][1]['traces']['t']['diff_us'], 0.0)
-        bars = interactiveplots._build_gpu_imbalance_plot_html(
-            imbalance, ['t'], ['T1'])
-        self.assertIn('busiest GPU: n1:D1', bars)
-        self.assertIn('All the kernels', bars)
         # One GPU: nothing to compare.
         one = {'extrae_gpus': {'t': gpus[:1]}}
         self.assertEqual(gpuassessment.create_gpu_imbalance(
             one, ['t'], []), {})
-        self.assertEqual(interactiveplots._build_gpu_imbalance_plot_html(
-            {}, ['t'], ['T1']), '')
         rows = gpuassessment.create_gpu_distribution(raw, ['t'])
         self.assertAlmostEqual(rows['t'][1]['active_pct_max'], 40.0)
         self.assertAlmostEqual(rows['t'][0]['mean_us'], 0.75)

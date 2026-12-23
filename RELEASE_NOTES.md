@@ -614,6 +614,12 @@
 
 ### Improvements
 
+- Complementary Metrics, Other Views, Kernels: the plot *Kernel profile
+  (busiest GPU minus the mean)* is removed, and so is its link from Device
+  Load Balance (feedback from the POP team). The kernel time of the busiest
+  GPU and of the mean, kernel by kernel, stays in
+  `gpu_imbalance_kernels.csv`; Device Load Balance still shows the kernel
+  instances of each GPU in the tooltip of its plot.
 - Complementary Metrics: the time models (*Device time model* of Device
   Load Balance, Communication and Orchestration, *Host activity during the
   Orchestration time*, *Host time model*, *Kernel time model*) are at most

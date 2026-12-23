@@ -1408,9 +1408,6 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              "the distribution "
              "of the work; the same instances with more time, to longer "
              "kernels or a slower GPU."),
-            ("gpu_plot", "Which kernels make the difference?",
-             "see Kernel profile (busiest GPU minus the mean) in Other "
-             "Views.", ("gpu_imbalance", "")),
         ],
     }),
     ("device_comm", {
@@ -1571,20 +1568,16 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
     ("other_kernels", {
         "title": "Kernels",
         "group": "other",
-        "question": "Which kernels make the difference between the GPUs and "
-                    "between the executions?",
+        "question": "Which kernels make the difference between the "
+                    "executions?",
         "blocks": [
             ("kernel_added", "Kernel profile (total time)"),
-            ("gpu_imbalance", "Kernel profile (busiest GPU minus the mean)"),
         ],
         "reading": [
             ("kernel_added", "Which kernels make the kernel time grow?",
              "those in colour. They are not always the kernels that take the "
              "most time. Their instances and duration are in Device "
              "Computation Scalability."),
-            ("gpu_imbalance", "Which kernels make the busiest GPU different?",
-             "those with the largest values to the right take more time in "
-             "the busiest GPU than in the mean of the GPUs."),
         ],
     }),
     ("other_comm", {
@@ -5462,81 +5455,6 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
             + _io_plot_html(fig) + "</div>")
 
 
-def _build_gpu_imbalance_plot_html(imbalance, trace_list, trace_labels):
-    """Horizontal bars of the kernel time of the busiest GPU minus the mean
-    of the GPUs, in ms, for the kernels with the largest difference
-    (gpuassessment.create_gpu_imbalance) and, in the last row, the other
-    kernels added; one bar per execution with two or more GPUs. Returns ""
-    without them."""
-
-    kernels = (imbalance or {}).get("kernels") or []
-    if not kernels:
-        return ""
-    shown = kernels[:gpuassessment.GPU_IMBALANCE_ROWS]
-    rest = kernels[gpuassessment.GPU_IMBALANCE_ROWS:]
-    names = _row_plot_labels(shown)
-    full = [row["display"] for row in shown]
-    if rest:
-        names = names + ["Other kernels ({})".format(len(rest))]
-        full = full + [names[-1]]
-    # First the sum of the bars: large bars of opposite sign can cancel.
-    names = ["All the kernels"] + names
-    full = ["All the kernels"] + full
-
-    def added(rows, trace, key):
-        return sum((row["traces"].get(trace) or {}).get(key, 0.0)
-                   for row in rows) / 1.0e3
-
-    fig = go.Figure()
-    for index, (trace, label) in enumerate(zip(trace_list, trace_labels)):
-        if trace not in imbalance["busiest"]:
-            continue
-        groups = ([kernels] + [[row] for row in shown]
-                  + ([rest] if rest else []))
-        fig.add_trace(go.Bar(
-            y=names, x=[added(rows, trace, "diff_us") for rows in groups],
-            orientation="h",
-            name="{} (busiest GPU: {})".format(
-                label, imbalance["busiest"][trace]),
-            marker=dict(color=_execution_colour(index),
-                        line=dict(color="#ffffff", width=1)),
-            customdata=[[name, added(rows, trace, "busiest_us"),
-                         added(rows, trace, "mean_us")]
-                        for name, rows in zip(full, groups)],
-            hovertemplate=("<b>%{customdata[0]}</b><br>" + html.escape(label)
-                           + "<br>%{x:+,.3f} ms"
-                           "<br>busiest GPU %{customdata[1]:,.3f} ms, mean "
-                           "%{customdata[2]:,.3f} ms<extra></extra>"),
-        ))
-    executions = len(fig.data)
-    height = 110 + 24 * len(names) * executions ** 0.6
-    fig.update_layout(
-        height=height, autosize=True, barmode="group", bargap=0.25,
-        bargroupgap=0.05, margin=dict(l=20, r=20, t=60, b=50),
-        showlegend=True,
-        legend=dict(orientation="h", yanchor="bottom",
-                    y=1.0 + 12.0 / (height - 110.0), xanchor="left", x=0.0,
-                    traceorder="normal"),
-        paper_bgcolor="white", plot_bgcolor="white",
-    )
-    fig.update_xaxes(title="Busiest GPU \u2212 mean of the GPUs (ms)",
-                     showgrid=True, gridcolor="#e3e8ee", zeroline=True,
-                     zerolinecolor="#1a1a1a", zerolinewidth=1)
-    fig.add_hline(y=0.5, line=dict(color="#8a97a6", width=1))
-    fig.update_yaxes(autorange="reversed", automargin=True,
-                     categoryorder="array", categoryarray=names,
-                     tickfont=dict(family="monospace", size=12))
-    return (            "<p class='trace-header-note'>Kernel time of the busiest GPU "
-            "minus the mean of the GPUs. To the right, the busiest GPU "
-            "spends more time in the kernel; to the left, less. The first "
-            "row is the sum of all the kernels: near zero, the differences "
-            "compensate each other and the GPUs are balanced. The values are "
-            "in <code>gpu_imbalance_kernels.csv</code>.</p>"
-            "<div class='cm-gpu-imbalance-plot' role='img' aria-label='Kernel "
-            "time of the busiest GPU minus the mean of the GPUs, per "
-            "kernel'>" + _io_plot_html(fig) + "</div>")
-
-
 # What the Host does during the idle time of a GPU, with the colours of the
 # Host time bar (Idle time of each GPU): (group of gpuidle, legend name,
 # colour, text colour).
@@ -6806,9 +6724,7 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         for row in ((metrics_result.get("kernel_launch_config") or [])
                     + [row for _name, _group, rows in
                        metrics_result.get("kernel_scaling") or []
-                       for row in rows]
-                    + ((metrics_result.get("gpu_imbalance") or {}).get(
-                        "kernels") or [])):
+                       for row in rows]):
             if row.get("display") in labels:
                 row["plot_label"] = labels[row["display"]]
         # Device Computation Scalability: the share, instances and duration
@@ -6937,9 +6853,6 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
             "gpu_distribution", _build_gpu_distribution_plot_html(
                 metrics_result.get("gpu_distribution") or {},
                 trace_list, trace_labels))
-        cards["gpu_imbalance"] = _build_gpu_imbalance_plot_html(
-            metrics_result.get("gpu_imbalance") or {}, trace_list,
-            trace_labels)
 
     spec = COMPLEMENTARY_CARDS["host_offload"]
     offload = metrics_result.get("host_offload_factors") or {}

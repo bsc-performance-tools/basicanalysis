@@ -1186,14 +1186,10 @@ def _gpu_distribution_factors(factors, raw_data, trace):
                          / mean_duration - 1.0))
 
 
-# Kernels of the Device Load Balance plot; the others are added in one row.
-GPU_IMBALANCE_ROWS = 10
-
-
 def create_gpu_imbalance(raw_data, trace_list, kernel_config):
     """Kernels that make the busiest GPU (largest kernel-active time, the
     maximum of the Device Load Balance) different from the mean of the GPUs,
-    for the report and gpu_imbalance_kernels.csv.
+    for gpu_imbalance_kernels.csv.
 
     Returns {'busiest': {trace: device}, 'kernels': [{'kernel', 'display',
     'traces': {trace: {'busiest_us', 'mean_us', 'diff_us'}}}]}, the largest

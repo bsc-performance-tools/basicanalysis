@@ -462,8 +462,7 @@ confirm the hypothesis in the trace with Paraver.
      -
      -
    * - Kernels
-     - Which kernels make the difference between the GPUs and between the
-       executions?
+     - Which kernels make the difference between the executions?
      - ✓
      - ✓
    * - Device Communication Operations
@@ -586,7 +585,8 @@ the GPU. More instances in the busiest GPU point to
 the distribution of the work; the same instances with more time, to longer
 kernels (the size of the problem in that GPU) or to a slower GPU. The busiest
 GPU and the mean of the GPUs, in numbers, are in ``gpu_usage_metrics.csv``,
-and the kernels that make the difference are in Other Views.
+and the kernel time of the busiest GPU and of the mean, kernel by kernel, in
+``gpu_imbalance_kernels.csv``.
 
 With more than 64 GPUs, one bar per GPU cannot be read. The plots of the GPUs
 in this section and in Device Communication Efficiency are then curves, with
@@ -911,10 +911,6 @@ Other Views
   profile of Device Computation Scalability. A kernel adds time when it has
   more instances and their duration does not decrease in the same proportion,
   or when each instance is longer.
-* **Kernel profile (busiest GPU minus the mean)**: the difference of the kernel
-  time between the busiest GPU and the mean of the GPUs, kernel by kernel
-  (``gpu_imbalance_kernels.csv``). It says which kernels make the busiest GPU
-  of Device Load Balance different.
 
 **Device Communication Operations**
 
