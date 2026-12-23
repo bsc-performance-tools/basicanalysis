@@ -4036,8 +4036,8 @@ def _build_device_scaling_model_html(models, trace_list, trace_labels):
                  "kernel time of the reference in every execution. The "
                  "measured K and the work are in the tooltip.")
     return ("<p class='trace-header-note'>" + note + "</p>"
-            "<div class='cm-gpu-plot' role='img' aria-label='Kernel time "
-            "model: the kernel time of each execution against the kernel "
+            "<div class='cm-gpu-plot cm-time-model' role='img' "
+            "aria-label='Kernel time model: the kernel time of each execution against the kernel "
             "time expected from the reference'>" + _io_plot_html(fig)
             + "</div>")
 
@@ -4180,8 +4180,8 @@ def _build_host_time_model_html(models, trace_list, trace_labels):
                  "one with the most other time are drawn.".format(
                      HOST_MODEL_MAX_UNITS))
     return ("<p class='trace-header-note'>" + note + "</p>"
-            "<div class='cm-gpu-plot' role='img' aria-label='Host time "
-            "model: the time of each Host unit split into useful "
+            "<div class='cm-gpu-plot cm-time-model' role='img' "
+            "aria-label='Host time model: the time of each Host unit split into useful "
             "computation, GPU calls, MPI and other time'>"
             + _io_plot_html(fig) + "</div>")
 
@@ -4197,6 +4197,12 @@ HOST_CALLS_PLOT_MIN = 0.1
 # bars, classes cm-kernel-bars and cm-microarch): on big screens they do not
 # follow the width of the browser (feedback from the POP team).
 CM_PROFILE_MAX_WIDTH = 1000
+
+# Maximum width (px) of the time models (one horizontal bar per GPU, Host
+# unit or execution, in % of the execution time; class cm-time-model): on
+# big screens the bars do not follow the width of the browser, and the
+# legend (up to four entries a line) still fits in one row of four.
+CM_TIME_MODEL_MAX_WIDTH = 1200
 
 # Views of the GPU call profile (Offloading Efficiency), one tab each, with
 # the same calls in the same order: (view, tab label, axis title).
@@ -6133,8 +6139,8 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
         note += (" What the Host does during the idle time is in the next "
                  "block, Host activity during the Orchestration time.")
     return ("<p class='trace-header-note'>" + note + "</p>"
-            "<div class='cm-gpu-plot' role='img' aria-label='Device time "
-            "model: the time of each GPU split by factor'>"
+            "<div class='cm-gpu-plot cm-time-model' role='img' "
+            "aria-label='Device time model: the time of each GPU split by factor'>"
             + _io_plot_html(fig) + "</div>")
 
 
@@ -7376,6 +7382,10 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         .device-hwc-analysis .cm-microarch {{
             max-width: {profile_max_width}px;
         }}
+        /* Time models: not wider than CM_TIME_MODEL_MAX_WIDTH. */
+        .device-hwc-analysis .cm-time-model {{
+            max-width: {time_model_max_width}px;
+        }}
         @media print {{
             .device-hwc-analysis .cm-tab-list {{
                 display: none;
@@ -7472,6 +7482,7 @@ def _build_device_hwc_section(metrics_result, trace_list, trace_labels,
         info_json=info_json,
         tabs_script=CM_TABS_SCRIPT,
         profile_max_width=CM_PROFILE_MAX_WIDTH,
+        time_model_max_width=CM_TIME_MODEL_MAX_WIDTH,
         guidance_html=_build_complementary_guidance_html(),
         trace_header_note=trace_header_note,
         trace_column_description=html.escape(

@@ -606,6 +606,12 @@
 
 ### Improvements
 
+- Complementary Metrics: the time models (*Device time model* of Device
+  Load Balance, Communication and Orchestration, *Host activity during the
+  Orchestration time*, *Host time model*, *Kernel time model*) are at most
+  1,200 px wide instead of the width of the browser, so the bars are no
+  longer stretched on big screens when there are few GPUs or Host units
+  (meeting with the POP team).
 - Complementary Metrics: new figure *Device time model*, the first figure of
   Device Load Balance, Device Communication Efficiency and Device
   Orchestration Efficiency, as in the definitions of the POP metrics. One bar

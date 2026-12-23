@@ -156,6 +156,12 @@ class PlotTests(unittest.TestCase):
         self.assertTrue(first)
         self.assertTrue(all(trace.get('showlegend', True) for trace in traces))
 
+    def test_device_model_width_capped(self):
+        # On big screens the time models do not follow the browser width.
+        html = ip._build_device_model_html(self.rows(), ['t'], ['T'], 'comm')
+        self.assertIn("cm-time-model", html)
+        self.assertGreaterEqual(ip.CM_TIME_MODEL_MAX_WIDTH, 1000)
+
     def test_gpu_time_split_by_operation(self):
         html = ip._build_gpu_time_html(self.rows(), ['t'], ['T'])
         series = {trace['name']: trace['y'] for trace in figure_traces(html)

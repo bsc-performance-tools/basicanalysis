@@ -530,7 +530,9 @@ bars mark :math:`\max K`, :math:`\max (K + D)` and :math:`E`, in % and in
 seconds. The tooltip of each part gives its time in seconds and the measured
 time of the GPU, the useful computation :math:`K_g`, the data movement
 :math:`D_g` and the idle time :math:`I_g`; a second plot with these times
-would take too much space with many GPUs.
+would take too much space with many GPUs. The time models (this one, the Host
+time model and the Kernel time model) are at most 1,200 px wide, so that on
+big screens the bars are not stretched when there are few GPUs.
 
 **The coloured parts are lost time: the longer the part, the lower the
 efficiency of its factor.** The parts are named "loss" in the legend, and a
