@@ -7,7 +7,9 @@ from types import SimpleNamespace
 
 import interactiveplots
 import pipeline
-from nsys2prvmetrics import HWC_KEYS, compute_device_hwc_factors
+from hybridmetrics import offloading_factors
+from nsys2prvmetrics import (HWC_KEYS, compute_device_hwc_factors,
+                             host_gpu_call_time)
 from utils import build_argument_parser, complementary_enabled
 
 TRACE = "a.prv"
@@ -69,6 +71,28 @@ class FrequencyTests(unittest.TestCase):
 
     def test_incomplete_counters_give_no_metrics(self):
         self.assertEqual(set(self.factors(False).values()), {"Non-Avail"})
+
+
+class HostGpuCallTests(unittest.TestCase):
+    """W of Offloading Efficiency without the CUDA calls by name."""
+
+    def test_calls_of_the_host_units_only(self):
+        calls = {"T1": 30.0, "T2": 20.0, "aux": 99.0}
+        self.assertEqual(host_gpu_call_time(calls, ["T1", "T2"], {}), 50.0)
+
+    def test_calls_inside_mpi_are_not_counted(self):
+        calls = {"T1": 30.0, "T2": 20.0}
+        self.assertEqual(
+            host_gpu_call_time(calls, ["T1", "T2"], {"T1": 5.0}), 45.0)
+
+    def test_offloading_available(self):
+        # nsys2prv without MPI: U = E - W, so Host Other Time = 100 %.
+        runtime, calls = 100.0, {"T1": 40.0}
+        useful = runtime - calls["T1"]
+        offload, other = offloading_factors(
+            useful, host_gpu_call_time(calls, ["T1"], {}), runtime)
+        self.assertAlmostEqual(offload, 60.0)
+        self.assertAlmostEqual(other, 100.0)
 
 
 if __name__ == "__main__":

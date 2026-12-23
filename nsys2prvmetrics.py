@@ -542,6 +542,14 @@ def get_nsys2prv_execution_mapping(prv_file):
     return _execution_mapping_from_streams(threads['streams'])
 
 
+def host_gpu_call_time(host_calls, host_threads, overlap):
+    """W of Offloading Efficiency: time of the Host units in CUDA calls
+    (host_calls, from cuda_calls_host) minus the part inside MPI calls
+    (overlap: {unit: time}), which is MPI time, counted once."""
+    return max(0.0, sum(host_calls.get(unit, 0.0) for unit in host_threads)
+               - sum(overlap.get(unit, 0.0) for unit in host_threads))
+
+
 def parse_nsys2prv_host_calls(path, threads, inside=True):
     """Time inside CUDA calls per thread (microseconds) from the analyzer of
     cuda_calls_host.cfg (exported in nanoseconds).
@@ -1971,6 +1979,12 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
             stats['cuda_call_count_by_name'], threads['labels'], scale=1.0)
         trace_raw_data['host_calls_by_name'] = host_calls_by_name(
             calls_by_name, call_counts, host_threads)
+    elif host_threads and host_calls:
+        # Without the CUDA calls by name (--no-complementary): W from the
+        # time of the Host units in CUDA calls (cuda_calls_host, always
+        # computed), so Offloading and Host Other Time stay available.
+        trace_raw_data['host_gpu_calls'] = host_gpu_call_time(
+            host_calls, host_threads, unit_overlap)
 
     # paramedir writes no file when none of the events of a filter is in the
     # trace. Without the kernel timeline the Device useful time is 0, and the

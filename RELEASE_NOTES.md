@@ -883,6 +883,12 @@
 
 ### Fixes
 
+- nsys2prv traces with `--no-complementary`: Offloading Efficiency and Host
+  Other Time Efficiency were Non-Avail, because the Host time in CUDA calls
+  (W) was taken only from the CUDA calls by name, which are read only for
+  the Complementary Metrics. W now comes from the Host time in CUDA calls
+  that is always read; the values are the same as with the Complementary
+  Metrics (vLLM b1/b256: Offloading 86.2% / 31.9%, Host Other Time 100%).
 - Complementary Metrics, Device time models (Load Balance, Communication,
   Orchestration) and *Host activity during the Orchestration time*: the
   legend was shown only for the last execution; it is now shown for
