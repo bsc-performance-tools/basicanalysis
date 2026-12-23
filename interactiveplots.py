@@ -823,6 +823,130 @@ _TABLE_CSV_SCRIPT = """
 """
 
 
+# Copy of a plot as a picture (PNG), to paste it in slides, documents or
+# e-mails: a "Copy image" button in the toolbar of every plot, and Ctrl+C
+# (Cmd+C) with the mouse over a plot when no text is selected. It wraps
+# Plotly.newPlot, so it must run after the plotly library and before the
+# plots. The picture is the plot as shown (the execution and the parts
+# chosen with the buttons and the legend), at most 960 px wide (text not too
+# small on a slide) and at twice that resolution, without the
+# buttons: the name of the execution shown takes their place.
+PLOT_COPY_SCRIPT = r"""
+(function () {
+    if (!window.Plotly || window.BasicAnalysisCopyPlot) { return; }
+    var COPY_ICON = {width: 24, height: 24, path:
+        "M8 2h9a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 "
+        + "2-2zm0 2v12h9V4H8zM3 7h1v13h11v1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 "
+        + "1-1z"};
+    var hovered = null;
+    var COPY_WIDTH = 960;
+
+    function message(text) {
+        var box = document.getElementById("ba-copy-message");
+        if (!box) {
+            box = document.createElement("div");
+            box.id = "ba-copy-message";
+            box.setAttribute("role", "status");
+            box.style.cssText = "position:fixed;right:24px;bottom:24px;"
+                + "z-index:10000;background:#1f3b57;color:#fff;"
+                + "padding:10px 16px;border-radius:6px;font:14px sans-serif;"
+                + "box-shadow:0 2px 8px rgba(0,0,0,.25);max-width:420px";
+            document.body.appendChild(box);
+        }
+        box.textContent = text;
+        box.hidden = false;
+        clearTimeout(box._timer);
+        box._timer = setTimeout(function () { box.hidden = true; }, 3000);
+    }
+
+    // The plot as shown, without the buttons; the label of the active button
+    // (the execution shown) is written where they were.
+    function imageBlob(gd) {
+        var layout = JSON.parse(JSON.stringify(gd.layout || {}));
+        var full = gd._fullLayout || {};
+        // At most COPY_WIDTH wide (as the plots of the assessment slides):
+        // wider, the text would be small once the picture is put in a
+        // slide or a page.
+        var width = Math.min(full.width || gd.clientWidth || COPY_WIDTH,
+                             COPY_WIDTH);
+        var height = full.height || gd.clientHeight || 450;
+        var notes = layout.annotations || [];
+        // The first menu chooses the execution (or the view) shown.
+        var menu = (layout.updatemenus || [])[0];
+        var button = menu && (menu.buttons || [])[menu.active || 0];
+        if (button && button.label) {
+            notes.push({text: "<b>" + button.label + "</b>",
+                        xref: "paper", yref: "paper",
+                        x: menu.x || 0, y: menu.y === undefined ? 1 : menu.y,
+                        xanchor: menu.xanchor || "left",
+                        yanchor: menu.yanchor || "bottom",
+                        showarrow: false, align: "left",
+                        font: {size: 13, color: "#1f3b57"}});
+        }
+        delete layout.updatemenus;
+        layout.annotations = notes;
+        layout.width = width;
+        layout.height = height;
+        layout.autosize = false;
+        return window.Plotly.toImage({data: gd.data, layout: layout},
+            {format: "png", width: width, height: height, scale: 2})
+            .then(function (url) { return fetch(url); })
+            .then(function (answer) { return answer.blob(); });
+    }
+
+    function copyPlot(gd) {
+        if (!navigator.clipboard || !navigator.clipboard.write
+                || !window.ClipboardItem) {
+            message("This browser cannot copy pictures: use the camera "
+                    + "button of the plot to save it as a PNG file.");
+            return;
+        }
+        var blob = imageBlob(gd);
+        navigator.clipboard.write([new ClipboardItem({"image/png": blob})])
+            .then(function () {
+                message("Image copied: paste it with Ctrl+V.");
+            }, function () {
+                message("The image could not be copied: use the camera "
+                        + "button of the plot to save it as a PNG file.");
+            });
+    }
+    window.BasicAnalysisCopyPlot = copyPlot;
+
+    var newPlot = window.Plotly.newPlot;
+    window.Plotly.newPlot = function (gd, data, layout, config) {
+        config = Object.assign({}, config || {});
+        config.modeBarButtonsToAdd = (config.modeBarButtonsToAdd || [])
+            .concat([{name: "copyImage",
+                      title: "Copy image (or Ctrl+C over the plot)",
+                      icon: COPY_ICON,
+                      click: function (plot) { copyPlot(plot); }}]);
+        return newPlot.call(this, gd, data, layout, config);
+    };
+
+    document.addEventListener("mouseover", function (event) {
+        hovered = event.target && event.target.closest
+            ? event.target.closest(".js-plotly-plot") : null;
+    });
+    document.addEventListener("keydown", function (event) {
+        if (!(event.ctrlKey || event.metaKey) || event.altKey
+                || event.shiftKey || (event.key || "").toLowerCase() !== "c"
+                || !hovered || !document.body.contains(hovered)) {
+            return;
+        }
+        var target = event.target;
+        if (target && (target.isContentEditable
+                || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
+            return;
+        }
+        var selection = window.getSelection && window.getSelection();
+        if (selection && selection.toString()) { return; }
+        event.preventDefault();
+        copyPlot(hovered);
+    });
+})();
+"""
+
+
 def _report_libraries_html():
     """Scripts with the libraries of the report.
 
@@ -836,7 +960,7 @@ def _report_libraries_html():
         return "<script>{}</script>".format(
             code.replace("</script", "<\\/script"))
 
-    scripts = [inline(get_plotlyjs())]
+    scripts = [inline(get_plotlyjs()), inline(PLOT_COPY_SCRIPT)]
     for name, address, checksum, _licence in EXPORT_LIBRARIES:
         code = read_library(name, checksum)
         scripts.append(inline(code) if code else
