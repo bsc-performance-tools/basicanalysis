@@ -49,6 +49,7 @@ from collections import OrderedDict
 import gpuidle
 from nsys2prvevents import parse_pcf_event_types, rewrite_cfg
 from gpuassessment import (classify_cuda_call, device_comm_by_name,
+                           device_comm_split,
                            host_call_group_times, host_calls_by_name,
                            parse_cuda_calls_by_name, NS_PER_US)
 from nsys2prvmetrics import (_pcf_values, _trace_units_per_us,
@@ -622,7 +623,7 @@ def _named_transfers(rows, events):
 def device_comm(prv_file, pcf_path, per_device, thread_to_device,
                 transfer_stats=None, kernel_stats=None, nccl_stats=None,
                 nccl_code=None, nccl_kernels=None, comm_kernels=None,
-                copy_sizes=None):
+                copy_sizes=None, split=None):
     """Device communication operations by name (gpuassessment.
     device_comm_by_name), as in nsys2prv traces: the memory transfers of the
     streams, the NCCL kernels and the --comm-kernels kernels.
@@ -630,7 +631,9 @@ def device_comm(prv_file, pcf_path, per_device, thread_to_device,
     per_device: from rawdata.aggregate_gpu_metrics_from_stream_stats. *_stats:
     the timelines that it reads (state Memory transfer; kernel of each burst;
     NCCL kernel event). nccl_kernels, comm_kernels: {value of the kernel
-    event: name}. copy_sizes: the sizes of the copies (scan_transfers)."""
+    event: name}. copy_sizes: the sizes of the copies (scan_transfers).
+    split: a dict that gets the communication time outside compute kernels
+    of each GPU by part (gpuassessment.device_comm_split)."""
     transfers_rows = [row for row in _timeline(transfer_stats)
                       if row[0] in thread_to_device]
     names = {0: UNNAMED_TRANSFER}
@@ -659,8 +662,10 @@ def device_comm(prv_file, pcf_path, per_device, thread_to_device,
 
     useful = {device: values['useful_intervals_merged']
               for device, values in per_device.items()}
+    part_intervals = {}
     parts = [device_comm_by_name(
-        thread_to_device, useful_by_device=useful, **arguments)
+        thread_to_device, useful_by_device=useful,
+        part_intervals=part_intervals, **arguments)
         for arguments in (
             {'nccl_rows': _timeline(nccl_stats),
              'nccl_names': (short(_pcf_values(pcf_path, nccl_code))
@@ -675,6 +680,8 @@ def device_comm(prv_file, pcf_path, per_device, thread_to_device,
     for part in parts:
         for name, entry in part.items():
             result.setdefault(name, entry)
+    if split is not None:
+        split.update(device_comm_split(part_intervals, useful))
     return result
 
 

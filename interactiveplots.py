@@ -1325,7 +1325,6 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
             ("host_orchestration",
              "Host activity during the Orchestration time"),
             ("idle", "Idle time of the GPUs"),
-            ("host_mpi", "Kernels running during Host MPI"),
         ],
         "reading": [
             ("model_orchestration", "How large is the Orchestration part?",
@@ -1356,9 +1355,6 @@ COMPLEMENTARY_SECTIONS = OrderedDict([
              "is in Idle time of each GPU, in Other Views."),
             ("idle", "Do the GPU counters agree?",
              "GPU Active is close to 100% minus the mean idle time."),
-            ("host_mpi", "Do kernels run during the MPI calls?",
-             "when most of the MPI time has no kernel running, the "
-             "communication and the computation do not overlap."),
         ],
     }),
     ("host_calls", {
@@ -1594,22 +1590,6 @@ COMPLEMENTARY_CARDS = OrderedDict([
         ]), ("Check with the GPU counters", [
             ("dev_hwc_gpu_active", "GPU Active (HW counters): close to 100% "
              "\u2212 mean idle time"),
-        ])],
-    }),
-    # Extrae MPI + GPU traces: does the GPU wait while the Host is in MPI?
-    # (Orchestration evidence of the POP GPU assessments.)
-    ("host_mpi", {
-        "table_label": "GPU activity and Host MPI",
-        # Rows also with the plot (the others are ratios of its parts).
-        "plot_rows": ("dev_launches_per_mpi", "host_time_between_mpi"),
-        "extrae_groups": [(None, [
-            ("dev_no_kernel_in_mpi",
-             "No Kernel Running During Host MPI (% of Host MPI time)"),
-            ("dev_mpi_in_no_kernel",
-             "Host in MPI While No Kernel Runs (% of time without kernels)"),
-            ("dev_launches_per_mpi", "Kernel Launches per MPI Call"),
-            ("host_time_between_mpi",
-             "Mean Host Time Between MPI Calls (\u00b5s)"),
         ])],
     }),
     ("host_offload", {
@@ -4428,68 +4408,6 @@ def _build_host_calls_bar_html(factors, trace_list, trace_labels):
             + _io_plot_html(fig) + "</div>")
 
 
-# GPU Activity During Host MPI: time of the processes in each combination of
-# Host in MPI and kernel running (the colour of MPI in the Host time bar for
-# the MPI states, dark when the GPU is idle; blue when only the GPU works;
-# grey when neither). (state, legend name, colour, text colour).
-MPI_GPU_STATES_BAR = [
-    ("mpi_gpu_idle", "Host in MPI, no kernel", "#9b2c5e", "#ffffff"),
-    ("mpi_gpu_busy", "Host in MPI, kernels running", "#d98cb3", "#1a1a1a"),
-    ("nompi_gpu_busy", "Host outside MPI, kernels running", "#257de0",
-     "#ffffff"),
-    ("nompi_gpu_idle", "Host outside MPI, no kernel", "#c9d3de", "#1a1a1a"),
-]
-
-
-def _build_mpi_gpu_states_bar_html(states, trace_list, trace_labels):
-    """Stacked horizontal bar of the time of the processes in each
-    combination of Host in MPI and kernel running on their streams (one bar
-    per execution, adding up to 100%), from
-    gpuassessment.create_mpi_gpu_states. Returns "" without them."""
-
-    rows = [(label, states[trace]) for trace, label in zip(trace_list,
-                                                           trace_labels)
-            if states.get(trace)]
-    if not rows:
-        return ""
-    labels = [label for label, _values in rows]
-    fig = go.Figure()
-    for key, name, colour, text_colour in MPI_GPU_STATES_BAR:
-        shares = [values.get(key, 0.0) for _label, values in rows]
-        fig.add_trace(go.Bar(
-            y=labels, x=shares, orientation="h", name=name,
-            marker=dict(color=colour, line=dict(color="#ffffff", width=2)),
-            text=["{0:.1f}%".format(share)
-                  if share >= HOST_CALLS_BAR_LABEL_MIN else ""
-                  for share in shares],
-            textposition="inside", insidetextanchor="middle",
-            textfont=dict(color=text_colour, size=13),
-            hovertemplate=("<b>" + html.escape(name) + "</b> %{y}<br>"
-                           "%{x:.2f}% of the time of the processes"
-                           "<extra></extra>"),
-        ))
-    height = 110 + 44 * len(labels)
-    fig.update_layout(
-        height=height, autosize=True, barmode="stack", bargap=0.35,
-        margin=dict(l=20, r=20, t=45, b=35),
-        legend=dict(orientation="h", yanchor="bottom",
-                    y=1.0 + 25.0 / height, xanchor="left", x=0.0,
-                    traceorder="normal"),
-        uniformtext=dict(minsize=11, mode="hide"),
-        paper_bgcolor="white", plot_bgcolor="white",
-    )
-    fig.update_xaxes(range=[0, 100], ticksuffix="%", showgrid=True,
-                     gridcolor="#e3e8ee", zeroline=False)
-    fig.update_yaxes(autorange="reversed", automargin=True,
-                     categoryorder="array", categoryarray=labels)
-    return ("<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
-            "0 0'>Host in MPI and kernels running (% of the time of the "
-            "processes)</p>"
-            "<div class='cm-host-bar' role='img' aria-label='Time of the "
-            "processes with the Host in MPI or not and kernels running or "
-            "not, per execution'>" + _io_plot_html(fig) + "</div>")
-
-
 # Kernels that add time (Device Computation Scalability): at most this many,
 # each with at least this share of the time added by the kernels that grow.
 KERNEL_ADDED_ROWS = 8
@@ -5630,6 +5548,26 @@ def _build_gpu_idle_table_html(rows, trace_list, trace_labels):
 GPU_TIME_COMM_COLOUR = "#ff4fc4"
 
 
+def _gpu_comm_series(gpus):
+    """Communication of each GPU outside compute kernels (D), split by the
+    operations of gpuassessment.COMM_SPLIT_PARTS when every GPU with D has
+    the split: [(legend name, [s per GPU], hover text, texture)], only the
+    parts with time; one series with the whole D without the split."""
+    if any(gpu["comm_s"] > 0.0 and not gpu.get("comm_split")
+           for gpu in gpus):
+        return [("Communication not overlapping with computation",
+                 [gpu["comm_s"] for gpu in gpus], "communication", "")]
+    series = []
+    for part, name, shape in _comm_split_parts():
+        values = [(gpu.get("comm_split") or {}).get(part, 0.0)
+                  for gpu in gpus]
+        if any(value > 0.0 for value in values):
+            series.append(("Communication: " + name, values,
+                           "communication (" + name + ")", shape))
+    return series or [("Communication not overlapping with computation",
+                       [gpu["comm_s"] for gpu in gpus], "communication", "")]
+
+
 def _build_gpu_time_html(rows, trace_list, trace_labels):
     """Computation and non-overlapping communication of each GPU (stacked
     bars, one view per execution, the last one shown) and, per execution,
@@ -5644,6 +5582,7 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
     fig = go.Figure()
     buttons = []
     annotations_per_view = []
+    view_traces = []
     body = []
     for view, (trace, label) in enumerate(shown):
         gpus = rows[trace]
@@ -5654,20 +5593,24 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
         top_both = max(range(len(gpus)), key=lambda index: both[index])
         visible = view == len(shown) - 1
         many = _many_gpus(gpus)
+        first = len(fig.data)
+        comm_series = _gpu_comm_series(gpus)
         if many:
             order = _gpu_order(both)
             position = list(range(1, len(order) + 1))
             at_compute = order.index(top_compute)
-            for name, values, colour, fill, text in (
+            for name, values, colour, fill, text, shape in [
                     ("Useful computation", compute, GPU_BAR_COLOUR,
-                     "rgba(127,179,224,0.6)", "of computation"),
-                    ("Communication not overlapping with computation",
-                     [gpu["comm_s"] for gpu in gpus], GPU_TIME_COMM_COLOUR,
-                     "rgba(255,79,196,0.6)", "of communication")):
+                     "rgba(127,179,224,0.6)", "of computation", "")] + [
+                    (name, values, GPU_TIME_COMM_COLOUR,
+                     "rgba(255,79,196,0.6)", "of " + text, shape)
+                    for name, values, text, shape in comm_series]:
                 fig.add_trace(go.Scatter(
                     x=position, y=[values[index] for index in order],
                     name=name, visible=visible, mode="lines",
                     stackgroup="gpus{}".format(view), fillcolor=fill,
+                    fillpattern=dict(shape=shape, fgcolor="#ffffff",
+                                     size=7, solidity=0.4),
                     line=dict(color=colour, width=1),
                     customdata=[[names[index], both[index]]
                                 for index in order],
@@ -5696,19 +5639,22 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
                                    for index in range(len(gpus))]),
                 hovertemplate=("<b>%{x}</b><br>%{y:.4f} s of computation"
                                "<extra></extra>")))
-            fig.add_trace(go.Bar(
-                x=names, y=[gpu["comm_s"] for gpu in gpus],
-                name="Communication not overlapping with computation", visible=visible,
-                marker=dict(color=GPU_TIME_COMM_COLOUR,
-                            line=dict(color=["#1a1a1a" if index == top_both
-                                             else "#ffffff"
-                                             for index in range(len(gpus))],
-                                      width=[2 if index == top_both else 0
-                                             for index in range(len(gpus))])),
-                customdata=both,
-                hovertemplate=("<b>%{x}</b><br>%{y:.4f} s of communication"
-                               "<br>%{customdata:.4f} s with the computation"
-                               "<extra></extra>")))
+            for name, values, text, shape in comm_series:
+                fig.add_trace(go.Bar(
+                    x=names, y=values, name=name, visible=visible,
+                    marker=dict(color=GPU_TIME_COMM_COLOUR,
+                                line=dict(color=["#1a1a1a" if index == top_both
+                                                 else "#ffffff"
+                                                 for index in range(len(gpus))],
+                                          width=[2 if index == top_both else 0
+                                                 for index in range(len(gpus))]),
+                                pattern=dict(shape=shape, fgcolor="#ffffff",
+                                             size=7, solidity=0.4)),
+                    customdata=both,
+                    hovertemplate=("<b>%{x}</b><br>%{y:.4f} s of " + text
+                                   + "<br>%{customdata:.4f} s with the "
+                                   "computation and communication"
+                                   "<extra></extra>")))
             annotations_per_view.append([dict(
                 x=names[top_both], y=both[top_both],
                 text="max. {0:.4g} s".format(both[top_both]),
@@ -5716,6 +5662,7 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
                 x=names[top_compute], y=compute[top_compute],
                 text="max.", showarrow=False, yanchor="top",
                 font=dict(size=12, color="#ffffff"))])
+        view_traces.append((first, len(fig.data)))
         body.append(
             "<tr><td style='text-align:left'>{label}</td>"
             "<td>{c:.4f}\u00a0s</td><td><code>{cg}</code></td>"
@@ -5733,7 +5680,8 @@ def _build_gpu_time_html(rows, trace_list, trace_labels):
             "communication", ["xaxis"]),
         _gpu_domain_settings(rows, shown))]
     for view, (trace, label) in enumerate(shown):
-        visible = [index // 2 == view for index in range(2 * len(shown))]
+        visible = [view_traces[view][0] <= index < view_traces[view][1]
+                   for index in range(len(fig.data))]
         buttons.append(dict(
             label=label, method="update",
             args=[{"visible": visible},
@@ -6010,6 +5958,17 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
                      [(orch - created) / orch] * len(picks)),
                     ("Orchestration loss: not created", ".",
                      [created / orch] * len(picks))]
+        # Communication part = max(K + D) - max K, set by the GPU with
+        # max(K + D): split in the shares of the operations in its D.
+        comm_parts = None
+        if focus == "comm" and least.get("comm_split") and least["comm_s"]:
+            comm_parts = [
+                ("Communication loss: " + part_name, shape,
+                 [least["comm_split"].get(part, 0.0) / least["comm_s"]]
+                 * len(picks))
+                for part, part_name, shape in _comm_split_parts()]
+        split_parts = {"orchestration": (orch_parts, "Orchestration loss"),
+                       "comm": (comm_parts, "Communication loss")}
         for key, name, colour in DEVICE_MODEL_FACTORS:
             # Position in values["gpus"]: K, D, I, Load Balance,
             # Communication, Orchestration.
@@ -6017,8 +5976,9 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
                       "orchestration": 5}[key]
             in_focus = key == focus
             xs = [values["gpus"][index][column] for index in picks]
-            if key == "orchestration" and orch_parts:
-                for part_name, shape, shares in orch_parts:
+            parts, whole = split_parts.get(key, (None, ""))
+            if parts:
+                for part_name, shape, shares in parts:
                     if not any(share > 0.0 for share in shares):
                         continue
                     part_xs = [x * share for x, share in zip(xs, shares)]
@@ -6039,7 +5999,7 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
                         hovertemplate=(
                             "<b>%{y}</b><br>" + part_name + ": %{x:.2f}% of "
                             "E (%{customdata[0]:.4f} s, %{customdata[1]:.1f}% "
-                            "of the Orchestration part)" + measured
+                            "of the " + whole + ")" + measured
                             + "<extra></extra>")))
                 continue
             fig.add_trace(go.Bar(
@@ -6164,6 +6124,14 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
                  "idle one, the median and the least busy are drawn; all "
                  "the GPUs are in <code>gpu_distribution.csv</code>.".format(
                      DEVICE_MODEL_MAX_GPUS))
+    if focus == "comm" and any(
+            rows[trace][_device_model_values(rows[trace])["least_idle"]]
+            .get("comm_split") for trace, _l in shown):
+        note += (" The Communication loss is split by the operations that "
+                 "make it, one texture per operation, in the shares of the "
+                 "communication not overlapping with computation (D) of the "
+                 "GPU with max&nbsp;(K&nbsp;+&nbsp;D); time shared by "
+                 "several operations goes to the first one of the legend.")
     if host:
         note = (
             "The same bars as in the Device time model above. The "
@@ -6192,6 +6160,21 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
             "<div class='cm-gpu-plot' role='img' aria-label='Device time "
             "model: the time of each GPU split by factor'>"
             + _io_plot_html(fig) + "</div>")
+
+
+# Parts of the Communication loss (operations outside compute kernels,
+# gpuassessment.COMM_SPLIT_PARTS), one texture per part, all in the magenta
+# of the factor.
+COMM_SPLIT_TEXTURES = {
+    "nccl": "", "comm_kernel": "/", "d2d": "x", "h2d": "\\", "d2h": "-",
+    "memset": "|", "memory": ".", "other": "+"}
+
+
+def _comm_split_parts():
+    """(part, name, texture) of the Communication loss split, in the order
+    of gpuassessment.COMM_SPLIT_PARTS."""
+    return [(part, name, COMM_SPLIT_TEXTURES.get(part, ""))
+            for part, name in gpuassessment.COMM_SPLIT_PARTS.items()]
 
 
 # Host activity during the Orchestration time (Device Orchestration
@@ -6651,17 +6634,6 @@ def _only_rows(groups, keys):
     return [(label, rows) for label, rows in kept if rows]
 
 
-# The two shares of the MPI time that the plot gives (the table keeps the
-# others).
-HOST_MPI_NOTE = (
-    "<p class='trace-header-note'>From the plot: the MPI time without "
-    "kernels running is the first part relative to the first two (No Kernel "
-    "Running During Host MPI), and the time without kernels in MPI is the "
-    "first part relative to the first and the last (Host in MPI While No "
-    "Kernel Runs). When most of the MPI time has no kernel, check whether "
-    "kernels could run during the MPI calls.</p>")
-
-
 # How the rows of the table give the Device Communication Efficiency.
 COMM_WEIGHT_NOTE = (
     "<p class='trace-header-note'>Communication here is the time in which "
@@ -6883,19 +6855,6 @@ def _build_complementary_cards(metrics_result, trace_list, trace_labels,
         cards["gpu_imbalance"] = _build_gpu_imbalance_plot_html(
             metrics_result.get("gpu_imbalance") or {}, trace_list,
             trace_labels)
-
-    spec = COMPLEMENTARY_CARDS["host_mpi"]
-    mpi_states = metrics_result.get("mpi_gpu_states") or {}
-    mpi_plot = _build_mpi_gpu_states_bar_html(
-        mpi_states, trace_list, trace_labels) if extrae else ""
-    groups = spec["extrae_groups"]
-    if mpi_plot and all(mpi_states.get(trace) for trace in trace_list):
-        groups = _only_rows(groups, spec["plot_rows"])
-        mpi_plot += HOST_MPI_NOTE
-    cards["host_mpi"] = card("host-mpi", groups, spec["table_label"]) \
-        if extrae else ""
-    if cards["host_mpi"] or mpi_plot:
-        cards["host_mpi"] = mpi_plot + cards["host_mpi"]
 
     spec = COMPLEMENTARY_CARDS["host_offload"]
     offload = metrics_result.get("host_offload_factors") or {}

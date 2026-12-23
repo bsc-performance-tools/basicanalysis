@@ -278,8 +278,6 @@ def compute_metrics(analysis_result, trace_list, trace_processes, trace_tasks,
             "gpu_imbalance": gpuassessment.create_gpu_imbalance(
                 raw_data, trace_list, kernel_launch_config),
             "gpu_time": gpuassessment.create_gpu_time(raw_data, trace_list),
-            "mpi_gpu_states": gpuassessment.create_mpi_gpu_states(
-                raw_data, trace_list),
             # Complementary Metrics: nsys2prv or Extrae view.
             "nsys2prv": any(is_nsys2prv_mode(trace_mode.get(trace, ""))
                             for trace in trace_list),

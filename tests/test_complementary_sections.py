@@ -2,6 +2,7 @@
 (meeting with the POP team 2026-12-11, SIESTA requirements addendum):
 times first (Extrae and nsys2prv), then the GPU hardware counters."""
 
+import json
 import unittest
 
 import interactiveplots as ip
@@ -239,23 +240,17 @@ class ExtraeCardsTests(unittest.TestCase):
                "comm_s": 0.1, "idle_pct": 40.0, "idle_split": {"mpi": 30.0},
                "busy_split": {"other": 60.0}}
         result["gpu_time"] = {trace: [dict(gpu)] for trace in traces}
-        result["mpi_gpu_states"] = {trace: {
-            "mpi_gpu_idle": 40.0, "mpi_gpu_busy": 5.0, "nompi_gpu_busy": 45.0,
-            "nompi_gpu_idle": 10.0} for trace in traces}
         cards, _keys = ip._build_complementary_cards(
             result, traces, ["A", "B"], "device-hwc")
         # The idle table has no plot: always the whole table.
         self.assertIn("dev_idle_min", cards["idle"])
         self.assertIn("dev_compute_gpu_pct", cards["idle"])
         self.assertIn("dev_idle_mpi", cards["idle"])
-        self.assertIn("Host in MPI, no kernel", cards["host_mpi"])
-        self.assertIn("From the plot", cards["host_mpi"])
-        self.assertNotIn("dev_no_kernel_in_mpi", cards["host_mpi"])
-        # A plot without an execution: the whole table.
-        del result["mpi_gpu_states"]["b"]
-        cards, _keys = ip._build_complementary_cards(
-            result, traces, ["A", "B"], "device-hwc")
-        self.assertNotIn("From the plot", cards["host_mpi"])
+        # Kernels running during Host MPI is removed from Orchestration
+        # (Extrae and nsys2prv): the Host activity plot shows the MPI time.
+        self.assertNotIn("host_mpi", cards)
+        self.assertNotIn("Kernels running during Host MPI", json.dumps(
+            ip.COMPLEMENTARY_SECTIONS))
 
     def test_kernel_time_change_without_ratios(self):
         """Other Views: what changes, with real values; the instances and

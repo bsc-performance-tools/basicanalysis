@@ -54,6 +54,7 @@ import gpuidle
 import nsys2prvevents
 from gpuassessment import (classify_cuda_call, host_calls_raw_data_doc, parse_cuda_calls_by_name,
                            host_calls_by_name, device_comm_by_name,
+                           device_comm_split,
                            host_call_group_times)
 
 
@@ -2011,8 +2012,9 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         # Device communication operations by name (NCCL kernels, memory
         # operations, --comm-kernels kernels): count, time and size, for the Device
         # Communication section of the Complementary Metrics.
+        part_intervals = {}
         trace_raw_data['device_comm_by_name'] = device_comm_by_name(
-            stream_to_device,
+            stream_to_device, part_intervals=part_intervals,
             nccl_rows=parse_nsys2prv_timeline(
                 stats.get('nccl_values_streams'), region),
             nccl_names=_pcf_values(trace_name_control + '.pcf',
@@ -2029,6 +2031,11 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
                               in gpu_agg['per_device'].items()},
             memcpy_sizes=copy_sizes,
         )
+        # Communication time outside compute kernels of each GPU by part
+        # (Communication loss split of the Complementary Metrics).
+        trace_raw_data['device_comm_split'] = device_comm_split(
+            part_intervals, {device: values['useful_intervals'] for device, values
+                             in gpu_agg['per_device'].items()})
         # Kernel profile (Complementary Metrics): per kernel, per GPU and per
         # stream, as in Extrae traces. Not written to rawdata.csv except the
         # duration ranges and the streams.

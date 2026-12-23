@@ -4182,7 +4182,8 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
                     thread_to_device, transfer_stats=gpu_memtransfer_stats,
                     kernel_stats=gpu_comm_kernel_stats, nccl_stats=gpu_nccl_stats,
                     nccl_code=nccl_code, nccl_kernels=nccl_kernels,
-                    comm_kernels=comm_kernels, copy_sizes=copy_sizes)
+                    comm_kernels=comm_kernels, copy_sizes=copy_sizes,
+                    split=trace_raw_data.setdefault('device_comm_split', {}))
                 # Time of each GPU (computation, communication, idle) and what
                 # the Host does during the idle time (Complementary Metrics).
                 if (trace_raw_data['runtime'] != 'NaN'
@@ -4635,6 +4636,10 @@ def merge_trace_results(results, trace_list):
         # rawdata.csv.
         raw_data.setdefault('device_comm_by_name', {})[trace] = \
             trace_raw_data.get('device_comm_by_name', {})
+        # Device communication time outside compute kernels of each GPU by
+        # part (Communication loss split); not written to rawdata.csv.
+        raw_data.setdefault('device_comm_split', {})[trace] = \
+            trace_raw_data.get('device_comm_split', {})
         # Kernels and launch configuration (Extrae GPU traces), for the
         # report and kernel_launch_config.csv; not written to rawdata.csv.
         # GPU counters by type of the kernels of each sample (nsys2prv), for

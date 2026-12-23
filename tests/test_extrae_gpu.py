@@ -471,7 +471,7 @@ class ExtraeGpuTest(unittest.TestCase):
         # Extrae view that are shown, the section of the factor first.
         import json
         bodies = {'kernel_plot': 'x', 'gpu_time': 'x', 'copy_sizes': 'x',
-                  'host_calls': 'x', 'host_mpi': 'x'}
+                  'host_calls': 'x', 'host_orchestration': 'x'}
         html_text = interactiveplots._evidence_and_sections(
             bodies, 'device-hwc', extrae=True)
         evidence = json.loads(html_text.split(
@@ -498,8 +498,9 @@ class ExtraeGpuTest(unittest.TestCase):
         self.assertEqual(
             [item['section'] for item in evidence['dev_comp_scale']],
             ['computation'])
-        # Without the idle time, the streams and Host MPI: no section.
-        del bodies['host_mpi']
+        # Without the idle time, the streams and the Host activity: no
+        # section.
+        del bodies['host_orchestration']
         evidence = interactiveplots._complementary_evidence(
             interactiveplots._complementary_section_numbers(bodies),
             extrae=True)
@@ -513,22 +514,6 @@ class ExtraeGpuTest(unittest.TestCase):
             [item['section'] for item in evidence['dev_orches_eff']],
             ['orchestration', 'computation', 'host_calls'])
 
-
-    def test_mpi_gpu_states_bar(self):
-        raw = {'mpi_gpu_idle': {'a': 10.0, 'b': 'Non-Avail'},
-               'mpi_gpu_busy': {'a': 0.0, 'b': 1.0},
-               'nompi_gpu_busy': {'a': 60.0, 'b': 1.0},
-               'nompi_gpu_idle': {'a': 30.0, 'b': 1.0}}
-        states = gpuassessment.create_mpi_gpu_states(raw, ['a', 'b'])
-        self.assertEqual(list(states), ['a'])
-        self.assertAlmostEqual(states['a']['mpi_gpu_idle'], 10.0)
-        self.assertAlmostEqual(sum(states['a'].values()), 100.0)
-        bar = interactiveplots._build_mpi_gpu_states_bar_html(
-            states, ['a', 'b'], ['A', 'B'])
-        self.assertIn('Host in MPI, no kernel', bar)
-        self.assertIn('60.0%', bar)
-        self.assertEqual(interactiveplots._build_mpi_gpu_states_bar_html(
-            {}, ['a'], ['A']), '')
 
     def test_counters_plot(self):
         pct = {'dev_sm_issue_kernel_pct': {'a': 2.5, 'b': 10.0},

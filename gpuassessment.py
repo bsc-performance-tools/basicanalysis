@@ -1086,8 +1086,29 @@ def create_gpu_time(raw_data, trace_list):
     Host activity, for the Device Orchestration Efficiency section: {trace:
     [{'device', 'compute_s', 'comm_s', 'idle_s', 'idle_pct', 'idle_split':
     {group: % of the runtime} or None, 'busy_split': the same while the GPU
-    works, 'runtime_s'}]}; idle_pct in % of the runtime. The MPI part only
-    when the Host makes MPI calls."""
+    works, 'runtime_s', 'comm_split'}]}; idle_pct in % of the runtime. The
+    MPI part only when the Host makes MPI calls. comm_split: comm_s split by
+    the parts of COMM_SPLIT_PARTS ({part: s}, raw data device_comm_split),
+    adjusted to add up to comm_s (the time not covered by the operations
+    found in 'other'); None without the split."""
+
+    def comm_split(split, comm_us):
+        if not split or comm_us <= 0.0:
+            return None
+        total = sum(split.values())
+        # Both are the communication outside compute kernels; the intervals
+        # of the two can differ by rounding (or operations not found).
+        scale = min(1.0, comm_us / total) if total > 0.0 else 0.0
+        result = OrderedDict((part, scale * split[part] / 1.0e6)
+                             for part in COMM_SPLIT_PARTS if split.get(part))
+        rest = (comm_us - scale * total) / 1.0e6
+        # More than 0.1% of D: kept as its own part.
+        if rest > 1.0e-3 * comm_us / 1.0e6:
+            result['other'] = result.get('other', 0.0) + rest
+        elif result:
+            last = next(reversed(result))
+            result[last] += max(0.0, rest)
+        return result
 
     def percentages(split, runtime, with_mpi):
         if not runtime or split is None:
@@ -1103,6 +1124,7 @@ def create_gpu_time(raw_data, trace_list):
         runtime = _number(_raw(raw_data, 'runtime', trace))
         with_mpi = _number(
             _raw(raw_data, 'host_calls_mpi', trace)) is not None
+        splits = (raw_data.get('device_comm_split') or {}).get(trace) or {}
         result[trace] = [{
             'device': gpu['device'],
             'compute_s': gpu['compute_us'] / 1.0e6,
@@ -1117,6 +1139,8 @@ def create_gpu_time(raw_data, trace_list):
             'idle_split': percentages(gpu.get('idle'), runtime, with_mpi),
             'busy_split': percentages(gpu.get('busy'), runtime, with_mpi),
             'runtime_s': runtime / 1.0e6 if runtime else None,
+            'comm_split': comm_split(splits.get(gpu['device']),
+                                     gpu['comm_us']),
         } for gpu in gpus]
     return result
 
@@ -1340,25 +1364,6 @@ def _mpi_gpu_activity(factors, raw_data, trace, launches):
     if units and runtime and mpi is not None:
         factors['host_time_between_mpi'][trace] = max(
             0.0, units * runtime - mpi) / calls
-
-
-def create_mpi_gpu_states(raw_data, trace_list):
-    """Time of the processes in each combination of Host in MPI or not and
-    kernel running on their streams or not (Extrae MPI + GPU traces), in %
-    of their total: {trace: {'mpi_gpu_idle', 'mpi_gpu_busy',
-    'nompi_gpu_busy', 'nompi_gpu_idle'}}, for the plot of the report."""
-    states = ('mpi_gpu_idle', 'mpi_gpu_busy', 'nompi_gpu_busy',
-              'nompi_gpu_idle')
-    result = OrderedDict()
-    for trace in trace_list:
-        values = [_number(_raw(raw_data, state, trace)) for state in states]
-        if any(value is None for value in values) or not sum(values):
-            continue
-        total = sum(values)
-        result[trace] = OrderedDict(
-            (state, 100.0 * value / total)
-            for state, value in zip(states, values))
-    return result
 
 
 def create_kernel_launch_config(raw_data, trace_list):
@@ -1691,10 +1696,78 @@ def _copy_size(sizes, thread_obj, start, end):
     return None
 
 
+# Parts of the Device communication time outside compute kernels (D) of
+# each GPU, in the order in which they take the time they share: the time of
+# a part is what it adds to the previous ones (device_comm_split).
+COMM_SPLIT_PARTS = OrderedDict([
+    ('nccl', 'NCCL'),
+    ('comm_kernel', 'communication kernels'),
+    ('d2d', 'copies Device-to-Device'),
+    ('h2d', 'copies Host-to-Device'),
+    ('d2h', 'copies Device-to-Host'),
+    ('memset', 'memset'),
+    ('memory', 'other memory operations'),
+    # D not covered by the operations found (create_gpu_time).
+    ('other', 'other communication'),
+])
+# Words of the name of a memory operation that give its part, when the
+# trace does not give the direction of the copy.
+_COMM_NAME_PARTS = (
+    ('memset', ('memset',)),
+    ('d2d', ('dtod', 'device-to-device', 'ptop', 'peer', 'd2d')),
+    ('h2d', ('htod', 'host-to-device', 'h2d')),
+    ('d2h', ('dtoh', 'device-to-host', 'd2h')),
+)
+
+
+def comm_split_part(kind, name, direction=None):
+    """Part of COMM_SPLIT_PARTS of a Device communication operation: its
+    type for NCCL and --comm-kernels kernels; for memory operations the
+    direction of the copy ('h2d', 'd2h', 'd2d', 'memset') or, without it,
+    the words of its name; 'memory' for the others."""
+    if kind != 'memory':
+        return kind
+    if direction in COMM_SPLIT_PARTS:
+        return direction
+    text = str(name).lower()
+    for part, words in _COMM_NAME_PARTS:
+        if any(word in text for word in words):
+            return part
+    return 'memory'
+
+
+def device_comm_split(intervals_by_device, useful_by_device):
+    """Device communication time outside compute kernels of each GPU, split
+    by the parts of COMM_SPLIT_PARTS: {device: {part: us}}, only the parts
+    with time. intervals_by_device: {device: {part: [(start, end)]}} in us
+    (device_comm_by_name, part_intervals); useful_by_device: {device:
+    [(start, end)]}, the compute kernels. The parts add up to the time of
+    the union of the operations outside compute kernels: time shared by
+    several parts goes to the first one of COMM_SPLIT_PARTS."""
+    from rawdata import merge_intervals, subtract_intervals, sum_intervals
+    result = OrderedDict()
+    for device, parts in intervals_by_device.items():
+        useful = (useful_by_device or {}).get(device, [])
+        covered = []
+        previous = 0.0
+        split = OrderedDict()
+        for part in COMM_SPLIT_PARTS:
+            if not parts.get(part):
+                continue
+            covered = merge_intervals(list(covered) + list(parts[part]))
+            outside = sum_intervals(subtract_intervals(covered, useful))
+            if outside - previous > 0.0:
+                split[part] = outside - previous
+            previous = outside
+        result[device] = split
+    return result
+
+
 def device_comm_by_name(stream_to_device, nccl_rows=(), nccl_names=None,
                         memcpy_rows=(), memory_names=None,
                         comm_kernel_rows=(), comm_kernel_names=None,
-                        useful_by_device=None, memcpy_sizes=None):
+                        useful_by_device=None, memcpy_sizes=None,
+                        part_intervals=None):
     """Device communication operations of one trace, by name: {name:
     {'type', 'time_us', 'count', 'outside_us', 'overlap_us', 'min_us',
     'max_us', 'time_histogram'}}, added over the GPU streams. The memory
@@ -1724,6 +1797,10 @@ def device_comm_by_name(stream_to_device, nccl_rows=(), nccl_names=None,
     Device Communication Efficiency loses, and overlap_us, the part at the
     same time as compute kernels. Operations that overlap each other count
     in each of them.
+
+    part_intervals: a dict that gets the intervals of the operations of each
+    GPU by part of COMM_SPLIT_PARTS ({device: {part: [(start, end)]}}), for
+    device_comm_split; several calls can add to the same dict.
     """
     from rawdata import merge_intervals, subtract_intervals, sum_intervals
 
@@ -1772,6 +1849,12 @@ def device_comm_by_name(stream_to_device, nccl_rows=(), nccl_names=None,
             if end > start:
                 intervals.setdefault(name, {}).setdefault(
                     stream_to_device[thread_obj], []).append((start, end))
+                if part_intervals is not None:
+                    part = comm_split_part(
+                        kind, name, copy[1] if copy is not None else None)
+                    part_intervals.setdefault(
+                        stream_to_device[thread_obj], {}).setdefault(
+                            part, []).append((start, end))
 
     add(nccl_rows, 'nccl', nccl_names, only_named=False)
     add(memcpy_rows, 'memory', memory_names, only_named=True)

@@ -591,15 +591,35 @@ to longer kernels.
 Device Communication Efficiency
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+In this section the **Communication loss** of the Device time model is split
+by the operations that make it, one texture per operation, all in magenta:
+NCCL, communication kernels (``--comm-kernels``), copies Device-to-Device,
+Host-to-Device and Device-to-Host, memset and other memory operations. The
+loss, :math:`\max (K + D) - \max K`, is set by the GPU with
+:math:`\max (K + D)`, so it is split in the shares of the operations in
+:math:`D` of that GPU. The tooltip of each part gives its time in % of
+:math:`E`, in seconds and in % of the Communication loss. In SIESTA with 16
+GPUs (Extrae), the Communication loss of 3.14% of :math:`E` is 1.81% copies
+Host-to-Device and 1.33% copies Device-to-Host: the data movement between the
+Host and the GPUs, not communication between GPUs.
+
+:math:`D` of each GPU is split as follows: the time of each operation outside
+compute kernels, and time shared by several operations (for example a copy
+at the same time as an NCCL kernel on another stream) goes to the first of
+the list above, so the parts add up to :math:`D`. Time of :math:`D` that no
+operation found explains (more than 0.1% of :math:`D`) is the part "other
+communication".
+
 **Computation and communication of each GPU** shows the useful computation and
 the **communication not overlapping with computation** (magenta, as in the
 Device time model): the communication time in which the GPU runs no compute
-kernel. Communication at the same time as
+kernel, split by operation in the same way. Communication at the same time as
 compute kernels counts as computation. The factor is the maximum computation
 divided by the maximum of both added, and the plot marks the two GPUs that
 give these maximums; hover a GPU to see its values. With one GPU per
 execution, a table gives the values instead of the plot. The operations that
-take the communication time are in Other Views.
+take the communication time, also at the same time as compute kernels, are in
+Other Views.
 
 **Amount of communication** gives, as the mean of the GPUs, the
 execution time, the time in compute kernels :math:`K` and the communication
@@ -653,7 +673,7 @@ split by what the Host thread of its process does while the GPU is idle, with
 one texture per activity: other work (no MPI or GPU call), MPI, launching,
 synchronization, memory calls, graph calls and other GPU calls. So each green
 part is the same time as in the first figure. The tooltip gives the time of
-each activity and its share of the Orchestration part. The button **Zoom:
+each activity and its share of the Orchestration loss. The button **Zoom:
 Orchestration part** shows only that part, for executions where it is short.
 
 For the least idle GPU the Orchestration part is its whole idle time, so its
@@ -688,13 +708,13 @@ With GPU counters, *GPU Active* checks the idle time from another source: it
 is close to 100% minus the mean idle time. The same split for each GPU, and
 the streams of each process, are in Other Views.
 
-The section ends with **Kernels running during Host MPI** (Extrae traces with
-MPI). Its plot splits the time of the processes into Host in MPI or not, with kernels running or not. *No Kernel
-Running During Host MPI* is the first part relative to the first two, and
-*Host in MPI While No Kernel Runs* the first part relative to the first and
-the last; the table keeps the kernel launches per MPI call and the mean Host
-time between MPI calls. In the interactive report only the first block of a
-section is open at the start.
+The MPI time of the Host while its GPU is idle is in *Host activity during
+the Orchestration time* (texture "Host: MPI"), for Extrae and nsys2prv traces;
+the values of the former block *Kernels running during Host MPI* (No Kernel
+Running During Host MPI, Host in MPI While No Kernel Runs, kernel launches per
+MPI call, mean Host time between MPI calls) are in ``gpu_usage_metrics.csv``.
+In the interactive report only the first block of a section is open at the
+start.
 
 
 Offloading Efficiency
