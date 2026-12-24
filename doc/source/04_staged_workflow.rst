@@ -277,6 +277,121 @@ the standard BasicAnalysis workflow. The difference is that raw-data
 extraction and final metric computation are performed as independent stages.
 
 
+Running on several nodes
+========================
+
+``analyze_trace.py`` can run as several tasks of a batch job, for example
+one task per node. Every task receives the same list of traces and analyzes
+its share of them; the raw-data files are then merged and the metrics are
+computed once, after all the tasks have finished.
+
+The traces are split by size: the largest trace first, each trace to the
+task with the least size so far, so that the most expensive analyses start
+first and the tasks finish at similar times. Every task computes the same
+split from the trace list, so the tasks do not need to communicate. A task
+with no trace (more tasks than traces) finishes without analyzing anything.
+
+The task is taken from SLURM with ``--slurm``:
+
+* in a job array (``sbatch --array``), from ``SLURM_ARRAY_TASK_ID``,
+  counted from the first index of the array; the array must be a range with
+  step 1, for example ``--array=0-7``;
+* otherwise, from ``SLURM_PROCID`` and ``SLURM_NTASKS`` (the tasks of
+  ``srun``).
+
+With other schedulers, give the task with ``--task-index <i>`` (from 0) and
+``--task-count <n>``.
+
+The tasks can write in the same working directory and ``--output-dir``.
+Give each task its own log file with ``-o``. Inside a task, ``--jobs auto``
+still analyzes its traces in parallel on the cores of its node.
+
+
+One job with ``srun``
+---------------------
+
+``srun`` starts one task per node and returns when all of them have
+finished; the rest of the job script, which runs once, merges the raw data
+and computes the metrics:
+
+.. code-block:: sh
+
+   #!/bin/bash
+   #SBATCH --job-name=basicanalysis
+   #SBATCH --nodes=4
+   #SBATCH --ntasks-per-node=1
+   #SBATCH --cpus-per-task=112
+   #SBATCH --time=02:00:00
+
+   BA=/path/to/basicanalysis
+
+   # Run in the folder of the traces (not in the BasicAnalysis folder).
+   cd /path/to/traces
+
+   # 1. Trace analysis: each task analyzes its share of the traces.
+   srun bash -c "$BA/analyze_trace.py --slurm --jobs auto \
+       --output-dir rawdata -o analyze_trace_\${SLURM_PROCID}.log *.prv"
+
+   # 2. and 3. Once: merge the raw data and compute the metrics.
+   $BA/merge_trace_results.py --output merged_rawdata.json \
+       rawdata/*.rawdata.json
+   $BA/compute_metrics_from_merged.py --merged-input merged_rawdata.json
+
+The ``bash -c`` runs the command in each task, so that ``SLURM_PROCID``
+gives each task its own log file. Replace ``*.prv`` with the list of
+traces; every task must receive the same list.
+
+
+A job array and a dependent job
+-------------------------------
+
+Each task of the array is an independent job, scheduled when resources are
+available. A second job, which starts only when all the tasks have finished
+successfully, merges the raw data and computes the metrics.
+
+``analyze.sh``:
+
+.. code-block:: sh
+
+   #!/bin/bash
+   #SBATCH --job-name=ba-analyze
+   #SBATCH --array=0-3
+   #SBATCH --nodes=1
+   #SBATCH --cpus-per-task=112
+   #SBATCH --time=02:00:00
+
+   BA=/path/to/basicanalysis
+   cd /path/to/traces
+   $BA/analyze_trace.py --slurm --jobs auto --output-dir rawdata \
+       -o analyze_trace_${SLURM_ARRAY_TASK_ID}.log *.prv
+
+``metrics.sh``:
+
+.. code-block:: sh
+
+   #!/bin/bash
+   #SBATCH --job-name=ba-metrics
+   #SBATCH --nodes=1
+   #SBATCH --time=00:30:00
+
+   BA=/path/to/basicanalysis
+   cd /path/to/traces
+   $BA/merge_trace_results.py --output merged_rawdata.json \
+       rawdata/*.rawdata.json
+   $BA/compute_metrics_from_merged.py --merged-input merged_rawdata.json
+
+Submit them with a dependency:
+
+.. code-block:: sh
+
+   jobid=$(sbatch --parsable analyze.sh)
+   sbatch --dependency=afterok:${jobid} metrics.sh
+
+If a task fails, the metrics job does not start. Analyze the traces of that
+task again (``--task-index``/``--task-count``, or ``sbatch --array`` with
+its index), then submit ``metrics.sh``.
+
+
 Choosing between the workflows
 ==============================
 
@@ -288,7 +403,8 @@ The staged workflow is preferable when:
 * a large number of traces must be analyzed;
 * individual trace analyses are expensive;
 * traces are processed at different times or on different systems;
-* failed traces need to be reanalyzed independently; or
+* failed traces need to be reanalyzed independently;
+* the traces are analyzed on several nodes of a cluster; or
 * metrics and reports need to be regenerated without repeating trace
   processing.
 

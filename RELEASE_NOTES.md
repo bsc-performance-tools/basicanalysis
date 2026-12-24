@@ -25,6 +25,12 @@
 
 ### New Features
 
+- Staged workflow on several nodes: `analyze_trace.py --slurm` runs as
+  several tasks of a SLURM job (`srun` tasks or a job array), and each task
+  analyzes its share of the traces, split by size with the largest first.
+  The raw data is then merged and the metrics are computed once. Other
+  schedulers: `--task-index` and `--task-count`. Job-script examples in the
+  User Guide (Staged Analysis Workflow).
 - Interactive report: copy a plot as a picture to paste it in slides,
   documents or e-mails, with the new *Copy image* button of the plot toolbar
   or with Ctrl+C (Cmd+C) with the mouse over the plot (meeting with the POP
