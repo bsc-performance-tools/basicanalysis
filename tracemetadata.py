@@ -4,6 +4,7 @@
 
 from __future__ import print_function, division
 import os
+from outputpaths import data_path
 import time
 import sys
 import math
@@ -311,7 +312,7 @@ def print_overview(trace_list, trace_processes, trace_tasks, trace_threads, trac
     """Prints an overview of the traces that will be processed."""
     #print('Running', os.path.basename(__file__), 'for the following traces:')
 
-    file_path = os.path.join(os.getcwd(), 'traces_metadata.txt')
+    file_path = data_path('traces_metadata.txt')
     with open(file_path, 'w') as output:
         for index, trace in enumerate(trace_list):
             line = '[' + str(index+1) + '] ' + trace

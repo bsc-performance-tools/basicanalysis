@@ -3282,7 +3282,7 @@ def _build_io_request_sizes_card_html(other_metrics, trace_list,
         "bound (256\u2013512 B: from 256 to 511 bytes); they are a scale, "
         "not a classification of the requests as small or large. Hover over "
         "a bar for the number of requests, the time, and the bytes; the "
-        "values are also in <code>io_request_sizes.csv</code>."
+        "values are also in <code>data-csv/io_request_sizes.csv</code>."
     )
 
     if pattern_html:
@@ -3294,7 +3294,7 @@ def _build_io_request_sizes_card_html(other_metrics, trace_list,
             "usually come from metadata accesses. The re-accessed volume, "
             "in the values, is the share of the bytes a process reads or "
             "writes again in the same file. The values are also in "
-            "<code>io_access_pattern.csv</code>."
+            "<code>data-csv/io_access_pattern.csv</code>."
         )
         pattern_html = _build_io_access_pattern_legend_html() + pattern_html
 
@@ -3512,12 +3512,12 @@ def _build_io_files_card_html(other_metrics, trace_list, trace_labels,
         "descriptors without an open in the trace (standard output, files "
         "opened before the tracing starts). Hover over a bar for the full "
         "path, the processes, and the bytes; all the files are in "
-        "<code>io_files.csv</code>. "
+        "<code>data-csv/io_files.csv</code>. "
         "<em>Consecutive read</em> and <em>write</em>, in the hover and the "
         "values: the share of the bytes of the file read or written in "
         "consecutive requests (see the access pattern in <em>What requests "
         "are made?</em>); a file much lower than the others is accessed "
-        "differently. <code>io_files.csv</code> has every class of the "
+        "differently. <code>data-csv/io_files.csv</code> has every class of the "
         "access pattern of each file."
     )
 
@@ -4661,7 +4661,7 @@ def _build_kernel_added_bar_html(kernels, trace_list, trace_labels):
         "together. In brackets, the change of the total from {0}. Their "
         "instances and duration are in Device Computation "
         "Scalability; the change of the time of each kernel is in "
-        "<code>kernel_scaling.csv</code>.".format(
+        "<code>data-csv/kernel_scaling.csv</code>.".format(
             labels[0], KERNEL_ADDED_ROWS) if shown else
         "No kernel takes more time than in {0}.".format(labels[0]))
     return (_kernel_growth_sentence(kernels, shown, traces, labels) +
@@ -4669,7 +4669,7 @@ def _build_kernel_added_bar_html(kernels, trace_list, trace_labels):
             "of the instances, added over all the GPUs. " + explain + "</p>"
             "<div class='cm-host-bar' role='img' aria-label='Kernel time of "
             "each execution: the kernels that add the most time and all the "
-            "others (values in kernel_scaling.csv)'>"
+            "others (values in data-csv/kernel_scaling.csv)'>"
             + _io_plot_html(fig) + "</div>")
 
 
@@ -5151,7 +5151,7 @@ def _build_kernel_config_plot_html(kernels, trace_list, trace_labels):
         "instance is long (Duration of one instance). The three tabs show "
         "the same kernels in the same order. Hover a name for the full "
         "kernel name and all its values; all the kernels are in "
-        "<code>kernel_launch_config.csv</code>." + (
+        "<code>data-csv/kernel_launch_config.csv</code>." + (
             " The last {} kernel(s) are not among the largest, but their "
             "time grows the most from {} (Device Computation "
             "Scalability).".format(len(grown), html.escape(trace_labels[0]))
@@ -5447,11 +5447,11 @@ def _build_gpu_distribution_plot_html(rows, trace_list, trace_labels):
                      "The GPUs are" if all(many) else
                      "With more than {} GPUs, they are".format(MANY_GPUS)))
     note += (" Hover a GPU to see its values and its kernel instances; all "
-             "the GPUs are in <code>gpu_distribution.csv</code>.")
+             "the GPUs are in <code>data-csv/gpu_distribution.csv</code>.")
     return ("<p class='trace-header-note'>" + " ".join(note.split()) + "</p>"
             "<div class='cm-gpu-plot' role='img' aria-label='Useful "
             "computation time of each GPU, with the mean and the maximum "
-            "(values in gpu_distribution.csv)'>"
+            "(values in data-csv/gpu_distribution.csv)'>"
             + _io_plot_html(fig) + "</div>")
 
 
@@ -5533,7 +5533,7 @@ def _build_gpu_idle_table_html(rows, trace_list, trace_labels):
         more = len(gpus) - len(shown)
         if more > 0:
             body.append("<tr><td colspan='{}' style='text-align:left'>All "
-                        "the GPUs are in <code>gpu_distribution.csv</code>"
+                        "the GPUs are in <code>data-csv/gpu_distribution.csv</code>"
                         "</td></tr>".format(2 + len(groups)))
         blocks.append(
             "<p class='cm-plot-title' style='font-weight:600;margin:12px 0 "
@@ -6146,7 +6146,7 @@ def _build_device_model_html(rows, trace_list, trace_labels, focus,
     if any(len(rows[trace]) > DEVICE_MODEL_MAX_GPUS for trace, _l in shown):
         note += (" With more than {} GPUs, only the busiest GPU, the least "
                  "idle one, the median and the least busy are drawn; all "
-                 "the GPUs are in <code>gpu_distribution.csv</code>.".format(
+                 "the GPUs are in <code>data-csv/gpu_distribution.csv</code>.".format(
                      DEVICE_MODEL_MAX_GPUS))
     if focus == "comm" and any(
             rows[trace][_device_model_values(rows[trace])["least_idle"]]
@@ -6235,11 +6235,11 @@ def _call_profile_note_html(trace_list, trace_labels, printable=False,
 
     note = ("All the calls, MPI included, with their share of the whole Host "
             "time, the number of calls and the mean duration, are in "
-            "<code>host_cuda_call_breakdown.csv</code>.")
+            "<code>data-csv/host_cuda_call_breakdown.csv</code>.")
     if not extrae:
         note += (
             " To see when they happen, open the trace in Paraver with its "
-            "view <code>cfgs-report/&lt;trace&gt;.cuda_calls_by_name.cfg"
+            "view <code>paraver-cfgs/&lt;trace&gt;.cuda_calls_by_name.cfg"
             "</code> (Host threads, one colour per call, with the event "
             "codes of the trace). At full zoom, a pixel of the timeline "
             "covers milliseconds and takes the colour of any call inside "
@@ -6513,11 +6513,11 @@ def _build_device_comm_html(breakdown, trace_list, trace_labels,
             "operations, or slower ones?".format(html.escape(trace_labels[0]))
             if ratios else "",
             "{} operation{} below {:g}% of the GPU time {} only in "
-            "<code>device_communication_breakdown.csv</code>.".format(
+            "<code>data-csv/device_communication_breakdown.csv</code>.".format(
                 left_out, "" if left_out == 1 else "s", DEVICE_COMM_BAR_MIN,
                 "is" if left_out == 1 else "are")
             if left_out else "All the values are in "
-            "<code>device_communication_breakdown.csv</code>."))
+            "<code>data-csv/device_communication_breakdown.csv</code>."))
     return ("<p class='trace-header-note'>" + note + "</p>"
             + _build_device_comm_bar_html(breakdown, trace_list, trace_labels)
             + _device_comm_table_html(main, trace_list, trace_labels,
@@ -6602,10 +6602,10 @@ def _build_copy_sizes_html(breakdown, trace_list, trace_labels):
             "copies, of their time and of their bytes in each range of "
             "size. Many small copies with a large share of the time and few "
             "bytes are dominated by the fixed cost of each copy: group them. "
-            "The values are in <code>device_copy_sizes.csv</code>.</p>")
+            "The values are in <code>data-csv/device_copy_sizes.csv</code>.</p>")
     return (note + "<div class='cm-copy-sizes' role='img' aria-label='"
             "Copies, time and bytes of each memory operation by range of "
-            "size (values in device_copy_sizes.csv)'>"
+            "size (values in data-csv/device_copy_sizes.csv)'>"
             + _io_plot_html(fig) + "</div>")
 
 
@@ -12270,7 +12270,7 @@ def _build_io_metrics_guidance_html():
             requests</strong> they make, and <strong>which files</strong>
             they access. Each card explains how to read its values. These
             values are not efficiencies and have no color scale; they are
-            also in <code>io_metrics.csv</code>.
+            also in <code>data-csv/io_metrics.csv</code>.
         </p>
     """ + _build_metric_interaction_hint_html() + """
     </details>

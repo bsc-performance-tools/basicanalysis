@@ -25,6 +25,12 @@
 
 ### New Features
 
+- `--scratch {all,stats,none}`: what is kept in `scratch_out_basicanalysis`
+  after the analysis of each trace. `stats` removes the Dimemas input and
+  simulated trace (`.dim`, `.sim.prv`, `.sim.pcf`, `.sim.row`; about twice
+  the size of the traces) and keeps the Dimemas configuration and the
+  paramedir statistics; `none` removes the intermediate files. Default
+  `all` (unchanged).
 - Staged workflow on several nodes: `analyze_trace.py --slurm` runs as
   several tasks of a SLURM job (`srun` tasks or a job array), and each task
   analyzes its share of the traces, split by size with the largest first.
@@ -446,6 +452,12 @@
 
 ### Changes
 
+- **Output folders**: the working directory keeps only the reports and the
+  run log. CSV files and `traces_metadata.txt` go to `data-csv/`, static
+  plots to `plots-images/`, Gnuplot scripts to `gnuplot-files/` (they read
+  `../data-csv/`), and the Paraver cfgs to `paraver-cfgs/` (before:
+  `cfgs-report/`). Scripts that read `modelfactors.csv` or other outputs
+  from the working directory must use the new folders.
 - **Offloading Efficiency follows the POP definition**: ΣU / Σ(U + W), with U
   the useful Host time and W the Host time in GPU calls (before: U / the Host
   time outside MPI). New Host factor **Host Other Time Efficiency** =

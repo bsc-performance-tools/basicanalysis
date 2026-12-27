@@ -4,6 +4,7 @@
 
 from __future__ import print_function, division
 import os
+from outputpaths import SCRATCH_DIR, clean_scratch, data_path
 import time
 import math
 import gzip
@@ -4576,6 +4577,8 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             move_files(trace_name + '.useful_outside_omp.stats.csv', local_path_dest, cmdl_args)
 
 
+    clean_scratch(local_path_dest, getattr(cmdl_args, 'scratch', 'all'))
+
     time_prs = time.time() - time_prs
     time_tot = time.time() - time_tot
 
@@ -4677,7 +4680,7 @@ def run_trace_analyses_locally(trace_list, trace_processes, trace_task_per_node,
                                trace_mode, trace_tasks, trace_threads, cmdl_args):
     dimemas_available = which('Dimemas') is not None
     cfgs = init_cfgs()
-    path_dest = create_temp_folder('scratch_out_basicanalysis', cmdl_args)
+    path_dest = create_temp_folder(SCRATCH_DIR, cmdl_args)
 
     results = []
 
@@ -5000,7 +5003,7 @@ def print_raw_data_csv(raw_data, trace_list, trace_processes):
     # File is stored in the trace directory
     # file_path = os.path.join(os.path.dirname(os.path.realpath(trace_list[0])), 'modelfactors.csv')
     # File is stored in the execution directory
-    file_path = os.path.join(os.getcwd(), 'rawdata.csv')
+    file_path = data_path('rawdata.csv')
 
     with open(file_path, 'w') as output:
         line = 'Number of processes'
@@ -5030,6 +5033,9 @@ def print_raw_data_csv(raw_data, trace_list, trace_processes):
 
     print('======== Output Files: Traces raw data and intermediate data ========')
     print('Raw data written to ' + file_path)
-    file_path_intermediate = os.path.join(os.getcwd(), 'scratch_out_basicanalysis')
-    print('Intermediate file written to ' + file_path_intermediate)
+    file_path_intermediate = os.path.join(os.getcwd(), SCRATCH_DIR)
+    if os.path.isdir(file_path_intermediate):
+        print('Intermediate files written to ' + file_path_intermediate)
+    else:
+        print('Intermediate files not kept (--scratch none)')
     print('')

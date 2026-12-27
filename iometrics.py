@@ -32,6 +32,7 @@ Times in the raw data are in microseconds.
 from __future__ import print_function, division
 
 import os
+from outputpaths import data_path
 from collections import OrderedDict
 
 
@@ -1089,7 +1090,7 @@ def print_io_files_csv(other_metrics, trace_list):
         return
 
     delimiter = ';'
-    file_path = os.path.join(os.getcwd(), 'io_files.csv')
+    file_path = data_path('io_files.csv')
 
     columns = [
         ('Trace', None),
@@ -1156,7 +1157,7 @@ def print_io_access_pattern_csv(other_metrics, trace_list):
         return
 
     delimiter = ';'
-    file_path = os.path.join(os.getcwd(), 'io_access_pattern.csv')
+    file_path = data_path('io_access_pattern.csv')
 
     columns = [
         'Trace', 'Operation', 'Class', 'Requests', 'Bytes', 'Time (us)',
@@ -1201,7 +1202,7 @@ def print_io_request_sizes_csv(other_metrics, trace_list):
         return
 
     delimiter = ';'
-    file_path = os.path.join(os.getcwd(), 'io_request_sizes.csv')
+    file_path = data_path('io_request_sizes.csv')
 
     columns = [
         'Trace', 'API', 'Operation', 'Interval', 'Minimum size (bytes)',
@@ -1248,7 +1249,7 @@ def print_io_metrics_csv(other_metrics, trace_list, trace_processes):
         return
 
     delimiter = ';'
-    file_path = os.path.join(os.getcwd(), 'io_metrics.csv')
+    file_path = data_path('io_metrics.csv')
 
     rows = [
         (key, label.replace('-- ', '').strip())

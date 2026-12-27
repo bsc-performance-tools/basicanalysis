@@ -303,6 +303,8 @@ With other schedulers, give the task with ``--task-index <i>`` (from 0) and
 ``--task-count <n>``.
 
 The tasks can write in the same working directory and ``--output-dir``.
+``--scratch stats`` or ``--scratch none`` save disk space on the shared
+file system: each task cleans the intermediate files of its traces.
 Give each task its own log file with ``-o``. Inside a task, ``--jobs auto``
 still analyzes its traces in parallel on the cores of its node.
 

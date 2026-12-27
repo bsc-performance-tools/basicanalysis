@@ -8,6 +8,8 @@ from __future__ import print_function, division
 import os
 import shutil
 
+from outputpaths import PARAVER_DIR
+
 from tracemetadata import (
     NSYS2PRV_MPI_MODE,
     get_execution_mapping,
@@ -147,12 +149,12 @@ def _ensure_report_cfg(output_dir, cfg_name):
         <basicanalysis>/cfgs-report/useful_duration.cfg
 
     Destination:
-        <output_dir>/cfgs-report/useful_duration.cfg
+        <output_dir>/paraver-cfgs/useful_duration.cfg
     """
     src_dir = _cfgs_report_source_dir()
     src_path = os.path.join(src_dir, cfg_name)
 
-    dst_dir = os.path.join(output_dir, "cfgs-report")
+    dst_dir = os.path.join(output_dir, PARAVER_DIR)
     dst_path = os.path.join(dst_dir, cfg_name)
 
     os.makedirs(dst_dir, exist_ok=True)
@@ -169,7 +171,7 @@ def _ensure_report_cfg(output_dir, cfg_name):
 
 def _nsys2prv_useful_cfg(trace, output_dir, event_map=None, mpi=False):
     """Write the Useful Duration cfg of an nsys2prv trace, with the event
-    codes of its .pcf, to <output_dir>/cfgs-report/<trace>.useful_duration.cfg.
+    codes of its .pcf, to <output_dir>/paraver-cfgs/<trace>.useful_duration.cfg.
 
     Returns its path, or None if the template is missing or the trace has
     not the kernel or CUDA call events.
@@ -185,7 +187,7 @@ def _nsys2prv_cuda_calls_cfg(trace, output_dir, event_map=None):
     """Write the CUDA calls by name view of an nsys2prv trace (Host threads,
     one colour per call; the cfg of the CUDA call breakdown), with the event
     codes of its .pcf, to
-    <output_dir>/cfgs-report/<trace>.cuda_calls_by_name.cfg. Returns its
+    <output_dir>/paraver-cfgs/<trace>.cuda_calls_by_name.cfg. Returns its
     path, or None."""
     def open_timeline(text):
         # The paramedir cfg only needs the table; in Paraver the timeline
@@ -201,7 +203,7 @@ def _nsys2prv_cuda_calls_cfg(trace, output_dir, event_map=None):
 def _nsys2prv_trace_cfg(trace, output_dir, template, suffix, event_map=None,
                         transform=None):
     """Write the cfg template with the event codes of the .pcf of an
-    nsys2prv trace to <output_dir>/cfgs-report/<trace>.<suffix>.cfg.
+    nsys2prv trace to <output_dir>/paraver-cfgs/<trace>.<suffix>.cfg.
 
     Returns its path, or None if the template is missing or the trace has
     not the events of the cfg.
@@ -225,7 +227,7 @@ def _nsys2prv_trace_cfg(trace, output_dir, template, suffix, event_map=None,
            for code in nsys2prvevents.cfg_reference_codes(text)):
         return None
 
-    dst_dir = os.path.join(output_dir, "cfgs-report")
+    dst_dir = os.path.join(output_dir, PARAVER_DIR)
     os.makedirs(dst_dir, exist_ok=True)
     dst_path = os.path.join(
         dst_dir,

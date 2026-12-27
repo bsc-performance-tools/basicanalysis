@@ -11,6 +11,27 @@ performance data, the number of analyzed traces, and the selected analysis
 options.
 
 
+Output Folders
+--------------
+
+The working directory keeps the reports and the run log; the other outputs
+are written to one folder per kind:
+
+.. code-block:: text
+
+   basicanalysis_interactive_report.html
+   basicanalysis.log
+   data-csv/                    CSV files and traces_metadata.txt
+   plots-images/                static plots and efficiency tables (PNG, PDF)
+   gnuplot-files/               Gnuplot scripts (.gp)
+   paraver-cfgs/                Paraver cfgs to open the traces
+   scratch_out_basicanalysis/   intermediate files of each trace
+
+A folder is created only when the run writes a file to it. The PowerPoint
+slides are made by the report in the browser and saved where the browser
+saves downloads.
+
+
 Performance Report
 ------------------
 
@@ -47,7 +68,7 @@ as a PDF using the browser.
 The **Validate in Paraver** section of the Execution Overview copies, for
 each trace, the command that opens it in Paraver with the Useful Duration
 timeline (the duration of each useful computation burst). The cfgs are
-written to the ``cfgs-report/`` folder of the output directory:
+written to the ``paraver-cfgs/`` folder of the output directory:
 ``useful_duration.cfg`` for Extrae traces (based on the *Running* state),
 and ``<trace>.useful_duration.cfg`` for each *nsys2prv* trace, which also
 gets ``<trace>.cuda_calls_by_name.cfg`` (the view of the GPU calls of
@@ -63,7 +84,8 @@ traces, the bursts are painted with a gradient where zero is not painted
 (*Not Null Gradient Color*). The interval before the first CUDA event of a
 thread has no duration in Paraver, so it is not painted, although it is
 useful time. For traces with MPI events, the host intervals are also outside
-MPI calls (``cfgs-report/useful_duration_nsys2prv_mpi.cfg``, generated with
+MPI calls (template ``cfgs-report/useful_duration_nsys2prv_mpi.cfg`` of the
+BasicAnalysis folder, generated with
 ``--mpi``); the timeline covers the whole trace, while the metrics use the
 region from the end of ``MPI_Init`` to the start of ``MPI_Finalize`` by
 default, so the useful time of the timeline also includes ``MPI_Init``
@@ -85,7 +107,7 @@ Numerical Output
 ----------------
 
 BasicAnalysis writes the numerical results of the analysis to CSV files in the
-output directory.
+``data-csv/`` folder of the output directory.
 
 The main files include:
 
@@ -217,7 +239,8 @@ Static Visualizations
 BasicAnalysis generates static visualizations of the performance metrics when
 the required Python plotting dependencies are available.
 
-Efficiency tables are generated as both PNG and PDF files. Depending on the
+Static plots are written to the ``plots-images/`` folder. Efficiency tables
+are generated as both PNG and PDF files. Depending on the
 performance model, the output includes files such as:
 
 .. code-block:: text
@@ -272,7 +295,10 @@ the programming model and available data, plots for:
 * Host and Device metrics of the Heterogeneous Model.
 
 Some multi-configuration analyses also generate Gnuplot ``.gp`` files
-containing plotting instructions and the corresponding metric data.
+containing plotting instructions and the corresponding metric data, in the
+``gnuplot-files/`` folder. Run them from that folder: the efficiency table
+scripts read their CSV file from ``../data-csv/`` and write the image to
+``../plots-images/``.
 
 I/O metric plots are provided within the interactive report and are not
 generated as separate static visualization files.
@@ -324,4 +350,23 @@ obtained from the simulated execution.
 
 These files represent intermediate analysis data. The summarized measurements
 and computed metrics intended for direct inspection are provided separately by
-the CSV files in the main output directory.
+the CSV files in ``data-csv/``. BasicAnalysis does not read the intermediate
+files again in later runs: each run computes them again.
+
+The Dimemas files are as large as the trace (the ``.dim`` input and the
+simulated ``.sim.prv`` trace with its ``.sim.pcf`` and ``.sim.row``), so for
+large traces the folder takes about twice the size of the traces. The
+``--scratch`` option selects what is kept after the analysis of each trace:
+
+``--scratch all`` (default)
+   Keeps every intermediate file.
+
+``--scratch stats``
+   Removes the ``.dim``, ``.sim.prv``, ``.sim.pcf`` and ``.sim.row`` files of
+   the Dimemas simulation. The Dimemas configuration
+   (``<trace>_<N>P.dimemas_ideal.cfg``), to check the simulation, and the
+   paramedir statistics, of the trace and of the simulation, are kept.
+
+``--scratch none``
+   Removes the folder of each trace after its analysis, and
+   ``scratch_out_basicanalysis`` when it is left empty.

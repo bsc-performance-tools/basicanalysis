@@ -6,6 +6,7 @@ from __future__ import print_function, division
 import sys
 
 from rawdata import *
+from outputpaths import data_path, gnuplot_path, gnuplot_relative, plot_path
 from collections import OrderedDict
 from metrics import SCALE_ANCHORS, efficiency_scale_position, get_default_provider
 from scaling import (
@@ -553,13 +554,13 @@ def _plot_efficiency_heatmap(df, output_name, separator_row=None, caption=None):
     # --------------------------------------------------
 
     fig.savefig(
-        output_name + '.png',
+        plot_path(output_name + '.png'),
         dpi=400,
         bbox_inches='tight'
     )
 
     fig.savefig(
-        output_name + '.pdf',
+        plot_path(output_name + '.pdf'),
         bbox_inches='tight'
     )
 
@@ -1603,10 +1604,7 @@ def print_efficiency_table(
 
     delimiter = ','
 
-    file_path = os.path.join(
-        os.getcwd(),
-        'efficiency_table.csv'
-    )
+    file_path = data_path('efficiency_table.csv')
 
     # --------------------------------------------------
     # Build canonical configuration labels
@@ -1692,13 +1690,10 @@ def print_efficiency_table(
         for line in content
     ]
 
-    file_path = os.path.join(
-        os.getcwd(),
-        'efficiency_table.gp'
-    )
+    file_path = gnuplot_path('efficiency_table.gp')
 
     with open(file_path, 'w') as f:
-        f.writelines(content)
+        f.writelines(gnuplot_relative(content))
 
     if len(trace_list) > 1:
         print(
@@ -1716,7 +1711,7 @@ def print_mod_factors_csv(mod_factors, trace_list, trace_processes):
     # File is stored in the trace directory
     # file_path = os.path.join(os.path.dirname(os.path.realpath(trace_list[0])), 'modelfactors.csv')
     # File is stored in the execution directory
-    file_path = os.path.join(os.getcwd(), 'modelfactors.csv')
+    file_path = data_path('modelfactors.csv')
 
     with open(file_path, 'w') as output:
         line = "\"Number of processes\""
@@ -1749,7 +1744,7 @@ def print_other_metrics_csv(other_metrics, trace_list, trace_processes):
     # File is stored in the trace directory
     # file_path = os.path.join(os.path.dirname(os.path.realpath(trace_list[0])), 'modelfactors.csv')
     # File is stored in the execution directory
-    file_path = os.path.join(os.getcwd(), 'other_metrics.csv')
+    file_path = data_path('other_metrics.csv')
 
     with open(file_path, 'w') as output:
         line = "\"Number of processes\""
@@ -1785,10 +1780,7 @@ def plots_efficiency_table_matplot(
         trace_mode=None):
     """Render the simple-model efficiency table using Matplotlib."""
 
-    file_path = os.path.join(
-        os.getcwd(),
-        'efficiency_table.csv'
-    )
+    file_path = data_path('efficiency_table.csv')
 
     df = pd.read_csv(file_path)
 
@@ -1838,7 +1830,7 @@ def plots_efficiency_table_matplot(
 def plots_modelfactors_matplot(trace_list, trace_mode, trace_processes, trace_tasks, trace_threads, cmdl_args):
     # Plotting using python
     # For plotting using python, read the csv file
-    file_path = os.path.join(os.getcwd(), 'modelfactors.csv')
+    file_path = data_path('modelfactors.csv')
     df = pd.read_csv(file_path, sep=';')
 
     # metrics = df['Number of processes'].tolist()
@@ -1911,7 +1903,7 @@ def plots_modelfactors_matplot(trace_list, trace_mode, trace_processes, trace_ta
 
     plt.ylim(0, float(max_global)+5)
     plt.legend()
-    plt.savefig('modelfactors-matplot.png', bbox_inches='tight')
+    plt.savefig(plot_path('modelfactors-matplot.png'), bbox_inches='tight')
 
     # Plot: Comm Metrics
     if trace_mode[trace] == 'Detailed+MPI':
@@ -1931,7 +1923,7 @@ def plots_modelfactors_matplot(trace_list, trace_mode, trace_processes, trace_ta
 
             plt.ylim(0, float(max_comm)+5)
             plt.legend()
-            plt.savefig('modelfactors-comm-matplot.png', bbox_inches='tight')
+            plt.savefig(plot_path('modelfactors-comm-matplot.png'), bbox_inches='tight')
 
     ### Plot: Scale Metrics
     if trace_mode[trace][:5] != 'Burst':
@@ -1950,7 +1942,7 @@ def plots_modelfactors_matplot(trace_list, trace_mode, trace_processes, trace_ta
 
         plt.ylim(0, float(max_scale)+5)
         plt.legend()
-        plt.savefig('modelfactors-scale-matplot.png', bbox_inches='tight')
+        plt.savefig(plot_path('modelfactors-scale-matplot.png'), bbox_inches='tight')
 
 
 def plots_speedup_matplot(
@@ -1969,10 +1961,7 @@ def plots_speedup_matplot(
     parallel units can still be represented individually.
     """
 
-    file_path = os.path.join(
-        os.getcwd(),
-        'other_metrics.csv'
-    )
+    file_path = data_path('other_metrics.csv')
 
     df = pd.read_csv(
         file_path,
@@ -2133,13 +2122,13 @@ def plots_speedup_matplot(
     )
 
     fig.savefig(
-        'speedup-matplot.png',
+        plot_path('speedup-matplot.png'),
         dpi=400,
         bbox_inches='tight'
     )
 
     fig.savefig(
-        'speedup-matplot.pdf',
+        plot_path('speedup-matplot.pdf'),
         bbox_inches='tight'
     )
 
@@ -2250,13 +2239,13 @@ def plots_speedup_matplot(
     )
 
     fig.savefig(
-        'efficiency-matplot.png',
+        plot_path('efficiency-matplot.png'),
         dpi=400,
         bbox_inches='tight'
     )
 
     fig.savefig(
-        'efficiency-matplot.pdf',
+        plot_path('efficiency-matplot.pdf'),
         bbox_inches='tight'
     )
 
@@ -2268,7 +2257,7 @@ def print_omp_talp_metrics_csv(omp_talp_factors, trace_list, trace_processes):
     global mod_omp_factors_doc
 
     delimiter = ';'
-    file_path = os.path.join(os.getcwd(), 'omp_talp_metrics.csv')
+    file_path = data_path('omp_talp_metrics.csv')
 
     with open(file_path, 'w') as output:
         line = '"Number of processes"'

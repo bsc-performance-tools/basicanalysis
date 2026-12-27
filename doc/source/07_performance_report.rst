@@ -757,10 +757,10 @@ in ``device_offload_breakdown.csv``.
 **Whole Host time (MPI included) and GPU call profile** splits the whole Host
 time, with the MPI calls when the trace has them, and has the GPU call profile
 under its table. All the calls, MPI included, with their share
-of the whole Host time, are in ``host_cuda_call_breakdown.csv``, as the note
+of the whole Host time, are in ``data-csv/host_cuda_call_breakdown.csv``, as the note
 under the GPU call profile says. In *nsys2prv* traces, the buttons of that
 note copy the command that opens each trace in Paraver with the view
-``cfgs-report/<trace>.cuda_calls_by_name.cfg``: a timeline of the Host threads
+``paraver-cfgs/<trace>.cuda_calls_by_name.cfg``: a timeline of the Host threads
 with one colour per call, and the table of the time in each call. At full
 zoom, each pixel covers milliseconds and takes the colour of any call inside
 it, so frequent short calls seem to fill the timeline: zoom in to see the

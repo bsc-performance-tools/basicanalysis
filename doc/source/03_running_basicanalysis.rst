@@ -24,9 +24,10 @@ The standard BasicAnalysis workflow is executed with ``modelfactors.py``:
 The command accepts one or more Paraver traces in either uncompressed
 ``.prv`` format or compressed ``.prv.gz`` format.
 
-BasicAnalysis writes its outputs (CSV files, plots, the Performance Report,
-``scratch_out_basicanalysis``, ``cfgs-report``, and the run log) in the
-working directory. Run it from the folder of the traces or another working
+BasicAnalysis writes its outputs (the Performance Report, the run log, and
+the folders ``data-csv``, ``plots-images``, ``gnuplot-files``,
+``paraver-cfgs`` and ``scratch_out_basicanalysis``; see :doc:`08_output`) in
+the working directory. Run it from the folder of the traces or another working
 folder, not from the BasicAnalysis folder:
 
 .. code-block:: sh
@@ -35,8 +36,7 @@ folder, not from the BasicAnalysis folder:
    <basicanalysis-dir>/modelfactors.py <trace>.prv
 
 When the working directory is the BasicAnalysis folder, the outputs would be
-mixed with the BasicAnalysis files, and ``cfgs-report`` is the folder of its
-Paraver configuration templates, so BasicAnalysis stops before the analysis
+mixed with the BasicAnalysis files, so BasicAnalysis stops before the analysis
 with a message that shows the command to use.
 
 Trace filenames can be specified explicitly:
@@ -308,6 +308,19 @@ Simulation can be disabled with:
 When this option is used, BasicAnalysis does not run the Dimemas simulation.
 Metrics that depend on simulated execution information may consequently be
 reported as unavailable.
+
+The Dimemas input and simulated traces are kept in
+``scratch_out_basicanalysis``. To save disk space with large traces, remove
+them after the analysis of each trace with:
+
+.. code-block:: text
+
+   --scratch {all,stats,none}
+
+``stats`` removes the ``.dim`` and simulated trace files and keeps the
+Dimemas configuration and the statistics; ``none`` removes the intermediate
+files of each trace. The default, ``all``, keeps everything (see
+:doc:`08_output`).
 
 Additional simulation options are available for traces containing OpenMP or
 CUDA activity:

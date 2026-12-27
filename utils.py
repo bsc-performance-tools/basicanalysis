@@ -144,6 +144,11 @@ def build_argument_parser():
                                                         ' (default: 1024 MiB )', default=1024.0)
     parser.add_argument("-skip-simul", "--skip-simulation",
                         help="Skip running the dimemas simulation", action="store_true")
+    parser.add_argument("--scratch", choices=['all', 'stats', 'none'], default='all',
+                        help='intermediate files kept in scratch_out_basicanalysis: all; '
+                             'stats (the Dimemas cfgs and the paramedir tables, without '
+                             'the large .dim and simulated trace files); none '
+                             '(default: all)')
     parser.add_argument("-tmd", "--trace_mode_detection", choices=['pcf', 'prv'], default='pcf',
                         help='select .prv or .pcf file for trace mode detection. '
                              'For customized traces, i.e. cut, filtered and so on, you must select'
@@ -358,10 +363,10 @@ def basicanalysis_dir():
 def check_working_directory(work_dir=None):
     """Stop when the run would write its outputs in the BasicAnalysis folder.
 
-    The outputs (CSV files, report, scratch_out_basicanalysis, cfgs-report)
-    are written in the working directory. In the BasicAnalysis folder they
-    would be mixed with the code, and cfgs-report is the folder of the
-    Paraver configuration templates, so the run stops before any analysis.
+    The outputs (report, log and the folders of outputpaths) are written in
+    the working directory. In the BasicAnalysis folder they would be mixed
+    with the code (cfgs-report there is the folder of the Paraver
+    configuration templates), so the run stops before any analysis.
     """
     work_dir = os.path.realpath(work_dir or os.getcwd())
     ba_dir = basicanalysis_dir()

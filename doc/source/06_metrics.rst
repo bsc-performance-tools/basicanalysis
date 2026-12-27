@@ -3514,7 +3514,7 @@ time in a call is Host time, not the duration of the device operation. All
 the calls are written to ``host_cuda_call_breakdown.csv``; the report lists
 the 15 with the largest share, with a button per execution that copies the
 Paraver command to open the trace with
-``cfgs-report/<trace>.cuda_calls_by_name.cfg`` (the same view with the event
+``paraver-cfgs/<trace>.cuda_calls_by_name.cfg`` (the same view with the event
 code of the trace, timeline and table).
 
 **Device communication breakdown**. For each operation

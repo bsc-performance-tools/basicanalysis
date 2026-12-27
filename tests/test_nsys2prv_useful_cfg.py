@@ -69,10 +69,10 @@ class Nsys2prvUsefulCfgTest(unittest.TestCase):
             {nsys: 'nsys2prv+CUDA', extrae: 'Detailed+MPI'})
         self.assertTrue(resources[0]['overview_cfg'].endswith('nsys.useful_duration.cfg'))
         self.assertTrue(resources[1]['overview_cfg'].endswith(
-            os.path.join('cfgs-report', 'useful_duration.cfg')))
+            os.path.join('paraver-cfgs', 'useful_duration.cfg')))
 
     def test_cuda_calls_view_per_trace(self):
-        """CUDA call breakdown view of an nsys2prv trace in cfgs-report, with
+        """CUDA call breakdown view of an nsys2prv trace in paraver-cfgs, with
         the call event code of the trace; none for other traces."""
         trace = self._trace('other', 63100000, 63100006)
         extrae = os.path.join(self.tmp, 'extrae.prv')
@@ -81,7 +81,7 @@ class Nsys2prvUsefulCfgTest(unittest.TestCase):
             {trace: 'nsys2prv+CUDA', extrae: 'Detailed+MPI'})
         path = resources[0]['cuda_calls_cfg']
         self.assertEqual(path, os.path.join(
-            self.out, 'cfgs-report', 'other.cuda_calls_by_name.cfg'))
+            self.out, 'paraver-cfgs', 'other.cuda_calls_by_name.cfg'))
         self.assertEqual(self._filter_codes(path), {63100000})
         with open(path) as cfg:
             text = cfg.read()

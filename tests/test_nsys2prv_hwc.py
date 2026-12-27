@@ -206,7 +206,7 @@ class HwcRawDataTests(unittest.TestCase):
     def _rawdata_csv(self, raw_data, trace_list):
         with contextlib.redirect_stdout(io.StringIO()):
             print_raw_data_csv(raw_data, trace_list, {t: 1 for t in trace_list})
-        with open('rawdata.csv') as f:
+        with open(os.path.join('data-csv', 'rawdata.csv')) as f:
             return f.read()
 
     def test_rawdata_csv_without_counters_is_unchanged(self):
@@ -284,7 +284,7 @@ class HwcOutputTests(unittest.TestCase):
                         self.factors, ['b1'], {}, {}, {}, {}, {})
                 for ext in ('png', 'pdf'):
                     self.assertTrue(os.path.exists(
-                        'table_device_hwc_indicators_matplot.' + ext))
+                        os.path.join('plots-images', 'table_device_hwc_indicators_matplot.' + ext)))
             finally:
                 os.chdir(cwd)
 
@@ -294,7 +294,8 @@ class HwcOutputTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.chdir(tmpdir)
             try:
-                with open('talp_metrics.csv', 'w') as f:
+                os.makedirs('data-csv')
+                with open(os.path.join('data-csv', 'talp_metrics.csv'), 'w') as f:
                     f.write('"Metric",A,B\n'
                             '"HOST Global efficiency",81.66,42.06\n'
                             '"-- Host Parallel efficiency",81.66,52.87\n'
@@ -304,7 +305,7 @@ class HwcOutputTests(unittest.TestCase):
                     ['a', 'b'], {}, {}, {}, {}, {}, None)
                 for name in ('talp', 'talp_host', 'talp_device'):
                     self.assertTrue(os.path.exists(
-                        'efficiency_table_{}_matplot.png'.format(name)), name)
+                        os.path.join('plots-images', 'efficiency_table_{}_matplot.png'.format(name))), name)
             finally:
                 os.chdir(cwd)
 
@@ -512,13 +513,13 @@ class HwcOutputTests(unittest.TestCase):
         self.assertIn('frequent short calls fill the timeline', html)
         self.assertNotIn('cuda_calls_by_name.cfg', _call_profile_note_html(
             ['b1'], ['T1'], extrae=True))
-        views = {'b2': ('/t/b2.prv', '/o/cfgs-report/b2.cuda_calls_by_name.cfg')}
+        views = {'b2': ('/t/b2.prv', '/o/paraver-cfgs/b2.cuda_calls_by_name.cfg')}
         html = _call_profile_note_html(['b1', 'b2'], ['T1', 'T2'],
                                        paraver_views=views)
         self.assertIn('Copy Paraver command: T2', html)
         self.assertNotIn('Copy Paraver command: T1', html)
         self.assertIn('wxparaver &quot;/t/b2.prv&quot; '
-                      '&quot;/o/cfgs-report/b2.cuda_calls_by_name.cfg&quot;',
+                      '&quot;/o/paraver-cfgs/b2.cuda_calls_by_name.cfg&quot;',
                       html)
         self.assertNotIn('Copy Paraver command', _call_profile_note_html(
             ['b1', 'b2'], ['T1', 'T2'], printable=True,

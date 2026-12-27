@@ -225,7 +225,7 @@ class DeviceCommBreakdownTests(unittest.TestCase):
             try:
                 print_device_comm_breakdown_csv(rows, ['4.prv', '16.prv'],
                                                 ['4 GPUs', '16 GPUs'])
-                with open('device_communication_breakdown.csv') as f:
+                with open(os.path.join('data-csv', 'device_communication_breakdown.csv')) as f:
                     table = list(csv.reader(f))
             finally:
                 os.chdir(cwd)

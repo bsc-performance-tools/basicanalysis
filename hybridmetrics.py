@@ -7,6 +7,7 @@ import sys
 import math
 
 from rawdata import *
+from outputpaths import data_path, gnuplot_path, gnuplot_relative, plot_path
 from collections import OrderedDict
 from metrics import SCALE_ANCHORS, efficiency_scale_position, get_default_provider
 from scaling import (
@@ -1013,13 +1014,13 @@ def _plot_efficiency_heatmap(df, output_name, separator_row=None, caption=None):
     # --------------------------------------------------
 
     fig.savefig(
-        output_name + '.png',
+        plot_path(output_name + '.png'),
         dpi=400,
         bbox_inches='tight'
     )
 
     fig.savefig(
-        output_name + '.pdf',
+        plot_path(output_name + '.pdf'),
         bbox_inches='tight'
     )
 
@@ -2874,7 +2875,7 @@ def print_comparison_csv(mod_factors, hybrid_factors, device_factors,
     apply to a programming model are left empty.
     """
     delimiter = ';'
-    file_path = os.path.join(os.getcwd(), 'comparison_metrics.csv')
+    file_path = data_path('comparison_metrics.csv')
 
     rows, device_rows = _get_comparison_rows(
         mod_factors, hybrid_factors, device_factors, host_factors,
@@ -3159,7 +3160,7 @@ def print_efficiency_table(mod_factors, hybrid_factors, hyb_comm_omp_factors,
     )
 
 
-    file_path = os.path.join(os.getcwd(), 'efficiency_table_global.csv')
+    file_path = data_path('efficiency_table_global.csv')
     with open(file_path, 'w') as output:
 
         line = '"Metric"'
@@ -3213,14 +3214,14 @@ def print_efficiency_table(mod_factors, hybrid_factors, hyb_comm_omp_factors,
                                                              str(limit_procs), ',460 font "Latin Modern Roman,14"']))
                    for line in content]
 
-        file_path = os.path.join(os.getcwd(), 'efficiency_table_global.gp')
+        file_path = gnuplot_path('efficiency_table_global.gp')
         with open(file_path, 'w') as f:
-            f.writelines(content)
+            f.writelines(gnuplot_relative(content))
 
         if len(trace_list) > 1:
             print('Global Efficiency Table written to ' + file_path[:len(file_path) - 3] + '.gp')
 
-    file_path = os.path.join(os.getcwd(), 'efficiency_table_hybrid.csv')
+    file_path = data_path('efficiency_table_hybrid.csv')
     with open(file_path, 'w') as output:
 
         line = '"Metric"'
@@ -3283,9 +3284,9 @@ def print_efficiency_table(mod_factors, hybrid_factors, hyb_comm_omp_factors,
                                                              str(limit_procs), ',460 font "Latin Modern Roman,14"']))
                    for line in content]
 
-        file_path = os.path.join(os.getcwd(), 'efficiency_table_hybrid.gp')
+        file_path = gnuplot_path('efficiency_table_hybrid.gp')
         with open(file_path, 'w') as f:
-            f.writelines(content)
+            f.writelines(gnuplot_relative(content))
 
         if len(trace_list) > 1:
             print('Hybrid Efficiency Table written to ' + file_path[:len(file_path) - 3] + '.gp')
@@ -3299,7 +3300,7 @@ def print_mod_factors_csv(mod_factors, hybrid_factors, trace_list, trace_process
     # File is stored in the trace directory
     # file_path = os.path.join(os.path.dirname(os.path.realpath(trace_list[0])), 'modelfactors.csv')
     # File is stored in the execution directory
-    file_path = os.path.join(os.getcwd(), 'modelfactors.csv')
+    file_path = data_path('modelfactors.csv')
 
     with open(file_path, 'w') as output:
         line = "\"Number of processes\""
@@ -3351,7 +3352,7 @@ def print_other_metrics_csv(other_metrics, trace_list, trace_processes):
     # File is stored in the trace directory
     # file_path = os.path.join(os.path.dirname(os.path.realpath(trace_list[0])), 'modelfactors.csv')
     # File is stored in the execution directory
-    file_path = os.path.join(os.getcwd(), 'other_metrics.csv')
+    file_path = data_path('other_metrics.csv')
 
     with open(file_path, 'w') as output:
         line = 'Number of processes'
@@ -3385,7 +3386,7 @@ def plots_efficiency_table_matplot(trace_list, trace_processes, trace_tasks, tra
     # Plotting using python
     # For plotting using python, read the csv file
 
-    file_path = os.path.join(os.getcwd(), 'efficiency_table_hybrid.csv')
+    file_path = data_path('efficiency_table_hybrid.csv')
     df = pd.read_csv(file_path)
     metrics = df['Metric'].tolist()
 
@@ -3432,7 +3433,7 @@ def plots_efficiency_table_matplot(trace_list, trace_processes, trace_tasks, tra
 
     # General Metrics plot
 
-    file_path = os.path.join(os.getcwd(), 'efficiency_table_global.csv')
+    file_path = data_path('efficiency_table_global.csv')
     df = pd.read_csv(file_path)
 
     metrics = df['Metric'].tolist()
@@ -3485,7 +3486,7 @@ def plots_modelfactors_matplot(trace_list, trace_processes,trace_tasks, trace_th
         for trace in trace_list
     )
 
-    file_path = os.path.join(os.getcwd(), 'modelfactors.csv')
+    file_path = data_path('modelfactors.csv')
     df = pd.read_csv(file_path, sep=';')
 
     traces_procs = list(df.keys())[1:]
@@ -3598,7 +3599,7 @@ def plots_modelfactors_matplot(trace_list, trace_processes,trace_tasks, trace_th
 
     plt.ylim(0, max_global+5)
     plt.legend()
-    plt.savefig('modelfactors_global_matplot.png', bbox_inches='tight')
+    plt.savefig(plot_path('modelfactors_global_matplot.png'), bbox_inches='tight')
 
     ## Scale Metrics
     plt.figure()
@@ -3648,7 +3649,7 @@ def plots_modelfactors_matplot(trace_list, trace_processes,trace_tasks, trace_th
 
     plt.ylim(0, max_scale+5)
     plt.legend()
-    plt.savefig('modelfactors_scale_matplot.png', bbox_inches='tight')
+    plt.savefig(plot_path('modelfactors_scale_matplot.png'), bbox_inches='tight')
 
     ## Hybrid Metrics
 
@@ -3748,7 +3749,7 @@ def plots_modelfactors_matplot(trace_list, trace_processes,trace_tasks, trace_th
 
     plt.ylim(0, max_hybrid+5)
     plt.legend()
-    plt.savefig('modelfactors_hybrid_matplot.png', bbox_inches='tight')
+    plt.savefig(plot_path('modelfactors_hybrid_matplot.png'), bbox_inches='tight')
 
     ## MPI Metrics
     plt.figure()
@@ -3825,7 +3826,7 @@ def plots_modelfactors_matplot(trace_list, trace_processes,trace_tasks, trace_th
 
     plt.ylim(0, max_mpi+5)
     plt.legend()
-    plt.savefig('modelfactors_mpi_matplot.png', bbox_inches='tight')
+    plt.savefig(plot_path('modelfactors_mpi_matplot.png'), bbox_inches='tight')
 
 
 def plots_speedup_matplot(
@@ -3844,10 +3845,7 @@ def plots_speedup_matplot(
     of parallel units to remain individually visible.
     """
 
-    file_path = os.path.join(
-        os.getcwd(),
-        'other_metrics.csv'
-    )
+    file_path = data_path('other_metrics.csv')
 
     df = pd.read_csv(
         file_path,
@@ -4037,13 +4035,13 @@ def plots_speedup_matplot(
     )
 
     fig.savefig(
-        'speedup_matplot.png',
+        plot_path('speedup_matplot.png'),
         dpi=400,
         bbox_inches='tight'
     )
 
     fig.savefig(
-        'speedup_matplot.pdf',
+        plot_path('speedup_matplot.pdf'),
         bbox_inches='tight'
     )
 
@@ -4154,13 +4152,13 @@ def plots_speedup_matplot(
     )
 
     fig.savefig(
-        'efficiency_matplot.png',
+        plot_path('efficiency_matplot.png'),
         dpi=400,
         bbox_inches='tight'
     )
 
     fig.savefig(
-        'efficiency_matplot.pdf',
+        plot_path('efficiency_matplot.pdf'),
         bbox_inches='tight'
     )
 
@@ -4180,7 +4178,7 @@ def print_talp_metrics_csv(
     global mod_device_factors_doc, mod_host_factors_doc
 
     delimiter = ','
-    file_path = os.path.join(os.getcwd(), 'talp_metrics.csv')
+    file_path = data_path('talp_metrics.csv')
 
     configuration_labels = _build_hybrid_configuration_labels(
         trace_list,
@@ -4247,10 +4245,7 @@ def plots_talp_efficiency_table_matplot(
 
     global mod_host_factors_doc
 
-    file_path = os.path.join(
-        os.getcwd(),
-        'talp_metrics.csv'
-    )
+    file_path = data_path('talp_metrics.csv')
 
     df = pd.read_csv(file_path)
 
@@ -4422,7 +4417,7 @@ def print_device_hwc_metrics_csv(device_hwc_factors, trace_list, trace_processes
     The clock is written in MHz; the other metrics in %.
     """
     delimiter = ','
-    file_path = os.path.join(os.getcwd(), 'device_hwc_metrics.csv')
+    file_path = data_path('device_hwc_metrics.csv')
 
     configuration_labels = _build_hybrid_configuration_labels(
         trace_list,
@@ -4567,9 +4562,9 @@ def plots_device_hwc_indicators_matplot(device_hwc_factors, trace_list,
         fig.text(0.5, 0.0, caption, ha='center', va='top',
                  fontsize=CONFIGURATION_CAPTION_FONTSIZE)
 
-    fig.savefig('table_device_hwc_indicators_matplot.png', dpi=400,
+    fig.savefig(plot_path('table_device_hwc_indicators_matplot.png'), dpi=400,
                 bbox_inches='tight')
-    fig.savefig('table_device_hwc_indicators_matplot.pdf', bbox_inches='tight')
+    fig.savefig(plot_path('table_device_hwc_indicators_matplot.pdf'), bbox_inches='tight')
     plt.close(fig)
 
 
@@ -4579,7 +4574,7 @@ def print_omp_talp_metrics_csv(omp_talp_factors, trace_list, trace_processes,
     global mod_omp_factors_doc
 
     delimiter = ';'
-    file_path = os.path.join(os.getcwd(), 'omp_talp_metrics.csv')
+    file_path = data_path('omp_talp_metrics.csv')
 
     with open(file_path, 'w') as output:
         line = '"Number of processes"'

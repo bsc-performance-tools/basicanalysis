@@ -50,6 +50,7 @@ from tracemetadata import (
 )
 from prvscan import event_records, thread_keys
 from utils import complementary_enabled, run_command, move_files
+from outputpaths import clean_scratch
 import gpuidle
 import nsys2prvevents
 from gpuassessment import (classify_cuda_call, host_calls_raw_data_doc, parse_cuda_calls_by_name,
@@ -2210,6 +2211,7 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
     for path in stats.values():
         move_files(path, local_path_dest, cmdl_args)
         move_files(path[:-4] + '.legend.csv', local_path_dest, cmdl_args)
+    clean_scratch(local_path_dest, getattr(cmdl_args, 'scratch', 'all'))
 
     execution_mapping = _execution_mapping_from_streams(stream_to_device)
 

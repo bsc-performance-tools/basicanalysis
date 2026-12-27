@@ -4,6 +4,7 @@
 
 from __future__ import print_function, division
 import os
+from outputpaths import gnuplot_path
 from collections import OrderedDict
 from tracemetadata import is_host_gpu_mode, is_nsys2prv_mode
 from tracemetadata import is_mpi_gpu_mode as _is_mpi_gpu_mode
@@ -464,7 +465,7 @@ def plot_hybrid_metrics(
     content = [line.replace('#REPLACE_BY_YRANGE', ''
                             .join(['set yrange [0:', str(max_global+5), ']'])) for line in content]
 
-    file_path = os.path.join(os.getcwd(), 'modelfactors.gp')
+    file_path = gnuplot_path('modelfactors.gp')
     with open(file_path, 'w') as f:
         f.writelines(content)
 
@@ -576,7 +577,7 @@ def plot_hybrid_metrics(
     content = [line.replace('#REPLACE_BY_YRANGE', ''
                             .join(['set yrange [0:', str(max_comp+5), ']'])) for line in content]
 
-    file_path = os.path.join(os.getcwd(), 'modelfactors_scale.gp')
+    file_path = gnuplot_path('modelfactors_scale.gp')
     with open(file_path, 'w') as f:
         f.writelines(content)
 
@@ -682,7 +683,7 @@ def plot_hybrid_metrics(
     content = [line.replace('#REPLACE_BY_YRANGE', ''
                             .join(['set yrange [0:', str(max_hybrid+5), ']'])) for line in content]
 
-    file_path = os.path.join(os.getcwd(), 'modelfactors_hybrid.gp')
+    file_path = gnuplot_path('modelfactors_hybrid.gp')
     with open(file_path, 'w') as f:
         f.writelines(content)
 
@@ -766,7 +767,7 @@ def plot_hybrid_metrics(
     content = [line.replace('#REPLACE_BY_YRANGE', ''
                             .join(['set yrange [0:', str(max_mpi+5), ']'])) for line in content]
 
-    file_path = os.path.join(os.getcwd(), 'modelfactors_mpi_hybrid.gp')
+    file_path = gnuplot_path('modelfactors_mpi_hybrid.gp')
     with open(file_path, 'w') as f:
         f.writelines(content)
 
@@ -1032,10 +1033,7 @@ def plot_simple_metrics(
         for line in content
     ]
 
-    file_path = os.path.join(
-        os.getcwd(),
-        'modelfactors.gp'
-    )
+    file_path = gnuplot_path('modelfactors.gp')
 
     with open(file_path, 'w') as f:
         f.writelines(content)
@@ -1162,10 +1160,7 @@ def plot_simple_metrics(
         for line in content
     ]
 
-    file_path = os.path.join(
-        os.getcwd(),
-        'modelfactors_comm.gp'
-    )
+    file_path = gnuplot_path('modelfactors_comm.gp')
 
     with open(file_path, 'w') as f:
         f.writelines(content)
@@ -1276,10 +1271,7 @@ def plot_simple_metrics(
         for line in content
     ]
 
-    file_path = os.path.join(
-        os.getcwd(),
-        'modelfactors_scale.gp'
-    )
+    file_path = gnuplot_path('modelfactors_scale.gp')
 
     with open(file_path, 'w') as f:
         f.writelines(content)

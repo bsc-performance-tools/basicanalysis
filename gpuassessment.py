@@ -47,6 +47,7 @@ from __future__ import print_function, division
 import bisect
 import math
 import os
+from outputpaths import data_path
 import re
 from collections import OrderedDict, defaultdict
 
@@ -1230,7 +1231,7 @@ def print_gpu_imbalance_csv(imbalance, trace_list, trace_labels):
     time of the busiest GPU, the mean of the GPUs and the difference."""
     if not imbalance:
         return
-    file_path = os.path.join(os.getcwd(), 'gpu_imbalance_kernels.csv')
+    file_path = data_path('gpu_imbalance_kernels.csv')
     with open(file_path, 'w') as output:
         output.write('Execution,Busiest GPU,Kernel,'
                      'Kernel Time on the Busiest GPU (ms),'
@@ -1302,7 +1303,7 @@ def print_gpu_distribution_csv(rows, trace_list, trace_labels):
     """Write gpu_distribution.csv: one row per GPU of each execution."""
     if not rows:
         return
-    file_path = os.path.join(os.getcwd(), 'gpu_distribution.csv')
+    file_path = data_path('gpu_distribution.csv')
     with open(file_path, 'w') as output:
         output.write('Execution,GPU,Processes,Kernel-Active Time (s),'
                      'Kernel-Active Time (% of the busiest GPU),'
@@ -1498,7 +1499,7 @@ def print_kernel_scaling_csv(rows, trace_list, trace_labels, group=''):
     own reference and its own file (kernel_scaling_<group>.csv)."""
     if not rows:
         return
-    file_path = os.path.join(os.getcwd(), 'kernel_scaling{}.csv'.format(
+    file_path = data_path('kernel_scaling{}.csv'.format(
         '_' + group.replace('+', '_') if group else ''))
     header = ['"Kernel"', '"Full name"',
               '"{} % Kernel time"'.format(trace_labels[0])]
@@ -1540,7 +1541,7 @@ def print_kernel_launch_config_csv(kernels, trace_list, trace_labels):
     it changes."""
     if not kernels:
         return
-    file_path = os.path.join(os.getcwd(), 'kernel_launch_config.csv')
+    file_path = data_path('kernel_launch_config.csv')
     header = ['"Kernel"', '"Full name"']
     for label in trace_labels:
         header += ['"{} % Kernel time"'.format(label),
@@ -1582,7 +1583,7 @@ def print_call_breakdown_csv(breakdown, trace_list, trace_labels):
     the mean duration (us)."""
     if not breakdown:
         return
-    file_path = os.path.join(os.getcwd(), 'host_cuda_call_breakdown.csv')
+    file_path = data_path('host_cuda_call_breakdown.csv')
     header = ['"Call"', '"Group"']
     for label in trace_labels:
         header += ['"{} % Host time"'.format(label),
@@ -1996,7 +1997,7 @@ def print_device_comm_breakdown_csv(breakdown, trace_list, trace_labels):
     writes device_copy_sizes.csv (print_device_copy_sizes_csv)."""
     if not breakdown:
         return
-    file_path = os.path.join(os.getcwd(), 'device_communication_breakdown.csv')
+    file_path = data_path('device_communication_breakdown.csv')
     header = ['"Operation"', '"Type"']
     for label in trace_labels:
         header += ['"{} % GPU time"'.format(label),
@@ -2049,7 +2050,7 @@ def print_device_copy_sizes_csv(breakdown, trace_list, trace_labels):
             if any(entry.get('ranges') for entry in row['traces'].values())]
     if not rows:
         return
-    file_path = os.path.join(os.getcwd(), 'device_copy_sizes.csv')
+    file_path = data_path('device_copy_sizes.csv')
     header = ['"Operation"', '"Size range"']
     for label in trace_labels:
         header += ['"{} Operations"'.format(label),
@@ -2242,7 +2243,7 @@ def print_csv(name, factors, trace_list, trace_processes, trace_tasks,
     labels = hybridmetrics._build_hybrid_configuration_labels(
         trace_list, trace_processes, trace_tasks, trace_threads, trace_mode,
         raw_data)
-    file_path = os.path.join(os.getcwd(), TABLES[name]['csv'])
+    file_path = data_path(TABLES[name]['csv'])
     with open(file_path, 'w') as output:
         output.write('"Metric"' + ''.join(',' + label for label in labels) + '\n')
         for key in keys:

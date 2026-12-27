@@ -771,7 +771,7 @@ class RequestSizeMetricTests(unittest.TestCase):
             try:
                 with redirect_stdout(io.StringIO()):
                     print_io_request_sizes_csv(other_metrics, ['t1'])
-                with open('io_request_sizes.csv') as f:
+                with open(os.path.join('data-csv', 'io_request_sizes.csv')) as f:
                     lines = f.read().splitlines()
             finally:
                 os.chdir(cwd)
@@ -927,7 +927,7 @@ class FileAccessTests(unittest.TestCase):
             try:
                 with redirect_stdout(io.StringIO()):
                     print_io_files_csv(other_metrics, ['t1'])
-                with open('io_files.csv') as f:
+                with open(os.path.join('data-csv', 'io_files.csv')) as f:
                     lines = f.read().splitlines()
             finally:
                 os.chdir(cwd)
@@ -1116,7 +1116,7 @@ class AccessPatternTests(unittest.TestCase):
             try:
                 with redirect_stdout(io.StringIO()):
                     print_io_access_pattern_csv(other_metrics, ['t1', 't2'])
-                with open('io_access_pattern.csv') as f:
+                with open(os.path.join('data-csv', 'io_access_pattern.csv')) as f:
                     lines = f.read().splitlines()
             finally:
                 os.chdir(cwd)
@@ -1210,7 +1210,7 @@ class FileAccessPatternTests(unittest.TestCase):
             try:
                 with redirect_stdout(io.StringIO()):
                     print_io_files_csv(other_metrics, ['t1'])
-                with open('io_files.csv') as f:
+                with open(os.path.join('data-csv', 'io_files.csv')) as f:
                     lines = f.read().splitlines()
             finally:
                 os.chdir(cwd)

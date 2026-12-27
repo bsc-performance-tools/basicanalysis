@@ -584,7 +584,7 @@ class CallBreakdownTest(unittest.TestCase):
             os.chdir(tmp)
             try:
                 gpuassessment.print_call_breakdown_csv(rows, ['a'], ['T1'])
-                with open('host_cuda_call_breakdown.csv') as handle:
+                with open(os.path.join('data-csv', 'host_cuda_call_breakdown.csv')) as handle:
                     lines = handle.read().splitlines()
             finally:
                 os.chdir(cwd)
