@@ -50,7 +50,8 @@ class Nsys2prvUsefulCfgTest(unittest.TestCase):
     def test_codes_of_the_trace(self):
         trace = self._trace('vllm', 63000000, 63000006)
         path = reportdata._nsys2prv_useful_cfg(trace, self.out)
-        self.assertEqual(os.path.basename(path), 'vllm.useful_duration.cfg')
+        self.assertEqual(path[-len(os.path.join('vllm', 'useful_duration.cfg')):],
+                         os.path.join('vllm', 'useful_duration.cfg'))
         self.assertEqual(self._filter_codes(path), {63000000, 63000006})
 
     def test_codes_changed_by_nsys2prv(self):
@@ -67,7 +68,7 @@ class Nsys2prvUsefulCfgTest(unittest.TestCase):
         resources = reportdata._build_resources(
             [nsys, extrae], self.out,
             {nsys: 'nsys2prv+CUDA', extrae: 'Detailed+MPI'})
-        self.assertTrue(resources[0]['overview_cfg'].endswith('nsys.useful_duration.cfg'))
+        self.assertTrue(resources[0]['overview_cfg'].endswith(os.path.join('nsys', 'useful_duration.cfg')))
         self.assertTrue(resources[1]['overview_cfg'].endswith(
             os.path.join('paraver-cfgs', 'useful_duration.cfg')))
 
@@ -81,7 +82,7 @@ class Nsys2prvUsefulCfgTest(unittest.TestCase):
             {trace: 'nsys2prv+CUDA', extrae: 'Detailed+MPI'})
         path = resources[0]['cuda_calls_cfg']
         self.assertEqual(path, os.path.join(
-            self.out, 'paraver-cfgs', 'other.cuda_calls_by_name.cfg'))
+            self.out, 'paraver-cfgs', 'other', 'cuda_calls_by_name.cfg'))
         self.assertEqual(self._filter_codes(path), {63100000})
         with open(path) as cfg:
             text = cfg.read()

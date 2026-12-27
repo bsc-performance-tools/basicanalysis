@@ -138,12 +138,13 @@ def resolve_codes(pcf_path):
     return codes
 
 
-def prepare_cfgs(trace_name, codes, with_mpi, names=None):
+def prepare_cfgs(trace_name, codes, with_mpi, names=None, cfg_dir=None):
     """Write the cfgs of the trace (event codes of its .pcf) as
     <trace_name>.extrae_<cfg>.cfg. Returns {cfg name: (cfg path, stats
     path)} of the cfgs to run; with names, only those (without the
     Complementary Metrics, the GPU calls of the Host for Offloading
-    Efficiency)."""
+    Efficiency). With cfg_dir, the cfgs are written there as
+    extrae_<cfg>.cfg (paraver-cfgs/<trace>/)."""
     runs = OrderedDict()
     mapping = {REFERENCE_CODES[name]: code
                for name, code in codes.items() if code is not None}
@@ -156,7 +157,10 @@ def prepare_cfgs(trace_name, codes, with_mpi, names=None):
             continue
         text = _cfg_text(name)
         text = rewrite_cfg(text, mapping)
-        cfg_path = trace_name + '.extrae_' + name + '.cfg'
+        if cfg_dir:
+            cfg_path = os.path.join(cfg_dir, 'extrae_' + name + '.cfg')
+        else:
+            cfg_path = trace_name + '.extrae_' + name + '.cfg'
         with open(cfg_path, 'w') as out:
             out.write(text)
         runs[name] = (cfg_path, trace_name + '.extrae_' + name + '.stats.csv')

@@ -5,6 +5,7 @@
 from __future__ import print_function, division
 
 import subprocess
+from outputpaths import gnuplot_dir, remove_gnuplot_file
 
 import hybridmetrics
 from iometrics import add_io_metrics, print_io_metrics_csv, print_io_request_sizes_csv, print_io_files_csv, print_io_access_pattern_csv
@@ -670,8 +671,8 @@ def generate_hybrid_plots(metrics_result, analysis_result, report,
                       'Skipping efficiency table and lineal plotting with gnuplot.')
             else:
                 try:
-                    output_gnuplot_g = subprocess.check_output(["gnuplot", "efficiency_table_global.gp"])
-                    output_gnuplot_h = subprocess.check_output(["gnuplot", "efficiency_table_hybrid.gp"])
+                    output_gnuplot_g = subprocess.check_output(["gnuplot", "efficiency_table_global.gp"], cwd=gnuplot_dir())
+                    output_gnuplot_h = subprocess.check_output(["gnuplot", "efficiency_table_hybrid.gp"], cwd=gnuplot_dir())
                 except Exception:
                     print(output_gnuplot_g)
                     print(output_gnuplot_h)
@@ -754,8 +755,8 @@ def generate_hybrid_plots(metrics_result, analysis_result, report,
                 cmdl_args,
             )
     if len(trace_list) == 1 and (cmdl_args.pop_model_to_apply == 'classic'):
-        subprocess.check_output(["rm", "efficiency_table_global.gp"])
-        subprocess.check_output(["rm", "efficiency_table_hybrid.gp"])
+        remove_gnuplot_file("efficiency_table_global.gp")
+        remove_gnuplot_file("efficiency_table_hybrid.gp")
 
 
 def generate_simple_plots(metrics_result, analysis_result, report,
@@ -776,7 +777,7 @@ def generate_simple_plots(metrics_result, analysis_result, report,
                       'Skipping efficiency table and lineal plotting with gnuplot.')
             else:
                 try:
-                    output_gnuplot = subprocess.check_output(["gnuplot", "efficiency_table.gp"])
+                    output_gnuplot = subprocess.check_output(["gnuplot", "efficiency_table.gp"], cwd=gnuplot_dir())
                 except Exception:
                     print(output_gnuplot)
         error_plot_table = True
@@ -819,7 +820,7 @@ def generate_simple_plots(metrics_result, analysis_result, report,
                                   raw_data=analysis_result["raw_data"])
 
     if len(trace_list) == 1:
-        subprocess.check_output(["rm", "efficiency_table.gp"])
+        remove_gnuplot_file("efficiency_table.gp")
 
 
 def build_report_models(metrics_result, analysis_result, trace_list,

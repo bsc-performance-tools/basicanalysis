@@ -458,6 +458,21 @@
   `../data-csv/`), and the Paraver cfgs to `paraver-cfgs/` (before:
   `cfgs-report/`). Scripts that read `modelfactors.csv` or other outputs
   from the working directory must use the new folders.
+- **The folders of the traces are only read**: paramedir, prv2dim and
+  Dimemas write the intermediate files directly in
+  `scratch_out_basicanalysis/<trace>/` (before: next to the trace, then
+  moved), so the traces can be in a read-only folder. A `.prv.gz` trace is
+  decompressed there (before: next to the trace, where a `.prv` with the
+  same name was overwritten and then removed).
+- **Traces with the same name** in different folders (`run1/app.prv`,
+  `run2/app.prv`) get their own folders, with a short code of the path
+  (`app-80cab0`): scratch, Paraver cfgs, and the per-trace JSON of the
+  staged workflow (before: the files of one trace replaced the other's).
+- **Paraver cfgs of each trace in `paraver-cfgs/<trace>/`**: the cfgs with
+  the event codes of the trace (Extrae GPU traces, `--comm-kernels`/NCCL,
+  *nsys2prv* views and counters; before in the scratch folder) and the
+  Useful Duration and CUDA calls views of *nsys2prv* traces (before:
+  `<trace>.useful_duration.cfg`).
 - **Offloading Efficiency follows the POP definition**: ΣU / Σ(U + W), with U
   the useful Host time and W the Host time in GPU calls (before: U / the Host
   time outside MPI). New Host factor **Host Other Time Efficiency** =

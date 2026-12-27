@@ -50,7 +50,8 @@ from tracemetadata import (
 )
 from prvscan import event_records, thread_keys
 from utils import complementary_enabled, run_command, move_files
-from outputpaths import clean_scratch
+from outputpaths import (clean_scratch, remove_empty_dir, trace_cfg_dir,
+                         trace_folder)
 import gpuidle
 import nsys2prvevents
 from gpuassessment import (classify_cuda_call, host_calls_raw_data_doc, parse_cuda_calls_by_name,
@@ -1663,10 +1664,13 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
     elif base_name.endswith(".prv"):
         base_name = base_name[:-4]
 
-    local_path_dest = os.path.join(path_dest, base_name)
+    # Intermediate files go to the scratch folder of the trace, the cfgs
+    # with the event codes of the trace to paraver-cfgs/<trace>/.
+    local_path_dest = os.path.join(path_dest, trace_folder(trace, cmdl_args))
     os.makedirs(local_path_dest, exist_ok=True)
 
     trace_name_control, trace_name = get_trace_names(trace, trace_process_count)
+    trace_name = os.path.join(local_path_dest, os.path.basename(trace_name))
     row_path = trace_name_control + '.row'
 
     line = 'Analyzing ' + os.path.basename(trace)
@@ -1813,7 +1817,7 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         nsys_cfgs, ('kernels_streams', 'memcpy_streams', 'nccl_streams',
                     'cuda_calls_host') + complementary_keys + mpi_keys
         + tuple(hwc_stats),
-        events['codes'], os.path.join(local_path_dest, 'cfgs-nsys2prv'),
+        events['codes'], trace_cfg_dir(trace, cmdl_args),
         window=window)
     trace_cfgs['runtime'] = nsys_cfgs['runtime']
 
@@ -1829,7 +1833,7 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
         stats['kernel_values_streams'] = trace_name + '.kernel_values_streams.stats.csv'
         written, _missing = write_trace_cfgs(
             nsys_cfgs, ('kernel_values_streams',), events['codes'],
-            os.path.join(local_path_dest, 'cfgs-nsys2prv'), window=window)
+            trace_cfg_dir(trace, cmdl_args), window=window)
         trace_cfgs.update(written)
 
     cmd = ['paramedir', trace]
@@ -2211,6 +2215,7 @@ def process_one_nsys2prv_trace(trace, trace_process_count, trace_task_per_node_v
     for path in stats.values():
         move_files(path, local_path_dest, cmdl_args)
         move_files(path[:-4] + '.legend.csv', local_path_dest, cmdl_args)
+    remove_empty_dir(trace_cfg_dir(trace, cmdl_args))
     clean_scratch(local_path_dest, getattr(cmdl_args, 'scratch', 'all'))
 
     execution_mapping = _execution_mapping_from_streams(stream_to_device)

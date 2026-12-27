@@ -114,6 +114,13 @@ same directory; give each job its own file, for example
 ``-o analyze_trace_1.log``. ``compute_metrics_from_merged.py`` saves them in
 ``basicanalysis.log`` by default (see :ref:`sec:run-log`).
 
+The raw data of each trace is written to ``<trace>.rawdata.json`` in
+``--output-dir``, with the folder name of the trace (see
+:ref:`Output Folders <output-folders>`): traces with the same name in
+different folders get different files when they are analyzed by the same
+command, or by the tasks of the same batch job. Analyzed by separate
+commands, give each command its own ``--output-dir``.
+
 
 Merging raw data
 ================

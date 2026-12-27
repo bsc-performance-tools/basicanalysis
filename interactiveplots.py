@@ -6239,7 +6239,7 @@ def _call_profile_note_html(trace_list, trace_labels, printable=False,
     if not extrae:
         note += (
             " To see when they happen, open the trace in Paraver with its "
-            "view <code>paraver-cfgs/&lt;trace&gt;.cuda_calls_by_name.cfg"
+            "view <code>paraver-cfgs/&lt;trace&gt;/cuda_calls_by_name.cfg"
             "</code> (Host threads, one colour per call, with the event "
             "codes of the trace). At full zoom, a pixel of the timeline "
             "covers milliseconds and takes the colour of any call inside "

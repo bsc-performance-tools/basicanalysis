@@ -9,6 +9,7 @@ import sys
 from rawdata import run_trace_analyses_to_files
 from tracemetadata import get_traces_from_args
 from tasksplit import TaskSplitError, check_task, select_task_traces, task_from_slurm
+from outputpaths import trace_folder_names
 from utils import build_argument_parser, check_installation, start_run_log, check_working_directory
 
 
@@ -107,6 +108,9 @@ def main():
     # Several tasks: this task analyzes its share of the traces. The split
     # is made after reading the metadata of all the traces, so that the
     # options matched with the trace list (--workload) see the whole list.
+    # Folder names of the outputs of each trace, from the whole list, so
+    # that all the tasks give the same name to a trace.
+    cmdl_args.trace_folders = trace_folder_names(trace_list)
     if task is not None:
         index, count, description = task
         trace_list = select_task_traces(trace_list, index, count)

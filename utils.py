@@ -512,6 +512,11 @@ def move_files(path_source, path_dest, cmdl_args):
 
         dst_file = os.path.join(path_dest, os.path.basename(path_source))
 
+        # Already in its folder (the intermediate files are written in the
+        # scratch folder of the trace): removing dst_file would remove it.
+        if os.path.realpath(dst_file) == os.path.realpath(path_source):
+            return
+
         if os.path.exists(dst_file):
             os.remove(dst_file)
 

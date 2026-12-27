@@ -11,6 +11,8 @@ performance data, the number of analyzed traces, and the selected analysis
 options.
 
 
+.. _output-folders:
+
 Output Folders
 --------------
 
@@ -25,9 +27,23 @@ are written to one folder per kind:
    plots-images/                static plots and efficiency tables (PNG, PDF)
    gnuplot-files/               Gnuplot scripts (.gp)
    paraver-cfgs/                Paraver cfgs to open the traces
+   paraver-cfgs/<trace>/        cfgs written for one trace (its event codes)
    scratch_out_basicanalysis/   intermediate files of each trace
+   scratch_out_basicanalysis/<trace>/
 
-A folder is created only when the run writes a file to it. The PowerPoint
+A folder is created only when the run writes a file to it.
+
+``<trace>`` is the name of the trace without ``.prv`` or ``.prv.gz``. When
+traces in different folders have the same name (for example
+``run1/app.prv`` and ``run2/app.prv``), a short code of the full path of
+each trace is added (``app-80cab0``, ``app-cbcc42``), so that their files do
+not mix. The code depends only on the path of the trace, so it does not
+change between runs.
+
+BasicAnalysis only reads the folders of the traces: it writes no file there
+and removes none, so the traces can be in a read-only folder. A ``.prv.gz``
+trace is decompressed for Dimemas in the scratch folder of the trace, and
+this copy is removed after the analysis. The PowerPoint
 slides are made by the report in the browser and saved where the browser
 saves downloads.
 
@@ -70,8 +86,9 @@ each trace, the command that opens it in Paraver with the Useful Duration
 timeline (the duration of each useful computation burst). The cfgs are
 written to the ``paraver-cfgs/`` folder of the output directory:
 ``useful_duration.cfg`` for Extrae traces (based on the *Running* state),
-and ``<trace>.useful_duration.cfg`` for each *nsys2prv* trace, which also
-gets ``<trace>.cuda_calls_by_name.cfg`` (the view of the GPU calls of
+and ``<trace>/useful_duration.cfg`` for each *nsys2prv* trace (see
+:ref:`Output Folders <output-folders>` for ``<trace>``), which also
+gets ``<trace>/cuda_calls_by_name.cfg`` (the view of the GPU calls of
 Offloading Efficiency in the Complementary Metrics, with the CUDA call event
 code of the trace).
 *nsys2prv*
@@ -330,9 +347,17 @@ under:
 
    scratch_out_basicanalysis/
 
-A separate subdirectory is created for each analyzed trace. These directories
-contain the Paraver/paramedir statistics used to derive timing,
+A separate subdirectory is created for each analyzed trace
+(``scratch_out_basicanalysis/<trace>/``, see Output Folders). These
+directories contain the Paraver/paramedir statistics used to derive timing,
 hardware-counter, I/O, runtime-specific, and accelerator measurements.
+paramedir, prv2dim, and Dimemas write them there directly.
+
+The cfgs that BasicAnalysis writes for a trace, with the event codes of its
+``.pcf`` (GPU calls, kernels, and NCCL or ``--comm-kernels`` kernels of
+Extrae GPU traces; the views and hardware-counter cfgs of *nsys2prv*
+traces), are written to ``paraver-cfgs/<trace>/``, so they can be opened in
+Paraver with the trace and are kept with any ``--scratch`` value.
 
 For accelerator traces, the intermediate data can also include Host,
 GPU-stream, and memory-transfer statistics. GPU stream activity is subsequently

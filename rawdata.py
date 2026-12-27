@@ -4,7 +4,10 @@
 
 from __future__ import print_function, division
 import os
-from outputpaths import SCRATCH_DIR, clean_scratch, data_path
+from outputpaths import (SCRATCH_DIR, clean_scratch, data_path,
+                         remove_empty_dir, remove_scratch_file, trace_cfg_dir,
+                         trace_folder,
+                         trace_folder_names)
 import time
 import math
 import gzip
@@ -173,13 +176,11 @@ def load_trace_result(input_path):
         return json.load(f)
 
 
-def get_trace_result_path(output_dir, trace):
-    base = os.path.basename(trace)
-    if base.endswith('.prv.gz'):
-        base = base[:-7]
-    elif base.endswith('.prv'):
-        base = base[:-4]
-    return os.path.join(output_dir, base + '.rawdata.json')
+def get_trace_result_path(output_dir, trace, cmdl_args=None):
+    """<output_dir>/<trace folder name>.rawdata.json (traces with the same
+    name in different folders get different files)."""
+    return os.path.join(output_dir,
+                        trace_folder(trace, cmdl_args) + '.rawdata.json')
 
 
 def count_host_threads_from_row(row_path):
@@ -3379,10 +3380,14 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
     elif base_name.endswith(".prv"):
         base_name = base_name[:-4]
 
-    local_path_dest = os.path.join(path_dest, base_name)
+    # Intermediate files are written in the scratch folder of the trace
+    # (trace_name is a prefix there); the trace folder is only read.
+    local_path_dest = os.path.join(path_dest, trace_folder(trace, cmdl_args))
     os.makedirs(local_path_dest, exist_ok=True)
+    trace_cfgs_dir = trace_cfg_dir(trace, cmdl_args)
 
     trace_name_control, trace_name = get_trace_names(trace, trace_process_count)
+    trace_name = os.path.join(local_path_dest, os.path.basename(trace_name))
     row_path = trace_name_control + '.row'
 
     if os.path.exists(row_path):
@@ -3582,7 +3587,8 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
         # W of Offloading Efficiency.
         extrae_gpu_runs = extraegpu.prepare_cfgs(
             trace_name, extrae_gpu_codes, with_mpi=is_mpi_gpu,
-            names=None if complementary else ('gpu_calls_time',))
+            names=None if complementary else ('gpu_calls_time',),
+            cfg_dir=trace_cfgs_dir)
         for extrae_cfg, extrae_stats in extrae_gpu_runs.values():
             cmd_base.extend([extrae_cfg, extrae_stats])
         # --comm-kernels: kernels taken as Device communication. Their
@@ -3606,7 +3612,7 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             trace_name_control + '.pcf', kernel_code)
         for value in comm_kernels:
             nccl_kernels.pop(value, None)
-        kernel_cfgs_dir = os.path.join(local_path_dest, 'cfgs-comm-kernels')
+        kernel_cfgs_dir = trace_cfgs_dir
         if comm_kernels or nccl_kernels:
             gpu_comm_kernel_stats = trace_name + '.kernel_values_streams.stats.csv'
             cmd_base.extend([
@@ -3680,7 +3686,8 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
                 trace_mode_value,
                 trace_tasks_value,
                 trace_threads_value,
-                cmdl_args
+                cmdl_args,
+                out_dir=local_path_dest
             )
 
             if trace_sim:
@@ -3704,7 +3711,8 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
                     trace_tasks_value,
                     trace_threads_value,
                     cmdl_args,
-                    "_hybrid"
+                    "_hybrid",
+                    out_dir=local_path_dest
                 )
 
                 if hybrid_trace_sim:
@@ -4494,8 +4502,6 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             move_files(trace_sim[:-4] + '.pcf', local_path_dest, cmdl_args)
             move_files(trace_sim[:-4] + '.row', local_path_dest, cmdl_args)
 
-            if trace.endswith(".prv.gz"):
-                remove_files(trace_name_control + '.prv', cmdl_args)
         if cmdl_args.hyb_mpiomp and trace_mode_value == 'Detailed+MPI+OpenMP':
             if hybrid_trace_sim != '':
                 move_files(hybrid_trace_name_sim + '.timings.stats.csv', local_path_dest, cmdl_args)
@@ -4505,11 +4511,10 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
                 move_files(hybrid_trace_sim[:-4] + '.pcf', local_path_dest, cmdl_args)
                 move_files(hybrid_trace_sim[:-4] + '.row', local_path_dest, cmdl_args)          
 
-                if trace.endswith(".prv.gz"):
-                    remove_files(trace_name_control + '.prv', cmdl_args)            
     
-    remove_files(trace_name + '.row', cmdl_args)
-    remove_files(trace_name + '.pcf', cmdl_args)
+    # .pcf and .row written by prv2dim next to the .dim (scratch folder).
+    remove_scratch_file(trace_name + '.row', local_path_dest)
+    remove_scratch_file(trace_name + '.pcf', local_path_dest)
     move_files(trace_name + '.timings.stats.csv', local_path_dest, cmdl_args)
     move_files(trace_name + '.runtime.stats.csv', local_path_dest, cmdl_args)
     move_files(trace_name + '.cycles.stats.csv', local_path_dest, cmdl_args)
@@ -4555,7 +4560,6 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             if os.path.exists(trace_name + suffix):
                 move_files(trace_name + suffix, local_path_dest, cmdl_args)
         for extrae_cfg, extrae_stats in extrae_gpu_runs.values():
-            move_files(extrae_cfg, local_path_dest, cmdl_args)
             move_files(extrae_stats, local_path_dest, cmdl_args)
         for suffix in ('.kernel_values_streams.stats.csv',
                        '.kernel_values_streams.stats.legend.csv',
@@ -4577,6 +4581,9 @@ def process_one_trace(trace, trace_process_count, trace_task_per_node_value,
             move_files(trace_name + '.useful_outside_omp.stats.csv', local_path_dest, cmdl_args)
 
 
+    if trace.endswith(".prv.gz"):
+        remove_unzipped_trace(trace_name_control, local_path_dest)
+    remove_empty_dir(trace_cfgs_dir)
     clean_scratch(local_path_dest, getattr(cmdl_args, 'scratch', 'all'))
 
     time_prs = time.time() - time_prs
@@ -4681,6 +4688,8 @@ def run_trace_analyses_locally(trace_list, trace_processes, trace_task_per_node,
     dimemas_available = which('Dimemas') is not None
     cfgs = init_cfgs()
     path_dest = create_temp_folder(SCRATCH_DIR, cmdl_args)
+    if not getattr(cmdl_args, 'trace_folders', None):
+        cmdl_args.trace_folders = trace_folder_names(trace_list)
 
     results = []
 
@@ -4750,7 +4759,7 @@ def run_trace_analyses_to_files(trace_list, trace_processes, trace_task_per_node
 
     paths = []
     for result in results:
-        path = get_trace_result_path(output_dir, result["trace"])
+        path = get_trace_result_path(output_dir, result["trace"], cmdl_args)
         save_trace_result(result, path)
         paths.append(path)
 
@@ -4807,26 +4816,50 @@ def gather_raw_data(trace_list, trace_processes, trace_task_per_node,
     )
     return merge_trace_results(results, trace_list)
 
-def create_ideal_trace(trace, processes, task_per_node, trace_mode,trace_tasks, trace_threads, cmdl_args, suffix=''):
-    """Runs prv2dim and dimemas with ideal configuration for given trace."""
-    if trace[-4:] == ".prv":
-        base = trace[:-4] + '_' + str(processes) + 'P' + suffix
-        trace_dim = trace[:-4] + '_' + str(processes) + 'P' + '.dim'
-        trace_sim = base + '.sim.prv'       
-        trace_name = trace[:-4]
-        trace_prv = trace
-        cmd = ['prv2dim', trace, trace_dim]
-    elif trace[-7:] == ".prv.gz":
-        with gzip.open(trace, 'rb') as f_in:
-            with open(trace[:-7] + '.prv', 'wb') as f_out:
-                shutil.copyfileobj(f_in, f_out)
-        base = trace[:-7] + '_' + str(processes) + 'P' + suffix
-        trace_dim = trace[:-7] + '_' + str(processes) + 'P' + '.dim'
-        trace_sim = base + '.sim.prv'
+def remove_unzipped_trace(trace_name_control, scratch_dir):
+    """Remove the .prv decompressed from a .prv.gz trace for Dimemas, and
+    the copies of its .pcf and .row, from the scratch folder of the trace.
+    Only files inside scratch_dir are removed."""
+    base = os.path.join(scratch_dir, os.path.basename(trace_name_control))
+    for name in (base, base + '.unzipped'):
+        for extension in ('.prv', '.pcf', '.row'):
+            if os.path.exists(name + extension):
+                remove_scratch_file(name + extension, scratch_dir)
+
+
+def create_ideal_trace(trace, processes, task_per_node, trace_mode,trace_tasks, trace_threads, cmdl_args, suffix='', out_dir=None):
+    """Runs prv2dim and dimemas with ideal configuration for given trace.
+
+    The .dim, the Dimemas cfg and the simulated trace are written in out_dir
+    (the scratch folder of the trace; default: the folder of the trace). A
+    .prv.gz trace is decompressed in out_dir, with a copy of its .pcf and
+    .row; the trace and its folder are only read.
+    """
+    if trace[-7:] == ".prv.gz":
         trace_name = trace[:-7]
-        trace_unzip = trace[:-3]
-        trace_prv = trace_unzip
-        cmd = ['prv2dim', trace_unzip, trace_dim]
+    else:
+        trace_name = trace[:-4]
+    folder = out_dir if out_dir else os.path.dirname(trace_name)
+    out_name = os.path.join(folder, os.path.basename(trace_name))
+    base = out_name + '_' + str(processes) + 'P' + suffix
+    trace_dim = out_name + '_' + str(processes) + 'P' + '.dim'
+    trace_sim = base + '.sim.prv'
+    if trace[-4:] == ".prv":
+        trace_prv = trace
+    else:
+        trace_prv = out_name + '.prv'
+        if os.path.realpath(trace_prv) == os.path.realpath(trace_name + '.prv'):
+            # Never write over a .prv of the trace folder.
+            trace_prv = out_name + '.unzipped.prv'
+        with gzip.open(trace, 'rb') as f_in:
+            with open(trace_prv, 'wb') as f_out:
+                shutil.copyfileobj(f_in, f_out)
+        # prv2dim reads the .pcf and .row next to the .prv.
+        for extension in ('.pcf', '.row'):
+            if os.path.exists(trace_name + extension):
+                shutil.copyfile(trace_name + extension,
+                                trace_prv[:-4] + extension)
+    cmd = ['prv2dim', trace_prv, trace_dim]
 
     run_command(cmd, cmdl_args)
 
@@ -4893,7 +4926,8 @@ def create_ideal_trace(trace, processes, task_per_node, trace_mode,trace_tasks, 
                                 + ', 0.0, 0.0, 0.0, 0, 1.0};;\n'
         content = [line.replace('REPLACE_ACCELERATORS', line_accelerator) for line in content]
 
-    with open(trace_name + '_' + str(processes) + 'P' + '.dimemas_ideal.cfg', 'w') as f:
+    dimemas_cfg = out_name + '_' + str(processes) + 'P' + '.dimemas_ideal.cfg'
+    with open(dimemas_cfg, 'w') as f:
         f.writelines(content)
 
     if trace_mode == 'Detailed+MPI+CUDA':
@@ -4903,24 +4937,18 @@ def create_ideal_trace(trace, processes, task_per_node, trace_mode,trace_tasks, 
                   'error. Do not use the MPI Serialization and Transfer '
                   'efficiencies of this run; run BasicAnalysis without this '
                   'option to get them.')
-            cmd = ['Dimemas', '-S', '32k', '--dim', trace_dim, '-p', trace_sim, trace_name + '_' + str(processes) \
-               + 'P' + '.dimemas_ideal.cfg']
+            cmd = ['Dimemas', '-S', '32k', '--dim', trace_dim, '-p', trace_sim, dimemas_cfg]
         else:
-            cmd = ['Dimemas', '-S', '32k', '--disable-cuda', '--dim', trace_dim, '-p', trace_sim, trace_name + '_' + str(processes) \
-               + 'P' + '.dimemas_ideal.cfg']
+            cmd = ['Dimemas', '-S', '32k', '--disable-cuda', '--dim', trace_dim, '-p', trace_sim, dimemas_cfg]
     elif trace_mode == 'Detailed+MPI+OpenMP':
         if cmdl_args.simulation_openmp and cmdl_args.ideal_omp :
-            cmd = ['Dimemas', '-S', '32k', '--ideal-openmp', '--dim', trace_dim, '-p', trace_sim, trace_name + '_' + str(processes) \
-               + 'P' + '.dimemas_ideal.cfg']
+            cmd = ['Dimemas', '-S', '32k', '--ideal-openmp', '--dim', trace_dim, '-p', trace_sim, dimemas_cfg]
         elif cmdl_args.simulation_openmp:
-            cmd = ['Dimemas', '-S', '32k', '--dim', trace_dim, '-p', trace_sim, trace_name + '_' + str(processes) \
-               + 'P' + '.dimemas_ideal.cfg']
+            cmd = ['Dimemas', '-S', '32k', '--dim', trace_dim, '-p', trace_sim, dimemas_cfg]
         else:
-            cmd = ['Dimemas', '-S', '32k', '--disable-openmp', '--dim', trace_dim, '-p', trace_sim, trace_name + '_' + str(processes) \
-               + 'P' + '.dimemas_ideal.cfg']
+            cmd = ['Dimemas', '-S', '32k', '--disable-openmp', '--dim', trace_dim, '-p', trace_sim, dimemas_cfg]
     else:
-        cmd = ['Dimemas', '-S', '32k', '--dim', trace_dim, '-p', trace_sim, trace_name + '_' + str(processes) \
-           + 'P' + '.dimemas_ideal.cfg']
+        cmd = ['Dimemas', '-S', '32k', '--dim', trace_dim, '-p', trace_sim, dimemas_cfg]
 
     #run_command(cmd, cmdl_args)
     result_exit_code_command = run_command(cmd, cmdl_args)
@@ -4928,24 +4956,18 @@ def create_ideal_trace(trace, processes, task_per_node, trace_mode,trace_tasks, 
     if result_exit_code_command == 1001:
         if trace_mode == 'Detailed+MPI+CUDA':
             if cmdl_args.simulation_cuda:
-                cmd = ['Dimemas', '-S', '256k', '--dim', trace_dim, '-p', trace_sim, trace_name + '_' + str(processes) \
-                + 'P' + '.dimemas_ideal.cfg']
+                cmd = ['Dimemas', '-S', '256k', '--dim', trace_dim, '-p', trace_sim, dimemas_cfg]
             else:
-                cmd = ['Dimemas', '-S', '256k', '--disable-cuda', '--dim', trace_dim, '-p', trace_sim, trace_name + '_' + str(processes) \
-                + 'P' + '.dimemas_ideal.cfg']
+                cmd = ['Dimemas', '-S', '256k', '--disable-cuda', '--dim', trace_dim, '-p', trace_sim, dimemas_cfg]
         elif trace_mode == 'Detailed+MPI+OpenMP':
             if cmdl_args.simulation_openmp and cmdl_args.ideal_omp :
-                cmd = ['Dimemas', '-S', '256k', '--ideal-openmp', '--dim', trace_dim, '-p', trace_sim, trace_name + '_' + str(processes) \
-               + 'P' + '.dimemas_ideal.cfg']
+                cmd = ['Dimemas', '-S', '256k', '--ideal-openmp', '--dim', trace_dim, '-p', trace_sim, dimemas_cfg]
             elif cmdl_args.simulation_openmp:
-                cmd = ['Dimemas', '-S', '256k', '--dim', trace_dim, '-p', trace_sim, trace_name + '_' + str(processes) \
-                + 'P' + '.dimemas_ideal.cfg']
+                cmd = ['Dimemas', '-S', '256k', '--dim', trace_dim, '-p', trace_sim, dimemas_cfg]
             else:
-                cmd = ['Dimemas', '-S', '256k', '--disable-openmp', '--dim', trace_dim, '-p', trace_sim, trace_name + '_' + str(processes) \
-                + 'P' + '.dimemas_ideal.cfg']
+                cmd = ['Dimemas', '-S', '256k', '--disable-openmp', '--dim', trace_dim, '-p', trace_sim, dimemas_cfg]
         else:
-            cmd = ['Dimemas', '-S', '256k', '--dim', trace_dim, '-p', trace_sim, trace_name + '_' + str(processes) \
-            + 'P' + '.dimemas_ideal.cfg']
+            cmd = ['Dimemas', '-S', '256k', '--dim', trace_dim, '-p', trace_sim, dimemas_cfg]
 
         result_exit_code_command = run_command(cmd, cmdl_args)
 

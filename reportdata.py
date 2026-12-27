@@ -8,7 +8,7 @@ from __future__ import print_function, division
 import os
 import shutil
 
-from outputpaths import PARAVER_DIR
+from outputpaths import PARAVER_DIR, trace_folder_names
 
 from tracemetadata import (
     NSYS2PRV_MPI_MODE,
@@ -169,9 +169,10 @@ def _ensure_report_cfg(output_dir, cfg_name):
     return dst_path
 
 
-def _nsys2prv_useful_cfg(trace, output_dir, event_map=None, mpi=False):
+def _nsys2prv_useful_cfg(trace, output_dir, event_map=None, mpi=False,
+                         folder=None):
     """Write the Useful Duration cfg of an nsys2prv trace, with the event
-    codes of its .pcf, to <output_dir>/paraver-cfgs/<trace>.useful_duration.cfg.
+    codes of its .pcf, to <output_dir>/paraver-cfgs/<trace>/useful_duration.cfg.
 
     Returns its path, or None if the template is missing or the trace has
     not the kernel or CUDA call events.
@@ -180,14 +181,14 @@ def _nsys2prv_useful_cfg(trace, output_dir, event_map=None, mpi=False):
         trace, output_dir,
         os.path.join(_cfgs_report_source_dir(), NSYS2PRV_MPI_USEFUL_CFG if mpi
                      else NSYS2PRV_USEFUL_CFG),
-        "useful_duration", event_map)
+        "useful_duration", event_map, folder=folder)
 
 
-def _nsys2prv_cuda_calls_cfg(trace, output_dir, event_map=None):
+def _nsys2prv_cuda_calls_cfg(trace, output_dir, event_map=None, folder=None):
     """Write the CUDA calls by name view of an nsys2prv trace (Host threads,
     one colour per call; the cfg of the CUDA call breakdown), with the event
     codes of its .pcf, to
-    <output_dir>/paraver-cfgs/<trace>.cuda_calls_by_name.cfg. Returns its
+    <output_dir>/paraver-cfgs/<trace>/cuda_calls_by_name.cfg. Returns its
     path, or None."""
     def open_timeline(text):
         # The paramedir cfg only needs the table; in Paraver the timeline
@@ -197,13 +198,14 @@ def _nsys2prv_cuda_calls_cfg(trace, output_dir, event_map=None):
 
     return _nsys2prv_trace_cfg(
         trace, output_dir, NSYS2PRV_CUDA_CALLS_CFG, "cuda_calls_by_name",
-        event_map, transform=open_timeline)
+        event_map, transform=open_timeline, folder=folder)
 
 
 def _nsys2prv_trace_cfg(trace, output_dir, template, suffix, event_map=None,
-                        transform=None):
+                        transform=None, folder=None):
     """Write the cfg template with the event codes of the .pcf of an
-    nsys2prv trace to <output_dir>/paraver-cfgs/<trace>.<suffix>.cfg.
+    nsys2prv trace to <output_dir>/paraver-cfgs/<trace>/<suffix>.cfg (folder:
+    the folder name of the trace, see outputpaths.trace_folder_names).
 
     Returns its path, or None if the template is missing or the trace has
     not the events of the cfg.
@@ -227,12 +229,10 @@ def _nsys2prv_trace_cfg(trace, output_dir, template, suffix, event_map=None,
            for code in nsys2prvevents.cfg_reference_codes(text)):
         return None
 
-    dst_dir = os.path.join(output_dir, PARAVER_DIR)
+    dst_dir = os.path.join(output_dir, PARAVER_DIR,
+                           folder or trace_folder_names([trace])[trace])
     os.makedirs(dst_dir, exist_ok=True)
-    dst_path = os.path.join(
-        dst_dir,
-        "{}.{}.cfg".format(
-            os.path.basename(_strip_trace_extension(trace)), suffix))
+    dst_path = os.path.join(dst_dir, "{}.cfg".format(suffix))
     with open(dst_path, "w") as out:
         text = nsys2prvevents.rewrite_cfg(text, codes)
         out.write(transform(text) if transform else text)
@@ -243,6 +243,7 @@ def _build_resources(trace_list, output_dir, trace_mode=None, event_map=None):
     resources = []
 
     cfg_path = _ensure_report_cfg(output_dir, "useful_duration.cfg")
+    folders = trace_folder_names(trace_list)
 
     for trace in trace_list:
         base = _strip_trace_extension(trace)
@@ -254,10 +255,11 @@ def _build_resources(trace_list, output_dir, trace_mode=None, event_map=None):
             overview_cfg = (
                 _nsys2prv_useful_cfg(
                     trace, output_dir, event_map,
-                    mpi=trace_mode.get(trace) == NSYS2PRV_MPI_MODE)
+                    mpi=trace_mode.get(trace) == NSYS2PRV_MPI_MODE,
+                    folder=folders[trace])
                 or cfg_path)
             cuda_calls_cfg = _nsys2prv_cuda_calls_cfg(
-                trace, output_dir, event_map)
+                trace, output_dir, event_map, folder=folders[trace])
 
         resources.append({
             "trace": trace,
